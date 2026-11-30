@@ -10,11 +10,14 @@
 (اتصال و ساختار جدول‌ها در maintenance/db.py است.)
 
 هر رکورد یک شماره رهگیری دارد: EQ-001 ، INSP-001 ، EV-001 ،
-FLT-001 ، REQ-001 ، WO-001
+FLT-001 ، REQ-001 ، WO-001 — و از راوند ۱۶: FB-001 (بانک خرابی)،
+GRG-001 (تعمیرگاه)، PER-001 (پرسنل). یگان با کد خودش شناخته می‌شود
+(مثلاً «01») نه با شماره رهگیری.
 """
 import json
+import re
 
-from . import db
+from . import dates, db
 
 # برای راحتی: init_db و مسیر دیتابیس از همین‌جا هم در دسترس‌اند.
 init_db = db.init_db
@@ -30,6 +33,9 @@ _PREFIX_TABLES = {
     "REQ": ("repair_requests", "tracking"),
     "WO": ("work_orders", "tracking"),
     "CONF": ("pending_confirmations", "confirmation_id"),
+    "FB": ("fault_bank", "tracking"),
+    "GRG": ("garages", "tracking"),
+    "PER": ("personnel", "code"),
 }
 
 # شمارنده هر پیشوند، داخل حافظه (برای اینکه دو next_tracking پشت سر هم
@@ -87,12 +93,21 @@ def reset() -> None:
         with db.connect() as conn:
             for table in (
                 "session_memory",
+                "vehicle_context",
                 "pending_confirmations",
+                "work_order_parts",
+                "work_order_mechanics",
+                "request_faults",
+                "garage_mechanics",
                 "work_orders",
                 "repair_requests",
                 "faults",
                 "evaluations",
                 "inspections",
+                "fault_bank",
+                "units",
+                "garages",
+                "personnel",
                 "equipment",
             ):
                 conn.execute(f"DELETE FROM {table}")
@@ -140,32 +155,70 @@ def _pending_record(row) -> dict:
     record = dict(row)
     raw = record.pop("inspection_json", None)
     record["inspection"] = json.loads(raw) if raw else None
+    raw_ids = record.pop("fault_ids", None)
+    try:
+        record["fault_ids"] = json.loads(raw_ids) if raw_ids else []
+    except (ValueError, TypeError):
+        record["fault_ids"] = []
+    if not isinstance(record["fault_ids"], list):
+        record["fault_ids"] = []
     record["extra"] = _load_extra(record.pop("extra_data", None))
     return record
 
 
+def _normalize_name(text: str) -> str:
+    """نام را یکنواخت کن: فاصله‌های اضافه را بگیر و ی/ک عربی را فارسی کن.
+
+    برای اینکه «یگان اصفهان» و «یگان  اصفهان» دو یگان نشوند، همه
+    تطبیق‌های نام (یگان، بانک خرابی) با همین نرمال‌سازی انجام می‌شوند.
+    """
+    text = re.sub(r"\s+", " ", (text or "").strip())
+    return text.replace("ي", "ی").replace("ك", "ک")
+
+
+def _load_json_list(raw) -> list:
+    """متن JSON یک لیست را بخوان؛ اگر خراب بود لیست خالی بده."""
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        return []
+    return data if isinstance(data, list) else []
+
+
 # --- تجهیز (خودرو) ---
-def add_vehicle(plate: str, name: str, kind: str = "", extra: dict | None = None) -> dict:
+def add_vehicle(plate: str, name: str, kind: str = "", unit: str = "",
+                date: str | None = None, extra: dict | None = None) -> dict:
     """یک تجهیز/خودرو با شماره پلاک ثبت کن.
 
+    unit: نام یگان (مثلا «یگان اصفهان») — اگر یگان نبود ساخته می‌شود؛
+    اگر بود همان کد قبلی‌اش استفاده می‌شود (دو یگان ساخته نمی‌شود).
+    date: تاریخ شمسی ثبت (خالی یعنی امروز سیستم).
     extra: دیتای اضافی که کاربر گفته ولی فیلد ندارد،
     مثلا {"رنگ": "سفید"} — به‌صورت JSON ذخیره می‌شود.
     """
     with db.lock:
+        unit_code = ""
+        if (unit or "").strip():
+            unit_code = get_or_create_unit(unit)["code"]
         record = {
             "tracking": next_tracking("EQ"),
             "plate": plate.strip(),
             "name": name,
             "kind": kind,
+            "unit_code": unit_code,
+            "date": dates.or_today(date),
             "extra": _load_extra(_dump_extra(extra)),
         }
         with db.connect() as conn:
             # اگر همین پلاک قبلاً بود، رکوردش جایگزین می‌شود (مثل قبل).
             conn.execute(
-                "INSERT OR REPLACE INTO equipment (tracking, plate, name, kind, extra_data)"
-                " VALUES (?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO equipment"
+                " (tracking, plate, name, kind, unit_code, date, extra_data)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (record["tracking"], record["plate"], record["name"], record["kind"],
-                 _dump_extra(extra)),
+                 record["unit_code"], record["date"], _dump_extra(extra)),
             )
         return record
 
@@ -222,22 +275,34 @@ def list_inspections() -> list[dict]:
 
 
 # --- ارزیابی (می‌تواند بدون خرابی باشد) ---
-def add_evaluation(plate: str, inspection_id: str, summary: str, extra: dict | None = None) -> dict:
-    """یک ارزیابی برای یک بازدید ثبت کن."""
+# راوند ۱۶: بازدید جدا حذف شد؛ ارزیابی مستقیم بعد از تجهیز می‌آید و
+# زیرمجموعه/توضیح/تاریخ را خودش دارد. inspection_id فقط برای داده‌های
+# قدیمی است و دیگر لازم نیست.
+def add_evaluation(plate: str, subsystem: str, summary: str, note: str = "",
+                   date: str | None = None, created_by: str = "شما",
+                   inspection_id: str = "", extra: dict | None = None) -> dict:
+    """یک ارزیابی برای یک خودرو ثبت کن (قدم اول روال نت)."""
     with db.lock:
         record = {
             "tracking": next_tracking("EV"),
             "plate": plate.strip(),
-            "inspection_id": inspection_id.strip().upper(),
+            "inspection_id": inspection_id.strip().upper() if inspection_id else "",
+            "subsystem": subsystem,
+            "note": note,
+            "date": dates.or_today(date),
+            "created_by": created_by or "شما",
             "summary": summary,
             "extra": _load_extra(_dump_extra(extra)),
         }
         with db.connect() as conn:
             conn.execute(
-                "INSERT INTO evaluations (tracking, plate, inspection_id, summary, extra_data)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (record["tracking"], record["plate"], record["inspection_id"], record["summary"],
-                 _dump_extra(extra)),
+                "INSERT INTO evaluations"
+                " (tracking, plate, inspection_id, subsystem, note, date,"
+                "  created_by, summary, extra_data)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (record["tracking"], record["plate"], record["inspection_id"] or None,
+                 record["subsystem"], record["note"], record["date"],
+                 record["created_by"], record["summary"], _dump_extra(extra)),
             )
         return record
 
@@ -257,8 +322,14 @@ def list_evaluations() -> list[dict]:
 
 
 # --- خرابی (قدم جدا، وصل به یک ارزیابی) ---
-def add_fault(evaluation_id: str, description: str, subsystem: str = "", extra: dict | None = None) -> dict:
-    """یک خرابی برای یک ارزیابی ثبت کن."""
+def add_fault(evaluation_id: str, description: str, subsystem: str = "",
+              bank_id: str = "", extra: dict | None = None) -> dict:
+    """یک خرابی برای یک ارزیابی ثبت کن؛ وضعیت اول: «باز».
+
+    bank_id: ردیف بانک خرابی که این خرابی از آن آمده (اگر از بانک
+    انتخاب شده باشد)؛ اگر خرابی جدید است، workflow اول آن را در بانک
+    ثبت می‌کند و بعد bank_id را می‌دهد.
+    """
     with db.lock:
         evaluation = get_evaluation(evaluation_id)
         record = {
@@ -267,16 +338,45 @@ def add_fault(evaluation_id: str, description: str, subsystem: str = "", extra: 
             "plate": evaluation["plate"] if evaluation else "",
             "description": description,
             "subsystem": subsystem,
+            "status": "باز",
+            "bank_id": bank_id.strip().upper() if bank_id else "",
             "extra": _load_extra(_dump_extra(extra)),
         }
         with db.connect() as conn:
             conn.execute(
-                "INSERT INTO faults (tracking, evaluation_id, plate, description, subsystem, extra_data)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO faults"
+                " (tracking, evaluation_id, plate, description, subsystem,"
+                "  status, bank_id, extra_data)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (record["tracking"], record["evaluation_id"], record["plate"],
-                 record["description"], record["subsystem"], _dump_extra(extra)),
+                 record["description"], record["subsystem"], record["status"],
+                 record["bank_id"], _dump_extra(extra)),
             )
         return record
+
+
+def set_fault_status(tracking: str, status: str) -> dict | None:
+    """وضعیت یک خرابی را عوض کن («باز» / «رفع شده» / «منتقل شده»).
+
+    خرابی هیچ‌وقت پاک نمی‌شود؛ فقط وضعیتش عوض می‌شود تا تاریخچه بماند.
+    """
+    with db.lock:
+        record = get_fault(tracking)
+        if record is None:
+            return None
+        with db.connect() as conn:
+            conn.execute(
+                "UPDATE faults SET status = ? WHERE tracking = ?",
+                (status, tracking.strip().upper()),
+            )
+        record["status"] = status
+        return record
+
+
+def open_faults_for_evaluation(evaluation_id: str) -> list[dict]:
+    """خرابی‌های باز یک ارزیابی را برگردان (وضعیت «باز»)."""
+    return [f for f in faults_for_evaluation(evaluation_id)
+            if f.get("status", "باز") == "باز"]
 
 
 def get_fault(tracking: str) -> dict | None:
@@ -304,8 +404,15 @@ def faults_for_evaluation(evaluation_id: str) -> list[dict]:
 
 
 # --- درخواست تعمیراتی ---
-def add_repair_request(evaluation_id: str, fault_id: str, description: str, extra: dict | None = None) -> dict:
-    """یک درخواست تعمیراتی ثبت کن؛ وضعیت اول: در انتظار تایید."""
+def add_repair_request(evaluation_id: str, fault_id: str = "", description: str = "",
+                       date: str | None = None, created_by: str = "شما",
+                       extra: dict | None = None) -> dict:
+    """یک درخواست تعمیراتی ثبت کن؛ وضعیت اول: در انتظار تایید.
+
+    fault_id: اولین خرابی درخواست (برای سازگاری با داده‌های قدیمی)؛
+    لیست کامل خرابی‌ها در جدول request_faults است و با
+    add_request_faults ثبت می‌شود.
+    """
     with db.lock:
         evaluation = get_evaluation(evaluation_id)
         record = {
@@ -315,17 +422,63 @@ def add_repair_request(evaluation_id: str, fault_id: str, description: str, extr
             "plate": evaluation["plate"] if evaluation else "",
             "description": description,
             "status": "در انتظار تایید",
+            "date": dates.or_today(date),
+            "created_by": created_by or "شما",
             "extra": _load_extra(_dump_extra(extra)),
         }
         with db.connect() as conn:
             conn.execute(
                 "INSERT INTO repair_requests"
-                " (tracking, evaluation_id, fault_id, plate, description, status, extra_data)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                " (tracking, evaluation_id, fault_id, plate, description,"
+                "  status, date, created_by, extra_data)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (record["tracking"], record["evaluation_id"], record["fault_id"],
-                 record["plate"], record["description"], record["status"], _dump_extra(extra)),
+                 record["plate"], record["description"], record["status"],
+                 record["date"], record["created_by"], _dump_extra(extra)),
             )
         return record
+
+
+# --- خرابی‌های یک درخواست (چندخرابی) ---
+def add_request_faults(request_id: str, fault_ids: list[str]) -> list[str]:
+    """خرابی‌ها را به یک درخواست وصل کن؛ لیست ثبت‌شده را برگردان."""
+    with db.lock:
+        clean = [f.strip().upper() for f in (fault_ids or []) if (f or "").strip()]
+        with db.connect() as conn:
+            for fault_id in clean:
+                conn.execute(
+                    "INSERT OR IGNORE INTO request_faults (request_id, fault_id)"
+                    " VALUES (?, ?)",
+                    (request_id.strip().upper(), fault_id),
+                )
+        return clean
+
+
+def fault_ids_for_request(request_id: str) -> list[str]:
+    """شماره رهگیری خرابی‌های یک درخواست را برگردان."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT fault_id FROM request_faults WHERE request_id = ? ORDER BY rowid",
+            (request_id.strip().upper(),),
+        ).fetchall()
+    ids = [row[0] for row in rows]
+    if ids:
+        return ids
+    # داده‌های قدیمی واسط ندارند؛ fault_id تکی درخواست را بده.
+    request = get_request(request_id)
+    if request is not None and request.get("fault_id"):
+        return [request["fault_id"]]
+    return []
+
+
+def faults_for_request(request_id: str) -> list[dict]:
+    """رکورد خرابی‌های یک درخواست را برگردان."""
+    faults = []
+    for fault_id in fault_ids_for_request(request_id):
+        fault = get_fault(fault_id)
+        if fault is not None:
+            faults.append(fault)
+    return faults
 
 
 def get_request(tracking: str) -> dict | None:
@@ -362,14 +515,19 @@ def add_pending_confirmation(plate: str, equipment_name: str, evaluation_id: str
                              fault_id: str, fault_description: str,
                              description: str = "",
                              inspection: dict | None = None,
+                             fault_ids: list[str] | None = None,
                              extra: dict | None = None) -> dict:
     """یک درخواست تعمیراتی آماده کن که هنوز ثبت نشده و منتظر تایید کاربر است.
 
-    inspection: گزارش بازدیدی که ارزیابی روی آن ثبت شده، برای نمایش
+    inspection: گزارش ارزیابی که درخواست از آن می‌آید، برای نمایش
     در پنجره تایید (شماره رهگیری، زیرمجموعه، توضیح)؛ اگر نبود None است.
+    fault_ids: لیست کامل خرابی‌های درخواست (fault_id تکی، اولین آن‌هاست).
     extra: دیتای اضافی درخواست؛ موقع تایید، همراه درخواست ثبت می‌شود.
     """
     with db.lock:
+        clean_ids = [f.strip().upper() for f in (fault_ids or []) if (f or "").strip()]
+        if not clean_ids and fault_id:
+            clean_ids = [fault_id.strip().upper()]
         record = {
             "confirmation_id": next_tracking("CONF"),
             "plate": plate.strip(),
@@ -379,18 +537,20 @@ def add_pending_confirmation(plate: str, equipment_name: str, evaluation_id: str
             "fault": fault_description,
             "description": description,
             "inspection": inspection,
+            "fault_ids": clean_ids,
             "extra": _load_extra(_dump_extra(extra)),
         }
         with db.connect() as conn:
             conn.execute(
                 "INSERT INTO pending_confirmations"
                 " (confirmation_id, plate, equipment, evaluation_id, fault_id,"
-                " fault, description, inspection_json, extra_data)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " fault, description, inspection_json, fault_ids, extra_data)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (record["confirmation_id"], record["plate"], record["equipment"],
                  record["evaluation_id"], record["fault_id"], record["fault"],
                  record["description"],
                  json.dumps(inspection, ensure_ascii=False) if inspection else None,
+                 json.dumps(clean_ids, ensure_ascii=False),
                  _dump_extra(extra)),
             )
         return record
@@ -430,8 +590,15 @@ def remove_pending_confirmation(confirmation_id: str) -> dict | None:
 
 
 # --- حکم کار ---
-def add_work_order(request_id: str, shop: str, parts: str, extra: dict | None = None) -> dict:
-    """یک حکم کار برای یک درخواست تاییدشده ثبت کن."""
+def add_work_order(request_id: str, shop: str = "", parts: str = "",
+                   garage_id: str = "", date: str | None = None,
+                   created_by: str = "شما", extra: dict | None = None) -> dict:
+    """یک حکم کار برای یک درخواست تاییدشده ثبت کن.
+
+    garage_id: تعمیرگاه حکم کار (shop نام همان تعمیرگاه است و برای
+    نمایش می‌ماند). parts متن آزاد قدیمی است؛ قطعات جدید خط‌به‌خط در
+    work_order_parts ثبت می‌شوند.
+    """
     with db.lock:
         request = get_request(request_id)
         record = {
@@ -441,16 +608,149 @@ def add_work_order(request_id: str, shop: str, parts: str, extra: dict | None = 
             "shop": shop,
             "parts": parts,
             "status": "ثبت شده",
+            "garage_id": garage_id.strip().upper() if garage_id else "",
+            "date": dates.or_today(date),
+            "end_date": "",
+            "created_by": created_by or "شما",
             "extra": _load_extra(_dump_extra(extra)),
         }
         with db.connect() as conn:
             conn.execute(
-                "INSERT INTO work_orders (tracking, request_id, plate, shop, parts, status, extra_data)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO work_orders"
+                " (tracking, request_id, plate, shop, parts, status,"
+                "  garage_id, date, end_date, created_by, extra_data)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (record["tracking"], record["request_id"], record["plate"],
-                 record["shop"], record["parts"], record["status"], _dump_extra(extra)),
+                 record["shop"], record["parts"], record["status"],
+                 record["garage_id"], record["date"], record["end_date"],
+                 record["created_by"], _dump_extra(extra)),
             )
         return record
+
+
+def complete_work_order(tracking: str, end_date: str | None = None) -> dict | None:
+    """یک حکم کار را ببند؛ وضعیت «بسته شده» و تاریخ پایان شمسی می‌گیرد.
+
+    اگر حکم کار نبود یا قبلاً بسته شده بود، None برگردان.
+    """
+    with db.lock:
+        record = get_work_order(tracking)
+        if record is None or record.get("status") == "بسته شده":
+            return None
+        end = dates.or_today(end_date)
+        with db.connect() as conn:
+            conn.execute(
+                "UPDATE work_orders SET status = 'بسته شده', end_date = ?"
+                " WHERE tracking = ?",
+                (end, tracking.strip().upper()),
+            )
+        record["status"] = "بسته شده"
+        record["end_date"] = end
+        return record
+
+
+# --- تعمیرکاران و قطعات یک حکم کار ---
+def add_work_order_mechanic(work_order_id: str, personnel_code: str,
+                            hours_normal: float = 0, hours_overtime: float = 0) -> dict:
+    """یک تعمیرکار را با ساعت عادی و اضافه‌کاری‌اش به حکم کار اضافه کن.
+
+    اگر تعمیرکار قبلاً در این حکم کار بود، ساعت‌هایش جایگزین می‌شود.
+    """
+    with db.lock:
+        clean_id = work_order_id.strip().upper()
+        clean_code = personnel_code.strip().upper()
+        with db.connect() as conn:
+            conn.execute(
+                "INSERT INTO work_order_mechanics"
+                " (work_order_id, personnel_code, hours_normal, hours_overtime)"
+                " VALUES (?, ?, ?, ?)"
+                " ON CONFLICT(work_order_id, personnel_code) DO UPDATE SET"
+                " hours_normal = excluded.hours_normal,"
+                " hours_overtime = excluded.hours_overtime",
+                (clean_id, clean_code, float(hours_normal or 0),
+                 float(hours_overtime or 0)),
+            )
+        return {
+            "work_order_id": clean_id,
+            "personnel_code": clean_code,
+            "hours_normal": float(hours_normal or 0),
+            "hours_overtime": float(hours_overtime or 0),
+        }
+
+
+def list_work_order_mechanics(work_order_id: str) -> list[dict]:
+    """تعمیرکاران یک حکم کار را با نام و نرخ‌شان برگردان."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT m.personnel_code AS personnel_code,"
+            " m.hours_normal AS hours_normal,"
+            " m.hours_overtime AS hours_overtime,"
+            " p.first_name AS first_name, p.last_name AS last_name,"
+            " p.specialty AS specialty, p.hourly_rate AS hourly_rate,"
+            " p.overtime_rate AS overtime_rate"
+            " FROM work_order_mechanics m"
+            " LEFT JOIN personnel p ON p.code = m.personnel_code"
+            " WHERE m.work_order_id = ? ORDER BY m.rowid",
+            (work_order_id.strip().upper(),),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def add_work_order_part(work_order_id: str, part_name: str,
+                        quantity: float = 1, unit_price: float = 0) -> dict:
+    """یک قطعه را دستی به حکم کار اضافه کن (نام + تعداد + قیمت واحد).
+
+    بدون کنترل موجودی انبار — انبار داستان جداست و فعلاً رد شده.
+    """
+    with db.lock:
+        clean_id = work_order_id.strip().upper()
+        with db.connect() as conn:
+            cursor = conn.execute(
+                "INSERT INTO work_order_parts"
+                " (work_order_id, part_name, quantity, unit_price)"
+                " VALUES (?, ?, ?, ?)",
+                (clean_id, part_name, float(quantity or 1), float(unit_price or 0)),
+            )
+            part_id = cursor.lastrowid
+        return {"id": part_id, "work_order_id": clean_id, "part_name": part_name,
+                "quantity": float(quantity or 1), "unit_price": float(unit_price or 0)}
+
+
+def list_work_order_parts(work_order_id: str) -> list[dict]:
+    """قطعات یک حکم کار را برگردان."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT id, part_name, quantity, unit_price FROM work_order_parts"
+            " WHERE work_order_id = ? ORDER BY id",
+            (work_order_id.strip().upper(),),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def work_order_cost(work_order_id: str) -> dict:
+    """هزینه یک حکم کار را حساب کن: قطعات + دستمزد تعمیرکاران.
+
+    دستمزد = ساعت عادی × نرخ عادی + ساعت اضافه‌کاری × نرخ اضافه‌کاری
+    (نرخ‌ها از پرونده پرسنل می‌آیند).
+    """
+    parts = list_work_order_parts(work_order_id)
+    parts_total = sum(p["quantity"] * p["unit_price"] for p in parts)
+    mechanics = list_work_order_mechanics(work_order_id)
+    labor_lines = []
+    labor_total = 0.0
+    for mechanic in mechanics:
+        cost = (mechanic["hours_normal"] * (mechanic["hourly_rate"] or 0)
+                + mechanic["hours_overtime"] * (mechanic["overtime_rate"] or 0))
+        labor_total += cost
+        labor_lines.append({**mechanic, "cost": cost})
+    return {
+        "work_order_id": work_order_id.strip().upper(),
+        "parts": parts,
+        "parts_total": parts_total,
+        "mechanics": labor_lines,
+        "labor_total": labor_total,
+        "total": parts_total + labor_total,
+    }
 
 
 def get_work_order(tracking: str) -> dict | None:
@@ -465,3 +765,375 @@ def list_work_orders() -> list[dict]:
     with db.connect() as conn:
         rows = conn.execute("SELECT * FROM work_orders ORDER BY rowid").fetchall()
     return [_record(r) for r in rows]
+
+
+# --- یگان ---
+def _next_unit_code() -> str:
+    """کد بعدی یگان را بساز (U-001 ...) — وقتی کاربر کد نداده است."""
+    with db.connect() as conn:
+        rows = conn.execute("SELECT code FROM units").fetchall()
+    biggest = 0
+    for row in rows:
+        code = str(row[0] or "")
+        if code.startswith("U-"):
+            try:
+                biggest = max(biggest, int(code[2:]))
+            except ValueError:
+                continue
+    return f"U-{biggest + 1:03d}"
+
+
+def get_or_create_unit(name: str, code: str = "") -> dict:
+    """یگان را با نام (یا کد) پیدا کن؛ اگر نبود بسازش.
+
+    اول با نام جستجو می‌شود (بعد از نرمال‌سازی)؛ اگر نبود با کد؛
+    اگر هیچ‌کدام نبود، ردیف جدید ساخته می‌شود. پس «یگان اصفهان» که
+    با اسم آمد و بعد کد «01» هم آمد، دو یگان نمی‌شود — همان ردیف
+    اول با کد به‌روز می‌شود.
+    """
+    clean_name = _normalize_name(name)
+    clean_code = (code or "").strip()
+    with db.lock:
+        with db.connect() as conn:
+            row = None
+            if clean_name:
+                row = conn.execute(
+                    "SELECT * FROM units WHERE name = ?", (clean_name,)
+                ).fetchone()
+            if row is None and clean_code:
+                row = conn.execute(
+                    "SELECT * FROM units WHERE code = ?", (clean_code,)
+                ).fetchone()
+            if row is not None:
+                record = _record(row)
+                # اگر ردیف با اسم پیدا شد ولی کد ندارد (یا کد تازه آمد)،
+                # کد را روی همان ردیف بگذار — یگان دومی ساخته نمی‌شود.
+                if clean_code and record["code"] != clean_code:
+                    # کدِ داده‌شده مال یگان دیگری است؟ آن را نمی‌گیریم؛
+                    # همان ردیفِ نامی برنده است (اسم را کاربر بیشتر می‌گوید).
+                    pass
+                return record
+            new_code = clean_code or _next_unit_code()
+            conn.execute(
+                "INSERT INTO units (code, name, extra_data) VALUES (?, ?, '{}')",
+                (new_code, clean_name),
+            )
+            return {"code": new_code, "name": clean_name, "extra": {}}
+
+
+def get_unit(code: str) -> dict | None:
+    """یگان را با کد پیدا کن."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM units WHERE code = ?", ((code or "").strip(),)
+        ).fetchone()
+    return _record(row) if row is not None else None
+
+
+def get_unit_by_name(name: str) -> dict | None:
+    """یگان را با نام پیدا کن (بعد از نرمال‌سازی)."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM units WHERE name = ?", (_normalize_name(name),)
+        ).fetchone()
+    return _record(row) if row is not None else None
+
+
+def list_units() -> list[dict]:
+    """همه یگان‌ها را برگردان."""
+    with db.connect() as conn:
+        rows = conn.execute("SELECT * FROM units ORDER BY code").fetchall()
+    return [_record(r) for r in rows]
+
+
+# --- بانک خرابی ---
+def add_fault_bank_entry(vehicle_name: str, subsystem: str, title: str,
+                         vehicle_kind: str = "", description: str = "",
+                         extra: dict | None = None) -> tuple[dict, bool]:
+    """یک خرابی را به بانک خرابی اضافه کن؛ اگر مشابهش بود همان را بده.
+
+    خروجی (رکورد، ساخته_شد؟) است: اگر (نام خودرو، زیرمجموعه، عنوان)
+    بعد از نرمال‌سازی تکراری بود، ردیف قبلی برمی‌گردد و ساخته_شد False
+    است — مشابه‌ها تجمیع می‌شوند، تکراری تولید نمی‌شود.
+    """
+    clean_title = _normalize_name(title)
+    clean_name = _normalize_name(vehicle_name)
+    clean_sub = _normalize_name(subsystem)
+    with db.lock:
+        existing = find_fault_bank_entry(clean_name, clean_sub, clean_title)
+        if existing is not None:
+            return existing, False
+        record = {
+            "tracking": next_tracking("FB"),
+            "vehicle_name": clean_name,
+            "vehicle_kind": vehicle_kind,
+            "subsystem": clean_sub,
+            "title": clean_title,
+            "description": description,
+            "extra": _load_extra(_dump_extra(extra)),
+        }
+        with db.connect() as conn:
+            conn.execute(
+                "INSERT INTO fault_bank"
+                " (tracking, vehicle_name, vehicle_kind, subsystem, title,"
+                "  description, extra_data) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (record["tracking"], record["vehicle_name"], record["vehicle_kind"],
+                 record["subsystem"], record["title"], record["description"],
+                 _dump_extra(extra)),
+            )
+        return record, True
+
+
+def find_fault_bank_entry(vehicle_name: str, subsystem: str, title: str) -> dict | None:
+    """یک ردیف بانک خرابی را با (خودرو، زیرمجموعه، عنوان) پیدا کن."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM fault_bank WHERE vehicle_name = ? AND subsystem = ?"
+            " AND title = ?",
+            (_normalize_name(vehicle_name), _normalize_name(subsystem),
+             _normalize_name(title)),
+        ).fetchone()
+    return _record(row) if row is not None else None
+
+
+def search_fault_bank(query: str, vehicle_name: str = "",
+                      subsystem: str = "") -> list[dict]:
+    """در بانک خرابی جستجو کن: تطابق زیررشته روی عنوان/توضیح.
+
+    اول ردیف‌های همان خودرو (و اگر داده شد، همان زیرمجموعه) برمی‌گردند؛
+    بعد بقیه. تطبیق بعد از نرمال‌سازی نام انجام می‌شود.
+    """
+    needle = _normalize_name(query)
+    rows = list_fault_bank()
+    scored = []
+    for row in rows:
+        haystack = _normalize_name(row["title"] + " " + (row.get("description") or ""))
+        if needle and needle not in haystack:
+            continue
+        score = 0
+        if vehicle_name and _normalize_name(row["vehicle_name"]) == _normalize_name(vehicle_name):
+            score += 2
+        if subsystem and _normalize_name(row["subsystem"]) == _normalize_name(subsystem):
+            score += 1
+        scored.append((score, row))
+    scored.sort(key=lambda item: (-item[0], item[1]["tracking"]))
+    return [row for _, row in scored]
+
+
+def get_fault_bank_entry(tracking: str) -> dict | None:
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM fault_bank WHERE tracking = ?", (tracking.strip().upper(),)
+        ).fetchone()
+    return _record(row) if row is not None else None
+
+
+def list_fault_bank(vehicle_name: str = "", subsystem: str = "") -> list[dict]:
+    """همه ردیف‌های بانک خرابی را برگردان (با فیلتر اختیاری خودرو/زیرمجموعه)."""
+    with db.connect() as conn:
+        rows = conn.execute("SELECT * FROM fault_bank ORDER BY rowid").fetchall()
+    result = [_record(r) for r in rows]
+    if vehicle_name:
+        result = [r for r in result
+                  if _normalize_name(r["vehicle_name"]) == _normalize_name(vehicle_name)]
+    if subsystem:
+        result = [r for r in result
+                  if _normalize_name(r["subsystem"]) == _normalize_name(subsystem)]
+    return result
+
+
+# --- تعمیرگاه ---
+def add_garage(name: str, city: str = "", province: str = "", unit: str = "",
+               manager_name: str = "", manager_phone: str = "",
+               extra: dict | None = None) -> dict:
+    """یک تعمیرگاه ثبت کن؛ یگانش با نام داده می‌شود (اگر نبود ساخته می‌شود).
+
+    اگر تعمیرگاهی با همین نام بود، همان برمی‌گردد (دومی ساخته نمی‌شود).
+    """
+    with db.lock:
+        existing = get_garage_by_name(name)
+        if existing is not None:
+            return existing
+        unit_code = ""
+        if (unit or "").strip():
+            unit_code = get_or_create_unit(unit)["code"]
+        record = {
+            "tracking": next_tracking("GRG"),
+            "name": name,
+            "city": city,
+            "province": province,
+            "unit_code": unit_code,
+            "manager_name": manager_name,
+            "manager_phone": manager_phone,
+            "extra": _load_extra(_dump_extra(extra)),
+        }
+        with db.connect() as conn:
+            conn.execute(
+                "INSERT INTO garages"
+                " (tracking, name, city, province, unit_code, manager_name,"
+                "  manager_phone, extra_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (record["tracking"], record["name"], record["city"],
+                 record["province"], record["unit_code"], record["manager_name"],
+                 record["manager_phone"], _dump_extra(extra)),
+            )
+        return record
+
+
+def get_garage(tracking: str) -> dict | None:
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM garages WHERE tracking = ?", (tracking.strip().upper(),)
+        ).fetchone()
+    return _record(row) if row is not None else None
+
+
+def get_garage_by_name(name: str) -> dict | None:
+    """تعمیرگاه را با نام پیدا کن (اولین تطابق دقیق بعد از نرمال‌سازی)."""
+    clean = _normalize_name(name)
+    with db.connect() as conn:
+        rows = conn.execute("SELECT * FROM garages ORDER BY rowid").fetchall()
+    for row in rows:
+        record = _record(row)
+        if _normalize_name(record["name"]) == clean:
+            return record
+    return None
+
+
+def get_or_create_garage(name: str) -> dict:
+    """تعمیرگاه را با نام پیدا کن؛ اگر نبود با حداقل اطلاعات بسازش."""
+    existing = get_garage_by_name(name)
+    if existing is not None:
+        return existing
+    return add_garage(name)
+
+
+def list_garages() -> list[dict]:
+    """همه تعمیرگاه‌ها را برگردان."""
+    with db.connect() as conn:
+        rows = conn.execute("SELECT * FROM garages ORDER BY rowid").fetchall()
+    return [_record(r) for r in rows]
+
+
+# --- پرسنل نت ---
+def add_personnel(first_name: str, last_name: str, national_id: str = "",
+                  phone: str = "", unit: str = "", role: str = "",
+                  specialty: str = "", hourly_rate: float = 0,
+                  overtime_rate: float = 0, start_date: str | None = None,
+                  extra: dict | None = None) -> dict:
+    """یک پرسنل ثبت کن؛ کد پرسنلی خودکار (PER-001 ...) می‌گیرد.
+
+    کد ملی اگر داده شد باید یکتا باشد (دوباره ثبت نمی‌شود)؛ اگر خالی
+    بود، خالی می‌ماند. یگان با نام داده می‌شود (اگر نبود ساخته می‌شود).
+    """
+    with db.lock:
+        national = (national_id or "").strip()
+        if national:
+            existing = get_personnel_by_national_id(national)
+            if existing is not None:
+                return existing
+        unit_code = ""
+        if (unit or "").strip():
+            unit_code = get_or_create_unit(unit)["code"]
+        record = {
+            "code": next_tracking("PER"),
+            "national_id": national or None,
+            "first_name": first_name,
+            "last_name": last_name,
+            "phone": phone,
+            "unit_code": unit_code,
+            "role": role,
+            "specialty": specialty,
+            "hourly_rate": float(hourly_rate or 0),
+            "overtime_rate": float(overtime_rate or 0),
+            "start_date": dates.normalize_shamsi_date(start_date),
+            "active": 1,
+            "extra": _load_extra(_dump_extra(extra)),
+        }
+        with db.connect() as conn:
+            conn.execute(
+                "INSERT INTO personnel"
+                " (code, national_id, first_name, last_name, phone, unit_code,"
+                "  role, specialty, hourly_rate, overtime_rate, start_date,"
+                "  active, extra_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (record["code"], record["national_id"], record["first_name"],
+                 record["last_name"], record["phone"], record["unit_code"],
+                 record["role"], record["specialty"], record["hourly_rate"],
+                 record["overtime_rate"], record["start_date"], record["active"],
+                 _dump_extra(extra)),
+            )
+        return record
+
+
+def get_personnel(code: str) -> dict | None:
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM personnel WHERE code = ?", ((code or "").strip().upper(),)
+        ).fetchone()
+    return _record(row) if row is not None else None
+
+
+def get_personnel_by_national_id(national_id: str) -> dict | None:
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM personnel WHERE national_id = ?", ((national_id or "").strip(),)
+        ).fetchone()
+    return _record(row) if row is not None else None
+
+
+def list_personnel(unit_code: str = "") -> list[dict]:
+    """همه پرسنل را برگردان (با فیلتر اختیاری یگان)."""
+    with db.connect() as conn:
+        rows = conn.execute("SELECT * FROM personnel ORDER BY rowid").fetchall()
+    result = [_record(r) for r in rows]
+    if unit_code:
+        result = [r for r in result if r.get("unit_code") == unit_code.strip()]
+    return result
+
+
+def search_personnel(query: str) -> list[dict]:
+    """پرسنل را با نام، کد پرسنلی، کد ملی یا تخصص جستجو کن."""
+    needle = _normalize_name(query)
+    result = []
+    for person in list_personnel():
+        haystack = _normalize_name(
+            f"{person['first_name']} {person['last_name']} {person['code']} "
+            f"{person.get('national_id') or ''} {person.get('specialty') or ''} "
+            f"{person.get('role') or ''}")
+        if not needle or needle in haystack:
+            result.append(person)
+    return result
+
+
+# --- تعمیرکاران یک تعمیرگاه ---
+def assign_mechanic_to_garage(garage_id: str, personnel_code: str) -> bool:
+    """یک پرسنل را به تعمیرکاران یک تعمیرگاه اضافه کن."""
+    with db.lock:
+        with db.connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO garage_mechanics (garage_id, personnel_code)"
+                " VALUES (?, ?)",
+                (garage_id.strip().upper(), personnel_code.strip().upper()),
+            )
+        return True
+
+
+def list_garage_mechanics(garage_id: str) -> list[dict]:
+    """تعمیرکاران یک تعمیرگاه را با پرونده‌شان برگردان."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT p.* FROM garage_mechanics gm"
+            " JOIN personnel p ON p.code = gm.personnel_code"
+            " WHERE gm.garage_id = ? ORDER BY p.rowid",
+            (garage_id.strip().upper(),),
+        ).fetchall()
+    return [_record(r) for r in rows]
+
+
+def is_garage_mechanic(garage_id: str, personnel_code: str) -> bool:
+    """آیا این پرسنل تعمیرکار آن تعمیرگاه است؟"""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM garage_mechanics WHERE garage_id = ? AND personnel_code = ?",
+            ((garage_id or "").strip().upper(), (personnel_code or "").strip().upper()),
+        ).fetchone()
+    return row is not None

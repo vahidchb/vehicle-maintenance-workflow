@@ -66,13 +66,16 @@ def _cap(rows: list[dict], total: int) -> tuple[list[dict], bool]:
 
 # --- گزارش‌های آماده (هر کدام یک کوئری تیون‌شده) ---
 def _pending_approvals(conn, params: dict) -> dict:
-    """درخواست‌های در انتظار تایید، با خرابیِ هر کدام."""
+    """درخواست‌های در انتظار تایید، با خرابی‌های هر کدام (چندخرابی)."""
     rows = _rows(conn, """
         SELECT r.tracking AS tracking, r.plate AS plate,
-               r.description AS description, f.description AS fault
+               r.description AS description,
+               GROUP_CONCAT(f.description, '؛ ') AS fault
         FROM repair_requests r
-        LEFT JOIN faults f ON f.tracking = r.fault_id
+        LEFT JOIN request_faults rf ON rf.request_id = r.tracking
+        LEFT JOIN faults f ON f.tracking = rf.fault_id
         WHERE r.status = 'در انتظار تایید'
+        GROUP BY r.tracking, r.plate, r.description
         ORDER BY r.rowid
         LIMIT 51
     """)
@@ -84,17 +87,24 @@ def _pending_approvals(conn, params: dict) -> dict:
 
 
 def _faults_by_vehicle(conn, params: dict) -> dict:
-    """خرابی‌ها با وضعیت درخواست و حکم کارشان؛ plate اختیاری است."""
+    """خرابی‌ها با وضعیت درخواست و حکم کارشان؛ plate اختیاری است.
+
+    خرابی‌ها از دو راه به درخواست وصل می‌شوند: جدول واسط request_faults
+    (جدید، چندخرابی) یا ستون fault_id تکی درخواست (داده‌های قدیمی).
+    """
     plate = (params.get("plate") or "").strip()
     where = "WHERE f.plate = ?" if plate else ""
     args = (plate,) if plate else ()
     rows = _rows(conn, f"""
         SELECT f.tracking AS tracking, f.plate AS plate,
                f.description AS description, f.subsystem AS subsystem,
+               f.status AS fault_status,
                r.tracking AS request_id, r.status AS request_status,
                w.tracking AS work_order_id
         FROM faults f
-        LEFT JOIN repair_requests r ON r.fault_id = f.tracking
+        LEFT JOIN request_faults rf ON rf.fault_id = f.tracking
+        LEFT JOIN repair_requests r
+          ON r.tracking = rf.request_id OR r.fault_id = f.tracking
         LEFT JOIN work_orders w ON w.request_id = r.tracking
         {where}
         ORDER BY f.plate, f.rowid
@@ -124,10 +134,12 @@ def _faults_by_subsystem(conn, params: dict) -> dict:
 
 
 def _work_orders_by_shop(conn, params: dict) -> dict:
-    """تعداد حکم کار هر تعمیرگاه."""
+    """تعداد حکم کار هر تعمیرگاه (نام تعمیرگاه از جدول garages؛
+    اگر نبود، متن قدیمی shop)."""
     rows = _rows(conn, """
-        SELECT shop, COUNT(*) AS count
-        FROM work_orders
+        SELECT COALESCE(g.name, w.shop) AS shop, COUNT(*) AS count
+        FROM work_orders w
+        LEFT JOIN garages g ON g.tracking = w.garage_id
         GROUP BY shop
         ORDER BY count DESC, shop
         LIMIT 51
@@ -159,18 +171,20 @@ def _vehicle_history(conn, params: dict) -> dict:
         ("بازدید", "SELECT tracking, subsystem, note FROM inspections "
          "WHERE plate = ? ORDER BY rowid LIMIT 51",
          lambda r: f"{r['tracking']} | {r['subsystem']} | {r['note'] or '—'}"),
-        ("ارزیابی", "SELECT tracking, inspection_id, summary FROM evaluations "
+        ("ارزیابی", "SELECT tracking, subsystem, note, date, summary FROM evaluations "
          "WHERE plate = ? ORDER BY rowid LIMIT 51",
-         lambda r: f"{r['tracking']} | بازدید {r['inspection_id']} | {r['summary']}"),
-        ("خرابی", "SELECT tracking, description, subsystem FROM faults "
+         lambda r: f"{r['tracking']} | {r['subsystem'] or '—'} | {r['date'] or '—'} | {r['summary']}"),
+        ("خرابی", "SELECT tracking, description, subsystem, status FROM faults "
          "WHERE plate = ? ORDER BY rowid LIMIT 51",
-         lambda r: f"{r['tracking']} | {r['description']} ({r['subsystem'] or '—'})"),
-        ("درخواست", "SELECT tracking, description, status FROM repair_requests "
+         lambda r: f"{r['tracking']} | {r['description']} ({r['subsystem'] or '—'}) | {r['status']}"),
+        ("درخواست", "SELECT tracking, description, status, date FROM repair_requests "
          "WHERE plate = ? ORDER BY rowid LIMIT 51",
-         lambda r: f"{r['tracking']} | {r['description']} | {r['status']}"),
-        ("حکم کار", "SELECT tracking, shop, parts, status FROM work_orders "
-         "WHERE plate = ? ORDER BY rowid LIMIT 51",
-         lambda r: f"{r['tracking']} | {r['shop']} | {r['parts']} | {r['status']}"),
+         lambda r: f"{r['tracking']} | {r['description']} | {r['status']} | {r['date'] or '—'}"),
+        ("حکم کار", "SELECT w.tracking AS tracking, COALESCE(g.name, w.shop) AS shop, "
+         "w.date AS date, w.status AS status FROM work_orders w "
+         "LEFT JOIN garages g ON g.tracking = w.garage_id "
+         "WHERE w.plate = ? ORDER BY w.rowid LIMIT 51",
+         lambda r: f"{r['tracking']} | {r['shop']} | {r['date'] or '—'} | {r['status']}"),
     ]
     for section, sql, fmt in sections:
         items = _rows(conn, sql, (plate,))
@@ -181,6 +195,41 @@ def _vehicle_history(conn, params: dict) -> dict:
         for item in items:
             rows.append({"section": section, "detail": fmt(item)})
     return _result(f"سابقه کامل خودروی پلاک {plate}", rows, total, truncated)
+
+
+def _work_order_cost(conn, params: dict) -> dict:
+    """هزینه یک حکم کار: خط‌های قطعه و دستمزد + مجموع.
+
+    محاسبه در store.work_order_cost است (قطعات + ساعت×نرخ)؛ اینجا
+    فقط به شکل ردیف‌های گزارش درمی‌آید.
+    """
+    from . import store
+
+    work_order_id = (params.get("work_order") or "").strip().upper()
+    if not work_order_id:
+        return _error("برای گزارش هزینه حکم کار، شماره رهگیری حکم کار (work_order) لازم است.")
+    order = store.get_work_order(work_order_id)
+    if order is None:
+        return _error(f"حکم کاری با شماره «{work_order_id}» پیدا نشد.")
+    cost = store.work_order_cost(work_order_id)
+    rows: list[dict] = []
+    for part in cost["parts"]:
+        rows.append({
+            "نوع": "قطعه",
+            "شرح": part["part_name"],
+            "مقدار": f"{part['quantity']:g} × {part['unit_price']:,.0f}",
+            "هزینه": part["quantity"] * part["unit_price"],
+        })
+    for mechanic in cost["mechanics"]:
+        name = f"{mechanic.get('first_name') or ''} {mechanic.get('last_name') or ''}".strip()
+        rows.append({
+            "نوع": "دستمزد",
+            "شرح": name or mechanic["personnel_code"],
+            "مقدار": f"{mechanic['hours_normal']:g} ساعت عادی + {mechanic['hours_overtime']:g} اضافه‌کاری",
+            "هزینه": mechanic["cost"],
+        })
+    rows.append({"نوع": "مجموع", "شرح": "قطعات + دستمزد", "مقدار": "", "هزینه": cost["total"]})
+    return _result(f"هزینه حکم کار {work_order_id}", rows, len(rows), False)
 
 
 # نام گزارش → (عنوان، تابع، توضیح یک‌خطی برای مدل)
@@ -204,6 +253,10 @@ REPORTS = {
     "vehicle_history": (
         "سابقه کامل یک خودرو", _vehicle_history,
         "همه بازدیدها، ارزیابی‌ها، خرابی‌ها، درخواست‌ها و حکم کارهای یک پلاک (plate لازم است)",
+    ),
+    "work_order_cost": (
+        "هزینه یک حکم کار", _work_order_cost,
+        "قطعات و دستمزد تعمیرکاران یک حکم کار با مجموع (work_order لازم است)",
     ),
 }
 

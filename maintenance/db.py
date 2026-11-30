@@ -65,6 +65,8 @@ CREATE TABLE IF NOT EXISTS equipment (
     plate TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL,
     kind TEXT NOT NULL DEFAULT '',
+    unit_code TEXT NOT NULL DEFAULT '',
+    date TEXT NOT NULL DEFAULT '',
     extra_data TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS inspections (
@@ -74,10 +76,19 @@ CREATE TABLE IF NOT EXISTS inspections (
     note TEXT NOT NULL DEFAULT '',
     extra_data TEXT NOT NULL DEFAULT '{}'
 );
+-- evaluations: راوند ۱۶ — بازدید جدا حذف شد؛ ارزیابی مستقیم بعد از
+-- تجهیز می‌آید و زیرمجموعه/توضیح را خودش دارد. inspection_id دیگر
+-- لازم نیست (NULL یعنی بدون بازدید جدا)؛ برای داده‌های قدیمی که بازدید
+-- داشتند، همان مقدار قبلی می‌ماند. date تاریخ شمسی «YYYY/MM/DD» است و
+-- created_by ثبت‌کننده است (پیش‌فرض «شما» تا وقتی لاگین بیاید).
 CREATE TABLE IF NOT EXISTS evaluations (
     tracking TEXT PRIMARY KEY,
     plate TEXT NOT NULL,
-    inspection_id TEXT NOT NULL REFERENCES inspections(tracking),
+    inspection_id TEXT REFERENCES inspections(tracking),
+    subsystem TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    date TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT 'شما',
     summary TEXT NOT NULL,
     extra_data TEXT NOT NULL DEFAULT '{}'
 );
@@ -87,6 +98,8 @@ CREATE TABLE IF NOT EXISTS faults (
     plate TEXT NOT NULL,
     description TEXT NOT NULL,
     subsystem TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'باز',
+    bank_id TEXT NOT NULL DEFAULT '',
     extra_data TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS repair_requests (
@@ -96,8 +109,14 @@ CREATE TABLE IF NOT EXISTS repair_requests (
     plate TEXT NOT NULL,
     description TEXT NOT NULL,
     status TEXT NOT NULL,
+    date TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT 'شما',
     extra_data TEXT NOT NULL DEFAULT '{}'
 );
+-- work_orders: راوند ۱۶ — garage_id به‌جای متن آزاد shop (shop برای
+-- داده‌های قدیمی و نمایش می‌ماند)، date تاریخ ثبت شمسی، end_date
+-- تاریخ بسته شدن شمسی (خالی یعنی هنوز باز است)، parts متن آزاد قدیمی
+-- می‌ماند ولی قطعات جدید در work_order_parts خط‌به‌خط ثبت می‌شوند.
 CREATE TABLE IF NOT EXISTS work_orders (
     tracking TEXT PRIMARY KEY,
     request_id TEXT NOT NULL REFERENCES repair_requests(tracking),
@@ -105,6 +124,10 @@ CREATE TABLE IF NOT EXISTS work_orders (
     shop TEXT NOT NULL,
     parts TEXT NOT NULL,
     status TEXT NOT NULL,
+    garage_id TEXT NOT NULL DEFAULT '',
+    date TEXT NOT NULL DEFAULT '',
+    end_date TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT 'شما',
     extra_data TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS pending_confirmations (
@@ -116,6 +139,7 @@ CREATE TABLE IF NOT EXISTS pending_confirmations (
     fault TEXT NOT NULL DEFAULT '',
     description TEXT NOT NULL DEFAULT '',
     inspection_json TEXT,
+    fault_ids TEXT NOT NULL DEFAULT '[]',
     extra_data TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS session_memory (
@@ -149,6 +173,87 @@ CREATE TABLE IF NOT EXISTS vehicle_context (
     prompt_override TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL DEFAULT ''
 );
+
+-- === راوند ۱۶: بانک خرابی، یگان، تعمیرگاه، پرسنل و جزئیات حکم کار ===
+-- fault_bank: چک‌لیست خرابی هر خودرو؛ گزارش‌گیری از آن بدون پلاک هم
+-- ممکن است. یونیک روی (vehicle_name, subsystem, title) جلوی
+-- تکراری شدن مشابه‌ها را می‌گیرد.
+CREATE TABLE IF NOT EXISTS fault_bank (
+    tracking TEXT PRIMARY KEY,
+    vehicle_name TEXT NOT NULL DEFAULT '',
+    vehicle_kind TEXT NOT NULL DEFAULT '',
+    subsystem TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    extra_data TEXT NOT NULL DEFAULT '{}',
+    UNIQUE(vehicle_name, subsystem, title)
+);
+-- units: یگان؛ code کلید اصلی است و name هم یکتاست — اگر یگان با اسم
+-- آمد و کدش بعداً آمد، همان ردیف به‌روز می‌شود نه اینکه دومی ساخته شود.
+CREATE TABLE IF NOT EXISTS units (
+    code TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    extra_data TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS garages (
+    tracking TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    city TEXT NOT NULL DEFAULT '',
+    province TEXT NOT NULL DEFAULT '',
+    unit_code TEXT NOT NULL DEFAULT '',
+    manager_name TEXT NOT NULL DEFAULT '',
+    manager_phone TEXT NOT NULL DEFAULT '',
+    extra_data TEXT NOT NULL DEFAULT '{}'
+);
+-- personnel: پرسنل نت؛ national_id یکتاست (NULL یعنی داده نشده — چون
+-- SQLite روی NULLها یکتا بودن را چک نمی‌کند، چند ردیف بدون کد ملی
+-- مشکلی ندارند). code کد پرسنلی یکتاست.
+CREATE TABLE IF NOT EXISTS personnel (
+    code TEXT PRIMARY KEY,
+    national_id TEXT UNIQUE,
+    first_name TEXT NOT NULL,
+    last_name TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    unit_code TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT '',
+    specialty TEXT NOT NULL DEFAULT '',
+    hourly_rate REAL NOT NULL DEFAULT 0,
+    overtime_rate REAL NOT NULL DEFAULT 0,
+    start_date TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1,
+    extra_data TEXT NOT NULL DEFAULT '{}'
+);
+-- garage_mechanics: تعمیرکاران هر تعمیرگاه (پرسنل اول ثبت می‌شوند،
+-- بعد به تعمیرگاه وصل می‌شوند). حکم کار فقط تعمیرکار همین جدول را
+-- می‌پذیرد.
+CREATE TABLE IF NOT EXISTS garage_mechanics (
+    garage_id TEXT NOT NULL,
+    personnel_code TEXT NOT NULL,
+    PRIMARY KEY (garage_id, personnel_code)
+);
+-- request_faults: یک درخواست چند خرابی دارد (واسط درخواست–خرابی).
+CREATE TABLE IF NOT EXISTS request_faults (
+    request_id TEXT NOT NULL,
+    fault_id TEXT NOT NULL,
+    PRIMARY KEY (request_id, fault_id)
+);
+-- work_order_mechanics: تعمیرکاران یک حکم کار + ساعت عادی و اضافه‌کاری.
+CREATE TABLE IF NOT EXISTS work_order_mechanics (
+    work_order_id TEXT NOT NULL,
+    personnel_code TEXT NOT NULL,
+    hours_normal REAL NOT NULL DEFAULT 0,
+    hours_overtime REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (work_order_id, personnel_code)
+);
+-- work_order_parts: قطعات حکم کار، دستی (نام + تعداد + قیمت واحد) —
+-- بدون کنترل موجودی انبار (انبار داستان جداست و فعلاً رد شده).
+CREATE TABLE IF NOT EXISTS work_order_parts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    work_order_id TEXT NOT NULL,
+    part_name TEXT NOT NULL,
+    quantity REAL NOT NULL DEFAULT 1,
+    unit_price REAL NOT NULL DEFAULT 0
+);
 """
 
 # ایندکس‌ها — روی ستون‌هایی که در JOIN و WHERE استفاده می‌شوند.
@@ -168,6 +273,20 @@ CREATE INDEX IF NOT EXISTS idx_requests_status ON repair_requests(status);
 CREATE INDEX IF NOT EXISTS idx_work_orders_plate ON work_orders(plate);
 CREATE INDEX IF NOT EXISTS idx_work_orders_request ON work_orders(request_id);
 CREATE INDEX IF NOT EXISTS idx_work_orders_status ON work_orders(status);
+CREATE INDEX IF NOT EXISTS idx_work_orders_garage ON work_orders(garage_id);
+CREATE INDEX IF NOT EXISTS idx_faults_status ON faults(status);
+CREATE INDEX IF NOT EXISTS idx_fault_bank_vehicle ON fault_bank(vehicle_name, subsystem);
+CREATE INDEX IF NOT EXISTS idx_garages_unit ON garages(unit_code);
+CREATE INDEX IF NOT EXISTS idx_garages_name ON garages(name);
+CREATE INDEX IF NOT EXISTS idx_personnel_unit ON personnel(unit_code);
+CREATE INDEX IF NOT EXISTS idx_personnel_national ON personnel(national_id);
+CREATE INDEX IF NOT EXISTS idx_garage_mechanics_garage ON garage_mechanics(garage_id);
+CREATE INDEX IF NOT EXISTS idx_garage_mechanics_personnel ON garage_mechanics(personnel_code);
+CREATE INDEX IF NOT EXISTS idx_request_faults_request ON request_faults(request_id);
+CREATE INDEX IF NOT EXISTS idx_request_faults_fault ON request_faults(fault_id);
+CREATE INDEX IF NOT EXISTS idx_wo_mechanics_wo ON work_order_mechanics(work_order_id);
+CREATE INDEX IF NOT EXISTS idx_wo_parts_wo ON work_order_parts(work_order_id);
+CREATE INDEX IF NOT EXISTS idx_equipment_unit ON equipment(unit_code);
 """
 
 # جدول‌هایی که ستون extra_data دارند (برای migrate).
@@ -179,6 +298,10 @@ _TABLES_WITH_EXTRA = [
     "repair_requests",
     "work_orders",
     "pending_confirmations",
+    "fault_bank",
+    "units",
+    "garages",
+    "personnel",
 ]
 
 # قفل سراسری (RLock تا توابع بتوانند همدیگر را صدا بزنند).
@@ -207,7 +330,11 @@ def migrate(conn: sqlite3.Connection) -> None:
 
     - اگر ستون extra_data نباشد، اضافه‌اش می‌کند (ALTER TABLE).
     - اگر ستون active_plate در session_memory نباشد، اضافه‌اش می‌کند.
-    - ایندکس‌ها را می‌سازد (اگر نیستند).
+    - جدول‌های جدید راوند ۱۶ را می‌سازد و ستون‌های جدید جدول‌های
+      قدیمی را اضافه می‌کند (تاریخ شمسی، ثبت‌کننده، وضعیت خرابی و...).
+    - جدول evaluations را بازسازی می‌کند تا inspection_id دیگر NOT NULL
+      نباشد (راوند ۱۶: بازدید جدا حذف شد) — با روش استاندارد ۱۲مرحله‌ای
+      SQLite و با foreign_keys خاموش در حین بازسازی؛ داده‌ها کپی می‌شوند.
     صدا زدن دوباره‌اش بی‌ضرر است (اول چک می‌کند، بعد اضافه می‌کند).
     """
     for table in _TABLES_WITH_EXTRA:
@@ -233,6 +360,142 @@ def migrate(conn: sqlite3.Connection) -> None:
         " updated_at TEXT NOT NULL DEFAULT ''"
         ")"
     )
+    # --- راوند ۱۶: ستون‌های جدید جدول‌های قدیمی ---
+    _new_columns: dict[str, list[tuple[str, str]]] = {
+        "equipment": [("unit_code", "TEXT NOT NULL DEFAULT ''"),
+                      ("date", "TEXT NOT NULL DEFAULT ''")],
+        "evaluations": [("subsystem", "TEXT NOT NULL DEFAULT ''"),
+                        ("note", "TEXT NOT NULL DEFAULT ''"),
+                        ("date", "TEXT NOT NULL DEFAULT ''"),
+                        ("created_by", "TEXT NOT NULL DEFAULT 'شما'")],
+        "faults": [("status", "TEXT NOT NULL DEFAULT 'باز'"),
+                   ("bank_id", "TEXT NOT NULL DEFAULT ''")],
+        "repair_requests": [("date", "TEXT NOT NULL DEFAULT ''"),
+                            ("created_by", "TEXT NOT NULL DEFAULT 'شما'")],
+        "work_orders": [("garage_id", "TEXT NOT NULL DEFAULT ''"),
+                        ("date", "TEXT NOT NULL DEFAULT ''"),
+                        ("end_date", "TEXT NOT NULL DEFAULT ''"),
+                        ("created_by", "TEXT NOT NULL DEFAULT 'شما'")],
+        "pending_confirmations": [("fault_ids", "TEXT NOT NULL DEFAULT '[]'")],
+    }
+    for table, columns in _new_columns.items():
+        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for name, ddl in columns:
+            if name not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+    # --- راوند ۱۶: جدول‌های جدید (اگر نیستند) ---
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS fault_bank ("
+        " tracking TEXT PRIMARY KEY,"
+        " vehicle_name TEXT NOT NULL DEFAULT '',"
+        " vehicle_kind TEXT NOT NULL DEFAULT '',"
+        " subsystem TEXT NOT NULL DEFAULT '',"
+        " title TEXT NOT NULL,"
+        " description TEXT NOT NULL DEFAULT '',"
+        " extra_data TEXT NOT NULL DEFAULT '{}',"
+        " UNIQUE(vehicle_name, subsystem, title)"
+        ")"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS units ("
+        " code TEXT PRIMARY KEY,"
+        " name TEXT NOT NULL UNIQUE,"
+        " extra_data TEXT NOT NULL DEFAULT '{}'"
+        ")"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS garages ("
+        " tracking TEXT PRIMARY KEY,"
+        " name TEXT NOT NULL,"
+        " city TEXT NOT NULL DEFAULT '',"
+        " province TEXT NOT NULL DEFAULT '',"
+        " unit_code TEXT NOT NULL DEFAULT '',"
+        " manager_name TEXT NOT NULL DEFAULT '',"
+        " manager_phone TEXT NOT NULL DEFAULT '',"
+        " extra_data TEXT NOT NULL DEFAULT '{}'"
+        ")"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS personnel ("
+        " code TEXT PRIMARY KEY,"
+        " national_id TEXT UNIQUE,"
+        " first_name TEXT NOT NULL,"
+        " last_name TEXT NOT NULL,"
+        " phone TEXT NOT NULL DEFAULT '',"
+        " unit_code TEXT NOT NULL DEFAULT '',"
+        " role TEXT NOT NULL DEFAULT '',"
+        " specialty TEXT NOT NULL DEFAULT '',"
+        " hourly_rate REAL NOT NULL DEFAULT 0,"
+        " overtime_rate REAL NOT NULL DEFAULT 0,"
+        " start_date TEXT NOT NULL DEFAULT '',"
+        " active INTEGER NOT NULL DEFAULT 1,"
+        " extra_data TEXT NOT NULL DEFAULT '{}'"
+        ")"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS garage_mechanics ("
+        " garage_id TEXT NOT NULL,"
+        " personnel_code TEXT NOT NULL,"
+        " PRIMARY KEY (garage_id, personnel_code)"
+        ")"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS request_faults ("
+        " request_id TEXT NOT NULL,"
+        " fault_id TEXT NOT NULL,"
+        " PRIMARY KEY (request_id, fault_id)"
+        ")"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS work_order_mechanics ("
+        " work_order_id TEXT NOT NULL,"
+        " personnel_code TEXT NOT NULL,"
+        " hours_normal REAL NOT NULL DEFAULT 0,"
+        " hours_overtime REAL NOT NULL DEFAULT 0,"
+        " PRIMARY KEY (work_order_id, personnel_code)"
+        ")"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS work_order_parts ("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " work_order_id TEXT NOT NULL,"
+        " part_name TEXT NOT NULL,"
+        " quantity REAL NOT NULL DEFAULT 1,"
+        " unit_price REAL NOT NULL DEFAULT 0"
+        ")"
+    )
+    # --- راوند ۱۶: بازسازی evaluations برای nullable شدن inspection_id ---
+    # PRAGMA table_info ستون‌ها را (cid, name, type, notnull, dflt, pk)
+    # می‌دهد؛ notnull=1 یعنی ستون NOT NULL است (اسکیمای قدیمی).
+    ev_columns = conn.execute("PRAGMA table_info(evaluations)").fetchall()
+    ev_info = {row[1]: row for row in ev_columns}
+    if ev_info.get("inspection_id") is not None and ev_info["inspection_id"][3] == 1:
+        try:
+            conn.execute("PRAGMA foreign_keys = OFF")
+            conn.execute(
+                "CREATE TABLE evaluations_new ("
+                " tracking TEXT PRIMARY KEY,"
+                " plate TEXT NOT NULL,"
+                " inspection_id TEXT REFERENCES inspections(tracking),"
+                " subsystem TEXT NOT NULL DEFAULT '',"
+                " note TEXT NOT NULL DEFAULT '',"
+                " date TEXT NOT NULL DEFAULT '',"
+                " created_by TEXT NOT NULL DEFAULT 'شما',"
+                " summary TEXT NOT NULL,"
+                " extra_data TEXT NOT NULL DEFAULT '{}'"
+                ")"
+            )
+            conn.execute(
+                "INSERT INTO evaluations_new"
+                " (tracking, plate, inspection_id, subsystem, note, date,"
+                "  created_by, summary, extra_data)"
+                " SELECT tracking, plate, inspection_id, '', '', '', 'شما',"
+                "  summary, extra_data FROM evaluations"
+            )
+            conn.execute("DROP TABLE evaluations")
+            conn.execute("ALTER TABLE evaluations_new RENAME TO evaluations")
+        finally:
+            conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(INDEXES)
 
 

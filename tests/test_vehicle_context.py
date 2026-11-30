@@ -105,14 +105,18 @@ class VehicleContextTest(unittest.TestCase):
             vehicle_context.load_vehicle_context("123")["prompt_override"], "")
 
     def test_seed_creates_context_rows(self):
-        """seed خودش ردیف کانتکس هر سه خودرو را می‌سازد."""
+        """seed خودش ردیف کانتکس هر سه خودرو را می‌سازد.
+
+        راوند ۱۶: پژو حکم کارش بسته شده و ارزیابی سیستمی دارد (مرحله
+        «ثبت ارزیابی»)؛ پراید هنوز ارزیابی ندارد (مرحله «ثبت ارزیابی»).
+        """
         self.assertTrue(seed_demo_data())
         peugeot = vehicle_context.load_vehicle_context("456")
         self.assertIsNotNone(peugeot)
-        self.assertEqual(peugeot["stage"], "ثبت حکم کار")
+        self.assertEqual(peugeot["stage"], "ثبت ارزیابی")
         pride = vehicle_context.load_vehicle_context("789")
         self.assertIsNotNone(pride)
-        self.assertEqual(pride["stage"], "ثبت بازدید")
+        self.assertEqual(pride["stage"], "ثبت ارزیابی")
 
     def test_migrate_creates_table_on_old_db(self):
         """دیتابیس قدیمی بدون جدول vehicle_context با migrate جدول را می‌گیرد."""

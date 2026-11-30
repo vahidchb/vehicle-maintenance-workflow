@@ -4,9 +4,13 @@
 ساخته می‌شوند تا گاراژ و گریدها خالی نباشند و کاربر بتواند سیستم را ببیند.
 
 نکته مهم: داده‌ها با همان قدم‌های workflow ساخته می‌شوند
-(ثبت تجهیز، بازدید، ارزیابی، خرابی، درخواست، تایید، حکم کار)،
+(ثبت تجهیز، ارزیابی، خرابی، درخواست، تایید، حکم کار، بستن حکم کار)،
 نه با نوشتن مستقیم در جدول‌های store؛ پس ترتیب و شماره رهگیری‌ها
 درست می‌مانند و درخواست‌ها REQ واقعی هستند (نه تاییدیه در انتظار).
+
+راوند ۱۶: بازدید جدا حذف شد (ارزیابی همان بازدید است)؛ یگان،
+تعمیرگاه، پرسنل و چرخه کامل بستن حکم کار → ارزیابی سیستمی هم
+در seed هست تا بشود همه‌اش را دید.
 """
 from . import store, vehicle_context, workflow
 
@@ -41,27 +45,37 @@ def seed_demo_data() -> bool:
     if store.list_vehicles():
         return False
 
-    # --- خودروی ۱: سمند LX با پلاک 123 ---
-    _check(workflow.register_equipment_step("123", "سمند LX"), "ثبت تجهیز سمند")
+    # --- راه‌اندازی: یگان، تعمیرگاه و پرسنل (پرسنل نت اول ثبت می‌شوند) ---
+    store.get_or_create_unit("یگان اصفهان", "01")
+    garage = store.add_garage("شهید همت", city="مشهد", province="خراسان رضوی",
+                              unit="یگان اصفهان")
+    mechanic_motor = store.add_personnel(
+        "علی", "رضایی", phone="09150000000", unit="یگان اصفهان",
+        role="مکانیک", specialty="موتور",
+        hourly_rate=200000, overtime_rate=300000)
+    mechanic_wheel = store.add_personnel(
+        "حسن", "محمدی", phone="09150000001", unit="یگان اصفهان",
+        role="مکانیک", specialty="چرخ",
+        hourly_rate=180000, overtime_rate=270000)
+    workflow.assign_mechanic_to_garage_step(garage["tracking"], mechanic_motor["code"])
+    workflow.assign_mechanic_to_garage_step(garage["tracking"], mechanic_wheel["code"])
 
-    # بازدید ۱ (موتور) → ارزیابی → خرابی سیلندر
-    insp1 = _check(
-        workflow.register_inspection_step("123", "موتور", "بازدید دوره‌ای موتور"),
-        "بازدید اول سمند",
-    )
+    # --- خودروی ۱: سمند LX با پلاک 123 ---
+    _check(workflow.register_equipment_step("123", "سمند LX", "سواری", unit="یگان اصفهان"),
+           "ثبت تجهیز سمند")
+
+    # ارزیابی ۱ (موتور) → خرابی سیلندر (در بانک خرابی ثبت می‌شود)
     ev1 = _check(
-        workflow.register_evaluation_step("123", insp1, "سیلندر آسیب دیده است"),
+        workflow.register_evaluation_step("123", "موتور", "سیلندر آسیب دیده است",
+                                          note="بازدید دوره‌ای موتور"),
         "ارزیابی اول سمند",
     )
     _check(workflow.register_fault_step(ev1, "خرابی سیلندر", "موتور"), "خرابی سیلندر")
 
-    # بازدید ۲ (موتور) → ارزیابی → خرابی موتور
-    insp2 = _check(
-        workflow.register_inspection_step("123", "موتور", "بازدید دوم موتور"),
-        "بازدید دوم سمند",
-    )
+    # ارزیابی ۲ (موتور) → خرابی موتور
     ev2 = _check(
-        workflow.register_evaluation_step("123", insp2, "موتور خراب است"),
+        workflow.register_evaluation_step("123", "موتور", "موتور خراب است",
+                                          note="بازدید دوم موتور"),
         "ارزیابی دوم سمند",
     )
     flt2 = _check(
@@ -72,25 +86,20 @@ def seed_demo_data() -> bool:
     _register_repair_request(ev2, flt2, "خرابی موتور")
 
     # --- خودروی ۲: پژو با پلاک 456 ---
-    _check(workflow.register_equipment_step("456", "پژو"), "ثبت تجهیز پژو")
+    _check(workflow.register_equipment_step("456", "پژو", "سواری", unit="یگان اصفهان"),
+           "ثبت تجهیز پژو")
 
-    # بازدید ۱ (موتور) → ارزیابی بدون خرابی (ارزیابی می‌تواند بدون خرابی باشد)
-    insp3 = _check(
-        workflow.register_inspection_step("456", "موتور", "بازدید دوره‌ای"),
-        "بازدید اول پژو",
-    )
+    # ارزیابی ۱ (موتور) بدون خرابی (ارزیابی می‌تواند بدون خرابی باشد)
     _check(
-        workflow.register_evaluation_step("456", insp3, "خرابی مشاهده نشد"),
+        workflow.register_evaluation_step("456", "موتور", "خرابی مشاهده نشد",
+                                          note="بازدید دوره‌ای"),
         "ارزیابی اول پژو",
     )
 
-    # بازدید ۲ (چرخ) → ارزیابی → خرابی لاستیک
-    insp4 = _check(
-        workflow.register_inspection_step("456", "چرخ", "بازدید چرخ"),
-        "بازدید دوم پژو",
-    )
+    # ارزیابی ۲ (چرخ) → خرابی لاستیک
     ev4 = _check(
-        workflow.register_evaluation_step("456", insp4, "لاستیک آسیب دیده است"),
+        workflow.register_evaluation_step("456", "چرخ", "لاستیک آسیب دیده است",
+                                          note="بازدید چرخ"),
         "ارزیابی دوم پژو",
     )
     flt4 = _check(
@@ -100,13 +109,23 @@ def seed_demo_data() -> bool:
     # (حکم کار فقط بعد از تایید درخواست ممکن است)
     req2 = _register_repair_request(ev4, flt4, "خرابی لاستیک")
     _check(workflow.approve_request_step(req2), "تایید درخواست پژو")
-    _check(
-        workflow.register_work_order_step(req2, "شهید همت", "لاستیک بارز"),
+    wo2 = _check(
+        workflow.register_work_order_step(req2, "شهید همت"),
         "حکم کار پژو",
     )
+    _check(workflow.add_mechanic_to_work_order_step(
+        wo2, mechanic_wheel["code"], hours_normal=2, hours_overtime=0),
+        "تعمیرکار حکم کار پژو")
+    _check(workflow.add_part_to_work_order_step(
+        wo2, "لاستیک بارز", quantity=1, unit_price=1500000),
+        "قطعه حکم کار پژو")
+    # بستن حکم کار: خرابی لاستیک «رفع شده» می‌شود و یک ارزیابی سیستمی
+    # بدون خرابی ساخته می‌شود (چرخه کامل).
+    _check(workflow.complete_work_order_step(wo2), "بستن حکم کار پژو")
 
     # --- خودروی ۳: پراید با پلاک 789 — فقط تجهیز، بدون هیچ سابقه‌ای ---
-    _check(workflow.register_equipment_step("789", "پراید"), "ثبت تجهیز پراید")
+    _check(workflow.register_equipment_step("789", "پراید", "سواری", unit="یگان اصفهان"),
+           "ثبت تجهیز پراید")
 
     # کانتکس هر خودرو را هم از اول بساز تا با اولین پیام، بلوک پلاک آماده باشد.
     for plate in ("123", "456", "789"):

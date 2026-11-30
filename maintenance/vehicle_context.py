@@ -77,12 +77,22 @@ def _open_items_for_plate(plate: str) -> list[dict]:
     """
     requests = [r for r in store.list_requests() if r["plate"] == plate]
     pending = [p for p in store.list_pending_confirmations() if p["plate"] == plate]
-    requested_faults = {r["fault_id"] for r in requests if r["fault_id"]}
-    pending_faults = {p["fault_id"] for p in pending if p["fault_id"]}
+    requested_faults: set[str] = set()
+    for request in requests:
+        requested_faults.update(store.fault_ids_for_request(request["tracking"]))
+    pending_faults: set[str] = set()
+    for confirmation in pending:
+        pending_faults.update(confirmation.get("fault_ids") or [])
+        if confirmation.get("fault_id"):
+            pending_faults.add(confirmation["fault_id"])
 
     items: list[dict] = []
     for fault in store.list_faults():
         if fault["plate"] != plate:
+            continue
+        # فقط خرابی‌های باز، «باز» حساب می‌شوند؛ «رفع شده» و
+        # «منتقل شده» تاریخچه‌اند، نه کار باز.
+        if fault.get("status", "باز") != "باز":
             continue
         if fault["tracking"] in requested_faults or fault["tracking"] in pending_faults:
             continue
@@ -111,11 +121,11 @@ def _open_items_for_plate(plate: str) -> list[dict]:
 def _summary_for_plate(plate: str, vehicle: dict) -> str:
     """خلاصه وضعیت خودرو در یک خط — قطعی، از شمارش رکوردها.
 
-    مثال: «سمند LX؛ ۲ بازدید، ۲ ارزیابی، ۲ خرابی، ۱ درخواست
+    مثال: «سمند LX؛ ۲ ارزیابی، ۲ خرابی، ۱ درخواست
     (۱ در انتظار تایید)، ۰ حکم کار.»
     مرحله اینجا تکرار نمی‌شود (خط جدای خودش را در بلوک دارد).
+    راوند ۱۶: بازدید جدا حذف شد — شمارش بازدید دیگر نیست.
     """
-    inspections = [i for i in store.list_inspections() if i["plate"] == plate]
     evaluations = [e for e in store.list_evaluations() if e["plate"] == plate]
     faults = [f for f in store.list_faults() if f["plate"] == plate]
     requests = [r for r in store.list_requests() if r["plate"] == plate]
@@ -123,7 +133,7 @@ def _summary_for_plate(plate: str, vehicle: dict) -> str:
     pending_count = sum(1 for r in requests if r["status"] == "در انتظار تایید")
     return (
         f"{vehicle['name']}؛ "
-        f"{len(inspections)} بازدید، {len(evaluations)} ارزیابی، "
+        f"{len(evaluations)} ارزیابی، "
         f"{len(faults)} خرابی، {len(requests)} درخواست"
         + (f" ({pending_count} در انتظار تایید)" if pending_count else "")
         + f"، {len(orders)} حکم کار."

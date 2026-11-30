@@ -1,18 +1,22 @@
 """انتخاب پویای ابزار — به مدل فقط ابزارهایی را بفرست که لازم دارد.
 
-ایده (از وحید): به‌جای اینکه هر بار همه ۱۴ ابزار (~۲۶۰۰ توکن) را
+ایده (از وحید): به‌جای اینکه هر بار همه ۲۴ ابزار (~۴۰۰۰ توکن) را
 بفرستیم، فقط ابزارهای مربوط به «درخواست فعلی» را می‌فرستیم.
 انتخاب قطعی (deterministic) است — فراخوانی اضافه‌ای به مدل نیست
 و با فلسفه workflow صریح این پروژه جور است.
 
 ابزارها سه دسته‌اند:
 1. همیشه‌روشن (core): از هر حالتی معتبرند — جستجوی خودرو،
-   ثبت تجهیز، سرچ مقاله، خواندن مقاله، گزارش.
-2. جستجوهای فقط‌خواندنی: درخواست و ارزیابی و حکم کار — ارزان‌اند
-   و از هر مرحله‌ای معتبرند.
+   ثبت تجهیز، سرچ مقاله، خواندن مقاله، گزارش، جستجوی بانک خرابی
+   و ثبت یگان.
+2. جستجوهای فقط‌خواندنی: درخواست و ارزیابی و حکم کار و یگان و
+   تعمیرگاه و پرسنل — ارزان‌اند و از هر مرحله‌ای معتبرند.
 3. ابزار مرحله: فقط ابزار قدم بعدی خودروی فعال، از روی
    workflow.current_stage(plate) — مثلا اگر خودرو ثبت شده و
-   بازدید ندارد، فقط register_inspection اضافه می‌شود.
+   ارزیابی ندارد، فقط register_evaluation اضافه می‌شود.
+
+اگر هیچ پلاکی در بحث نیست (حالت راه‌اندازی)، ابزارهای ثبت یگان و
+تعمیرگاه و پرسنل هم اضافه می‌شوند تا بشود اول آن‌ها را ثبت کرد.
 
 خودروی فعال (active_plate) دو منبع دارد:
 - سشن: پلاکی که در دورهای قبلی با آن کار شده (در session_memory).
@@ -37,6 +41,8 @@ CORE_TOOLS = [
     "search_articles",
     "read_article",
     "run_report",
+    "search_fault_bank",
+    "register_unit",
 ]
 
 # جستجوهای فقط‌خواندنی: ارزان و از هر مرحله‌ای معتبرند.
@@ -44,18 +50,29 @@ SEARCH_TOOLS = [
     "search_repair_request",
     "search_evaluation",
     "search_work_order",
+    "search_unit",
+    "search_garage",
+    "search_personnel",
+]
+
+# ابزارهای راه‌اندازی: وقتی هیچ پلاکی در بحث نیست، تا بشود اول
+# یگان/تعمیرگاه/پرسنل را ثبت کرد (پرسنل نت اول ثبت می‌شوند).
+SETUP_TOOLS = [
+    "register_garage",
+    "register_personnel",
 ]
 
 # ابزار قدم بعدی، بر اساس مرحله فعلی خودرو (کلید current_stage).
-# مرحله evaluation دو حالت دارد (بازدید بدون ارزیابی / ارزیابی بدون
-# خرابی) و در تابع stage_tools جدا حساب می‌شود، پس اینجا نیست.
+# مرحله evaluation دو ابزار می‌خواهد (ارزیابی جدید برای چرخه تازه،
+# یا خرابی برای آخرین ارزیابی) و در تابع stage_tools جدا حساب می‌شود.
 _STAGE_TOOLS = {
     "equipment": [],  # خودرو هنوز ثبت نشده؛ register_equipment در core هست
-    "inspection": ["register_inspection"],
     "fault": ["register_repair_request"],
     "repair_request": ["approve_request"],
-    "approval": ["register_work_order"],
-    "work_order": ["register_inspection"],  # روال کامل شده؛ چرخه جدید
+    "approval": ["register_work_order", "register_garage"],
+    "work_order": ["add_mechanic_to_work_order", "add_part_to_work_order",
+                   "complete_work_order", "register_personnel",
+                   "add_mechanic_to_garage"],
 }
 
 # ارقام فارسی و عربی به لاتین — کاربر پلاک را با ارقام فارسی می‌نویسد
@@ -136,21 +153,9 @@ def plate_from_tool_call(name: str, arguments: str, result: str = "") -> str | N
 
 
 def _evaluation_stage_tools(plate: str) -> list[str]:
-    """ابزار مرحله evaluation: بستگی دارد بازدید بی‌ارزیابی هست یا نه.
-
-    - اگر بازدیدی هست که هنوز ارزیابی ندارد → register_evaluation.
-    - اگر ارزیابی‌ای هست (و هنوز خرابی ندارد) → register_fault.
-    هر دو می‌توانند هم‌زمان درست باشند (بازدید جدید + ارزیابی قدیمی).
-    """
-    tools: list[str] = []
-    evaluations = [e for e in store.list_evaluations() if e["plate"] == plate]
-    evaluated = {e["inspection_id"] for e in evaluations}
-    inspections = [i for i in store.list_inspections() if i["plate"] == plate]
-    if any(i["tracking"] not in evaluated for i in inspections):
-        tools.append("register_evaluation")
-    if evaluations:
-        tools.append("register_fault")
-    return tools
+    """ابزار مرحله evaluation: هم ارزیابی جدید (چرخه تازه) و هم خرابی
+    برای آخرین ارزیابی معتبرند — مدل از روی پیام کاربر انتخاب می‌کند."""
+    return ["register_evaluation", "register_fault"]
 
 
 def stage_tools(plate: str) -> list[str]:
@@ -185,6 +190,10 @@ def select_tools(messages: list[dict], active_plate: str | None = None) -> list[
     plate = detect_plate(user_text) or (active_plate or "").strip() or None
     if plate is not None and store.get_vehicle(plate) is not None:
         names.update(stage_tools(plate))
+    else:
+        # هیچ خودرویی در بحث نیست: حالت راه‌اندازی — ثبت یگان و
+        # تعمیرگاه و پرسنل هم مجاز است (پرسنل نت اول ثبت می‌شوند).
+        names.update(SETUP_TOOLS)
 
     # ترتیب نهایی همان ترتیب TOOLS است تا خروجی پایدار باشد.
     return [tool for tool in TOOLS if tool["function"]["name"] in names]

@@ -3,6 +3,10 @@
 ابزارها فقط «درِ ورودی» مدل به workflow هستند:
 خودِ قانون ترتیب قدم‌ها در workflow.py است، نه اینجا.
 مدل وقتی لازم بداند، خودش این ابزارها را صدا می‌زند.
+
+راوند ۱۶ (۲۴ ابزار): بازدید جدا حذف شد (ارزیابی همان بازدید است)،
+درخواست چندخرابی شد، و یگان/بانک خرابی/تعمیرگاه/پرسنل/تعمیرکار
+و قطعه حکم کار و بستن حکم کار اضافه شدند.
 """
 import json
 from . import config, reports, store, workflow
@@ -22,6 +26,7 @@ TOOLS = [
                     "plate": {"type": "string", "description": "شماره پلاک، مثلا '12ب345 ایران 67'"},
                     "name": {"type": "string", "description": "نام خودرو، مثلا 'پراید'"},
                     "kind": {"type": "string", "description": "نوع تجهیز، مثلا 'سواری'"},
+                    "unit": {"type": "string", "description": "نام یگان، مثلا 'یگان اصفهان' — اختیاری است"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد، مثلا {'رنگ': 'سفید'}"},
                 },
                 "required": ["plate", "name"],
@@ -45,34 +50,19 @@ TOOLS = [
     {
         "type": "function",
         "function": {
-            "name": "register_inspection",
-            "description": "برای یک خودرو بازدید ثبت کن. اول باید خودرو ثبت شده باشد.",
+            "name": "register_evaluation",
+            "description": "برای یک خودرو ارزیابی ثبت کن (ارزیابی همان بازدید است). ارزیابی می‌تواند بدون خرابی باشد. تاریخ اگر داده نشد امروز سیستم می‌خورد.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "plate": {"type": "string", "description": "شماره پلاک خودرو"},
                     "subsystem": {"type": "string", "description": "زیرمجموعه، مثلا 'موتور' یا 'چرخ'"},
-                    "note": {"type": "string", "description": "توضیح بازدید"},
-                    "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد، مثلا {'سطح روغن': 'کم'}"},
-                },
-                "required": ["plate", "subsystem"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "register_evaluation",
-            "description": "برای یک بازدید، ارزیابی ثبت کن. ارزیابی می‌تواند بدون خرابی باشد.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "plate": {"type": "string", "description": "شماره پلاک خودرو"},
-                    "inspection_id": {"type": "string", "description": "شماره رهگیری بازدید، مثلا 'INSP-001'"},
                     "summary": {"type": "string", "description": "خلاصه ارزیابی"},
+                    "note": {"type": "string", "description": "توضیح ارزیابی — اختیاری است"},
+                    "date": {"type": "string", "description": "تاریخ شمسی «YYYY/MM/DD» — اختیاری است؛ اگر ندادی امروز می‌خورد"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
-                "required": ["plate", "inspection_id", "summary"],
+                "required": ["plate", "subsystem", "summary"],
             },
         },
     },
@@ -80,7 +70,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "register_fault",
-            "description": "یک خرابی برای یک ارزیابی ثبت کن. شرح کوتاه کاربر کافی است؛ علت یا جزئیات لازم نیست. اول باید ارزیابی ثبت شده باشد.",
+            "description": "یک خرابی برای یک ارزیابی ثبت کن. شرح کوتاه کاربر کافی است؛ علت یا جزئیات لازم نیست. اول باید ارزیابی ثبت شده باشد. مشابه خرابی اول در بانک خرابی جستجو می‌شود؛ اگر نبود در بانک ثبت می‌شود.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -96,14 +86,30 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "search_fault_bank",
+            "description": "در بانک خرابی جستجو کن: خرابی‌های ثبت‌شده یک خودرو (و زیرمجموعه‌اش) را با عنوان یا کلمه نشان می‌دهد. وقتی کاربر خرابی را می‌گوید یا می‌خواهد خرابی‌های یک خودرو را ببیند و انتخاب کند، از این استفاده کن.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "کلمه یا عنوان خرابی، مثلا 'سیلندر' — خالی یعنی همه"},
+                    "vehicle_name": {"type": "string", "description": "نام خودرو، مثلا 'سمند LX' — اختیاری است"},
+                    "subsystem": {"type": "string", "description": "زیرمجموعه، مثلا 'موتور' — اختیاری است"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "register_repair_request",
-            "description": "برای یک ارزیابی، درخواست تعمیراتی آماده کن. درخواست مستقیم ثبت نمی‌شود؛ اول پنجره تایید برای کاربر باز می‌شود تا تجهیز و خرابی را تایید یا رد کند.",
+            "description": "برای یک ارزیابی، درخواست تعمیراتی آماده کن. درخواست مستقیم ثبت نمی‌شود؛ اول پنجره تایید برای کاربر باز می‌شود تا تجهیز و خرابی‌ها را تایید یا رد کند. اگر خرابی‌ها را ندادی، همه خرابی‌های باز ارزیابی وصل می‌شوند.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "evaluation_id": {"type": "string", "description": "شماره رهگیری ارزیابی، مثلا 'EV-001'"},
-                    "fault_id": {"type": "string", "description": "شماره رهگیری خرابی، مثلا 'FLT-001'"},
+                    "fault_ids": {"type": "array", "items": {"type": "string"}, "description": "لیست شماره رهگیری خرابی‌ها، مثلا ['FLT-001', 'FLT-002'] — اختیاری است"},
                     "description": {"type": "string", "description": "شرح درخواست"},
+                    "date": {"type": "string", "description": "تاریخ شمسی «YYYY/MM/DD» — اختیاری است؛ اگر ندادی امروز می‌خورد"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
                 "required": ["evaluation_id"],
@@ -128,16 +134,181 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "register_work_order",
-            "description": "برای یک درخواست تاییدشده، حکم کار ثبت کن. تعمیرگاه و قطعات مورد نیاز را بگیر.",
+            "description": "برای یک درخواست تاییدشده، حکم کار ثبت کن. نام تعمیرگاه را بگیر؛ اگر تعمیرگاه نبود با حداقل اطلاعات ساخته می‌شود.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "request_id": {"type": "string", "description": "شماره رهگیری درخواست تاییدشده، مثلا 'REQ-001'"},
-                    "shop": {"type": "string", "description": "نام تعمیرگاه"},
-                    "parts": {"type": "string", "description": "قطعات مورد نیاز"},
+                    "garage": {"type": "string", "description": "نام تعمیرگاه، مثلا 'شهید همت'"},
+                    "date": {"type": "string", "description": "تاریخ شمسی «YYYY/MM/DD» — اختیاری است؛ اگر ندادی امروز می‌خورد"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
-                "required": ["request_id", "shop", "parts"],
+                "required": ["request_id", "garage"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "add_mechanic_to_work_order",
+            "description": "یک تعمیرکار را با ساعت عادی و اضافه‌کاری‌اش به حکم کار اضافه کن. فقط تعمیرکاران همان تعمیرگاه مجازند.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "personnel": {"type": "string", "description": "کد پرسنلی (PER-001) یا نام تعمیرکار"},
+                    "hours_normal": {"type": "number", "description": "ساعت عادی کار"},
+                    "hours_overtime": {"type": "number", "description": "ساعت اضافه‌کاری"},
+                },
+                "required": ["work_order_id", "personnel"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "add_part_to_work_order",
+            "description": "یک قطعه را دستی به حکم کار اضافه کن (نام + تعداد + قیمت واحد). بدون کنترل موجودی انبار.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "part_name": {"type": "string", "description": "نام قطعه، مثلا 'واشر سرسیلندر'"},
+                    "quantity": {"type": "number", "description": "تعداد — پیش‌فرض 1"},
+                    "unit_price": {"type": "number", "description": "قیمت واحد"},
+                },
+                "required": ["work_order_id", "part_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "complete_work_order",
+            "description": "یک حکم کار را ببند. خرابی‌هایش «رفع شده» می‌شوند و یک ارزیابی سیستمی جدید با خرابی‌های باقی‌مانده ساخته می‌شود.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "end_date": {"type": "string", "description": "تاریخ پایان شمسی «YYYY/MM/DD» — اختیاری است؛ اگر ندادی امروز می‌خورد"},
+                },
+                "required": ["work_order_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "register_unit",
+            "description": "یک یگان ثبت کن. اگر یگانی با همین نام (یا همین کد) بود، همان برمی‌گردد و دومی ساخته نمی‌شود.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "نام یگان، مثلا 'یگان اصفهان'"},
+                    "code": {"type": "string", "description": "کد یگان، مثلا '01' — اختیاری است"},
+                },
+                "required": ["name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_unit",
+            "description": "یگان‌ها را با نام یا کد جستجو کن.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "نام یا کد یگان"},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "register_garage",
+            "description": "یک تعمیرگاه ثبت کن: نام، شهر، استان، یگان، مدیر و تلفن.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "نام تعمیرگاه، مثلا 'شهید همت'"},
+                    "city": {"type": "string", "description": "شهر"},
+                    "province": {"type": "string", "description": "استان"},
+                    "unit": {"type": "string", "description": "نام یگان، مثلا 'یگان اصفهان' — اختیاری است"},
+                    "manager_name": {"type": "string", "description": "نام مدیر تعمیرگاه"},
+                    "manager_phone": {"type": "string", "description": "تلفن مدیر"},
+                    "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
+                },
+                "required": ["name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_garage",
+            "description": "تعمیرگاه‌ها را با نام، شهر یا استان جستجو کن.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "نام، شهر یا استان"},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "register_personnel",
+            "description": "یک پرسنل (تعمیرکار) ثبت کن: نام، کد ملی، تلفن، یگان، سمت/تخصص و نرخ ساعت عادی و اضافه‌کاری. کد پرسنلی خودکار می‌گیرد.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "first_name": {"type": "string", "description": "نام"},
+                    "last_name": {"type": "string", "description": "نام خانوادگی"},
+                    "national_id": {"type": "string", "description": "کد ملی (۱۰ رقم) — اختیاری است؛ اگر تکراری بود همان پرونده قبلی برمی‌گردد"},
+                    "phone": {"type": "string", "description": "تلفن همراه"},
+                    "unit": {"type": "string", "description": "نام یگان، مثلا 'یگان اصفهان' — اختیاری است"},
+                    "role": {"type": "string", "description": "سمت، مثلا 'مکانیک'"},
+                    "specialty": {"type": "string", "description": "تخصص، مثلا 'موتور' یا 'برق'"},
+                    "hourly_rate": {"type": "number", "description": "نرخ ساعت عادی"},
+                    "overtime_rate": {"type": "number", "description": "نرخ ساعت اضافه‌کاری"},
+                    "start_date": {"type": "string", "description": "تاریخ شروع به کار شمسی «YYYY/MM/DD» — اختیاری است"},
+                    "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
+                },
+                "required": ["first_name", "last_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_personnel",
+            "description": "پرسنل را با نام، کد پرسنلی، کد ملی یا تخصص جستجو کن.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "نام، کد پرسنلی، کد ملی یا تخصص"},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "add_mechanic_to_garage",
+            "description": "یک پرسنل را به تعمیرکاران یک تعمیرگاه اضافه کن؛ بعد می‌شود او را به حکم کارهای همان تعمیرگاه اضافه کرد.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "garage": {"type": "string", "description": "شماره رهگیری تعمیرگاه (GRG-001) یا نام آن"},
+                    "personnel": {"type": "string", "description": "کد پرسنلی (PER-001) یا نام پرسنل"},
+                },
+                "required": ["garage", "personnel"],
             },
         },
     },
@@ -191,8 +362,9 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "report": {"type": "string", "description": "نام گزارش آماده: pending_approvals ،faults_by_vehicle ،faults_by_subsystem ،work_orders_by_shop ،vehicle_history"},
+                    "report": {"type": "string", "description": "نام گزارش آماده: pending_approvals ،faults_by_vehicle ،faults_by_subsystem ،work_orders_by_shop ،vehicle_history ،work_order_cost"},
                     "plate": {"type": "string", "description": "پلاک خودرو (برای vehicle_history لازم است، برای faults_by_vehicle اختیاری است)"},
+                    "work_order": {"type": "string", "description": "شماره رهگیری حکم کار (برای work_order_cost لازم است)"},
                     "sql": {"type": "string", "description": "کوئری SQL آزاد، فقط SELECT — وقتی هیچ گزارش آماده‌ای جواب نمی‌دهد"},
                 },
             },
@@ -202,11 +374,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "search_articles",
-            "description": "در وب مقاله پیدا کن. وقتی کاربر درباره یک قطعه یا جزء خودرو سوال دارد از این استفاده کن.",
+            "description": "در وب مقاله پیدا کن. وقتی کاربر درباره یک قطعه یا جزء خودرو سوال دارد از این استفاده کن. اگر کاربر خرابی‌های یک خودرو را نمی‌داند و می‌خواهد اول ببیند تا انتخاب کند، اجزای زیرمجموعه و خرابی‌های احتمالی‌اش را با این سرچ کن، مرتب نشان بده و بگذار انتخاب کند.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "موضوع سرچ، مثلا 'نگهداری موتور خودرو'"},
+                    "query": {"type": "string", "description": "موضوع سرچ، مثلا 'اجزای موتور سمند و خرابی‌های احتمالی آن'"},
                     "max_results": {"type": "integer", "description": "چند نتیجه برگردان (پیش‌فرض 3)"},
                 },
                 "required": ["query"],
@@ -236,61 +408,182 @@ def _matches(record: dict, query: str, fields: list[str]) -> bool:
     if not query:
         return True
     for field in fields:
-        if query in str(record.get(field, "")).lower():
+        if query in str(record.get(field, "") or "").lower():
             return True
     return False
 
 
 # --- ابزارهای ثبت: فقط پیام workflow را برمی‌گردانند ---
-def register_equipment(plate: str, name: str, kind: str = "", extra: dict | None = None) -> str:
+def register_equipment(plate: str, name: str, kind: str = "", unit: str = "",
+                       extra: dict | None = None) -> str:
     """قدم 1 workflow: تجهیز را با پلاک ثبت کن."""
-    return workflow.register_equipment_step(plate, name, kind, extra=extra)["message"]
+    return workflow.register_equipment_step(plate, name, kind, unit=unit, extra=extra)["message"]
 
 
-def register_inspection(plate: str, subsystem: str, note: str = "", extra: dict | None = None) -> str:
-    """قدم 2 workflow: بازدید ثبت کن."""
-    return workflow.register_inspection_step(plate, subsystem, note, extra=extra)["message"]
-
-
-def register_evaluation(plate: str, inspection_id: str, summary: str, extra: dict | None = None) -> str:
-    """قدم 3 workflow: ارزیابی ثبت کن."""
-    return workflow.register_evaluation_step(plate, inspection_id, summary, extra=extra)["message"]
+def register_evaluation(plate: str, subsystem: str, summary: str, note: str = "",
+                        date: str | None = None, extra: dict | None = None) -> str:
+    """قدم 2 workflow: ارزیابی ثبت کن (همان بازدید)."""
+    return workflow.register_evaluation_step(
+        plate, subsystem, summary, note=note, date=date, extra=extra)["message"]
 
 
 def register_fault(evaluation_id: str, description: str, subsystem: str = "", extra: dict | None = None) -> str:
-    """قدم 4 workflow: خرابی ثبت کن. شرح کوتاه کافی است؛ علت نمی‌پرسیم."""
+    """قدم 3 workflow: خرابی ثبت کن. شرح کوتاه کافی است؛ علت نمی‌پرسیم."""
     return workflow.register_fault_step(evaluation_id, description, subsystem, extra=extra)["message"]
 
 
-def register_repair_request(evaluation_id: str, fault_id: str = "", description: str = "", extra: dict | None = None) -> str:
-    """قدم 5 workflow: درخواست تعمیراتی آماده کن (ثبت واقعی بعد از تایید کاربر)."""
-    return workflow.register_repair_request_step(evaluation_id, fault_id, description, extra=extra)["message"]
+def search_fault_bank(query: str = "", vehicle_name: str = "", subsystem: str = "") -> str:
+    """در بانک خرابی جستجو کن و لیستش را نشان بده."""
+    found = store.search_fault_bank(query, vehicle_name, subsystem)
+    if not found:
+        return "در بانک خرابی چیزی پیدا نشد."
+    lines = []
+    for entry in found:
+        line = f"- {entry['tracking']} | {entry['title']}"
+        if entry.get("vehicle_name"):
+            line += f" | خودرو: {entry['vehicle_name']}"
+        if entry.get("subsystem"):
+            line += f" | زیرمجموعه: {entry['subsystem']}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def register_repair_request(evaluation_id: str, fault_ids=None, description: str = "",
+                            date: str | None = None, extra: dict | None = None) -> str:
+    """قدم 4 workflow: درخواست تعمیراتی آماده کن (ثبت واقعی بعد از تایید کاربر)."""
+    return workflow.register_repair_request_step(
+        evaluation_id, fault_ids, description, date=date, extra=extra)["message"]
 
 
 def approve_request(request_id: str) -> str:
-    """قدم 6 workflow: درخواست را تایید کن."""
+    """قدم 5 workflow: درخواست را تایید کن."""
     return workflow.approve_request_step(request_id)["message"]
 
 
-def register_work_order(request_id: str, shop: str, parts: str, extra: dict | None = None) -> str:
-    """قدم 7 workflow: حکم کار ثبت کن."""
-    return workflow.register_work_order_step(request_id, shop, parts, extra=extra)["message"]
+def register_work_order(request_id: str, garage: str, date: str | None = None,
+                        extra: dict | None = None) -> str:
+    """قدم 6 workflow: حکم کار ثبت کن."""
+    return workflow.register_work_order_step(request_id, garage, date=date, extra=extra)["message"]
+
+
+def add_mechanic_to_work_order(work_order_id: str, personnel: str,
+                               hours_normal: float = 0, hours_overtime: float = 0) -> str:
+    """تعمیرکار را با ساعت‌هایش به حکم کار اضافه کن."""
+    return workflow.add_mechanic_to_work_order_step(
+        work_order_id, personnel, hours_normal, hours_overtime)["message"]
+
+
+def add_part_to_work_order(work_order_id: str, part_name: str,
+                           quantity: float = 1, unit_price: float = 0) -> str:
+    """قطعه را دستی به حکم کار اضافه کن."""
+    return workflow.add_part_to_work_order_step(
+        work_order_id, part_name, quantity, unit_price)["message"]
+
+
+def complete_work_order(work_order_id: str, end_date: str | None = None) -> str:
+    """حکم کار را ببند؛ ارزیابی سیستمی جدید ساخته می‌شود."""
+    return workflow.complete_work_order_step(work_order_id, end_date)["message"]
+
+
+def register_unit(name: str, code: str = "") -> str:
+    """یگان را ثبت کن (اگر بود، همان برمی‌گردد)."""
+    record = store.get_or_create_unit(name, code)
+    return f"یگان ثبت شد: {record['name']} | کد: {record['code']}"
+
+
+def search_unit(query: str) -> str:
+    """یگان‌ها را جستجو کن."""
+    found = [u for u in store.list_units()
+             if _matches(u, query, ["code", "name"])]
+    if not found:
+        return "یگانی پیدا نشد."
+    return "\n".join(f"- {u['code']} | {u['name']}" for u in found)
+
+
+def register_garage(name: str, city: str = "", province: str = "", unit: str = "",
+                    manager_name: str = "", manager_phone: str = "",
+                    extra: dict | None = None) -> str:
+    """تعمیرگاه را ثبت کن."""
+    record = store.add_garage(name, city, province, unit, manager_name, manager_phone, extra=extra)
+    return (f"تعمیرگاه ثبت شد. شماره رهگیری: {record['tracking']} | {record['name']}"
+            + (f" | شهر: {city}" if city else "")
+            + (f" | یگان: {unit}" if unit else ""))
+
+
+def search_garage(query: str) -> str:
+    """تعمیرگاه‌ها را جستجو کن."""
+    found = [g for g in store.list_garages()
+             if _matches(g, query, ["tracking", "name", "city", "province", "manager_name"])]
+    if not found:
+        return "تعمیرگاهی پیدا نشد."
+    lines = []
+    for g in found:
+        mechanics = store.list_garage_mechanics(g["tracking"])
+        line = f"- {g['tracking']} | {g['name']}"
+        if g.get("city"):
+            line += f" | {g['city']}"
+        if mechanics:
+            line += f" | تعمیرکاران: {len(mechanics)} نفر"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def register_personnel(first_name: str, last_name: str, national_id: str = "",
+                       phone: str = "", unit: str = "", role: str = "",
+                       specialty: str = "", hourly_rate: float = 0,
+                       overtime_rate: float = 0, start_date: str | None = None,
+                       extra: dict | None = None) -> str:
+    """پرسنل را ثبت کن."""
+    record = store.add_personnel(first_name, last_name, national_id, phone, unit,
+                                 role, specialty, hourly_rate, overtime_rate,
+                                 start_date, extra=extra)
+    return (f"پرسنل ثبت شد. کد پرسنلی: {record['code']} | "
+            f"{record['first_name']} {record['last_name']}"
+            + (f" | تخصص: {specialty}" if specialty else "")
+            + (f" | نرخ عادی: {hourly_rate:,.0f}" if hourly_rate else ""))
+
+
+def search_personnel(query: str) -> str:
+    """پرسنل را جستجو کن."""
+    found = store.search_personnel(query)
+    if not found:
+        return "پرسنلی پیدا نشد."
+    lines = []
+    for person in found:
+        line = (f"- {person['code']} | {person['first_name']} {person['last_name']}")
+        if person.get("specialty"):
+            line += f" | تخصص: {person['specialty']}"
+        if person.get("unit_code"):
+            line += f" | یگان: {person['unit_code']}"
+        if person.get("hourly_rate"):
+            line += f" | نرخ عادی: {person['hourly_rate']:,.0f}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def add_mechanic_to_garage(garage: str, personnel: str) -> str:
+    """پرسنل را به تعمیرکاران یک تعمیرگاه اضافه کن."""
+    return workflow.assign_mechanic_to_garage_step(garage, personnel)["message"]
 
 
 # --- ابزار گزارش‌گیری ---
-def run_report(report: str = "", plate: str = "", sql: str = "") -> str:
+def run_report(report: str = "", plate: str = "", work_order: str = "", sql: str = "") -> str:
     """گزارش از دیتابیس بگیر: یا یک گزارش آماده، یا یک کوئری SELECT آزاد.
 
     اگر report داده شد، همان گزارش آماده اجرا می‌شود (plate برای
-    گزارش‌های خودرویی). اگر sql داده شد، کوئری آزاد با گاردریل
-    اجرا می‌شود. SQL فقط در reports.py زندگی می‌کند، نه اینجا.
+    گزارش‌های خودرویی، work_order برای هزینه حکم کار). اگر sql داده شد،
+    کوئری آزاد با گاردریل اجرا می‌شود. SQL فقط در reports.py زندگی
+    می‌کند، نه اینجا.
     """
     if sql:
         return reports.format_result(reports.run_sql(sql))
     if report:
-        return reports.format_result(
-            reports.run_report(report, {"plate": plate} if plate else {})
-        )
+        params = {}
+        if plate:
+            params["plate"] = plate
+        if work_order:
+            params["work_order"] = work_order
+        return reports.format_result(reports.run_report(report, params))
     names = "، ".join(reports.REPORTS)
     return f"نام گزارش یا کوئری را بده. گزارش‌های آماده: {names}"
 
@@ -317,18 +610,23 @@ def search_repair_request(query: str) -> str:
              if _matches(r, query, ["tracking", "plate", "description", "status"])]
     if not found:
         return "درخواست تعمیراتی‌ای پیدا نشد."
-    lines = [f"- {r['tracking']} | پلاک: {r['plate']} | وضعیت: {r['status']} | {r['description']}"
-             for r in found]
+    lines = []
+    for r in found:
+        faults = store.faults_for_request(r["tracking"])
+        fault_text = "، ".join(f["description"] for f in faults) if faults else "—"
+        lines.append(f"- {r['tracking']} | پلاک: {r['plate']} | وضعیت: {r['status']} | "
+                     f"تاریخ: {r.get('date') or '—'} | خرابی‌ها: {fault_text} | {r['description']}")
     return "\n".join(lines)
 
 
 def search_evaluation(query: str) -> str:
     """ارزیابی‌ها را جستجو کن."""
     found = [e for e in store.list_evaluations()
-             if _matches(e, query, ["tracking", "plate", "summary", "inspection_id"])]
+             if _matches(e, query, ["tracking", "plate", "summary", "subsystem", "date"])]
     if not found:
         return "ارزیابی‌ای پیدا نشد."
-    lines = [f"- {e['tracking']} | پلاک: {e['plate']} | بازدید: {e['inspection_id']} | {e['summary']}"
+    lines = [f"- {e['tracking']} | پلاک: {e['plate']} | زیرمجموعه: {e.get('subsystem') or '—'} | "
+             f"تاریخ: {e.get('date') or '—'} | {e['summary']}"
              for e in found]
     return "\n".join(lines)
 
@@ -339,8 +637,11 @@ def search_work_order(query: str) -> str:
              if _matches(w, query, ["tracking", "plate", "shop", "parts", "request_id"])]
     if not found:
         return "حکم کاری پیدا نشد."
-    lines = [f"- {w['tracking']} | پلاک: {w['plate']} | تعمیرگاه: {w['shop']} | قطعات: {w['parts']}"
-             for w in found]
+    lines = []
+    for w in found:
+        cost = store.work_order_cost(w["tracking"])
+        lines.append(f"- {w['tracking']} | پلاک: {w['plate']} | تعمیرگاه: {w['shop']} | "
+                     f"وضعیت: {w['status']} | تاریخ: {w.get('date') or '—'} | هزینه: {cost['total']:,.0f}")
     return "\n".join(lines)
 
 
@@ -390,23 +691,43 @@ def run_tool(name: str, arguments: str) -> str:
     """ابزار را با آرگومان‌های مدل اجرا کن."""
     args = json.loads(arguments or "{}")
     if name == "register_equipment":
-        return register_equipment(args.get("plate", ""), args.get("name", ""), args.get("kind", ""), args.get("extra"))
+        return register_equipment(args.get("plate", ""), args.get("name", ""), args.get("kind", ""), args.get("unit", ""), args.get("extra"))
     if name == "search_vehicle":
         return search_vehicle(args.get("query", ""))
-    if name == "register_inspection":
-        return register_inspection(args.get("plate", ""), args.get("subsystem", ""), args.get("note", ""), args.get("extra"))
     if name == "register_evaluation":
-        return register_evaluation(args.get("plate", ""), args.get("inspection_id", ""), args.get("summary", ""), args.get("extra"))
+        return register_evaluation(args.get("plate", ""), args.get("subsystem", ""), args.get("summary", ""), args.get("note", ""), args.get("date"), args.get("extra"))
     if name == "register_fault":
         return register_fault(args.get("evaluation_id", ""), args.get("description", ""), args.get("subsystem", ""), args.get("extra"))
+    if name == "search_fault_bank":
+        return search_fault_bank(args.get("query", ""), args.get("vehicle_name", ""), args.get("subsystem", ""))
     if name == "register_repair_request":
-        return register_repair_request(args.get("evaluation_id", ""), args.get("fault_id", ""), args.get("description", ""), args.get("extra"))
+        return register_repair_request(args.get("evaluation_id", ""), args.get("fault_ids"), args.get("description", ""), args.get("date"), args.get("extra"))
     if name == "approve_request":
         return approve_request(args.get("request_id", ""))
     if name == "register_work_order":
-        return register_work_order(args.get("request_id", ""), args.get("shop", ""), args.get("parts", ""), args.get("extra"))
+        return register_work_order(args.get("request_id", ""), args.get("garage", ""), args.get("date"), args.get("extra"))
+    if name == "add_mechanic_to_work_order":
+        return add_mechanic_to_work_order(args.get("work_order_id", ""), args.get("personnel", ""), args.get("hours_normal", 0), args.get("hours_overtime", 0))
+    if name == "add_part_to_work_order":
+        return add_part_to_work_order(args.get("work_order_id", ""), args.get("part_name", ""), args.get("quantity", 1), args.get("unit_price", 0))
+    if name == "complete_work_order":
+        return complete_work_order(args.get("work_order_id", ""), args.get("end_date"))
+    if name == "register_unit":
+        return register_unit(args.get("name", ""), args.get("code", ""))
+    if name == "search_unit":
+        return search_unit(args.get("query", ""))
+    if name == "register_garage":
+        return register_garage(args.get("name", ""), args.get("city", ""), args.get("province", ""), args.get("unit", ""), args.get("manager_name", ""), args.get("manager_phone", ""), args.get("extra"))
+    if name == "search_garage":
+        return search_garage(args.get("query", ""))
+    if name == "register_personnel":
+        return register_personnel(args.get("first_name", ""), args.get("last_name", ""), args.get("national_id", ""), args.get("phone", ""), args.get("unit", ""), args.get("role", ""), args.get("specialty", ""), args.get("hourly_rate", 0), args.get("overtime_rate", 0), args.get("start_date"), args.get("extra"))
+    if name == "search_personnel":
+        return search_personnel(args.get("query", ""))
+    if name == "add_mechanic_to_garage":
+        return add_mechanic_to_garage(args.get("garage", ""), args.get("personnel", ""))
     if name == "run_report":
-        return run_report(report=args.get("report", ""), plate=args.get("plate", ""), sql=args.get("sql", ""))
+        return run_report(report=args.get("report", ""), plate=args.get("plate", ""), work_order=args.get("work_order", ""), sql=args.get("sql", ""))
     if name == "search_repair_request":
         return search_repair_request(args.get("query", ""))
     if name == "search_evaluation":

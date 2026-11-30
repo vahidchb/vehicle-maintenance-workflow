@@ -42,7 +42,8 @@ const COLUMNS: Record<string, { key: string; label: string }[]> = {
   evaluations: [
     { key: 'tracking', label: 'رهگیری' },
     { key: 'plate', label: 'پلاک' },
-    { key: 'inspection_id', label: 'بازدید' },
+    { key: 'subsystem', label: 'زیرمجموعه' },
+    { key: 'date', label: 'تاریخ' },
     { key: 'summary', label: 'خلاصه' },
   ],
   faults: [
@@ -51,6 +52,7 @@ const COLUMNS: Record<string, { key: string; label: string }[]> = {
     { key: 'plate', label: 'پلاک' },
     { key: 'subsystem', label: 'زیرمجموعه' },
     { key: 'description', label: 'شرح خرابی' },
+    { key: 'status', label: 'وضعیت' },
   ],
   requests: [
     { key: 'tracking', label: 'رهگیری' },
@@ -58,6 +60,7 @@ const COLUMNS: Record<string, { key: string; label: string }[]> = {
     { key: 'evaluation_id', label: 'ارزیابی' },
     { key: 'fault_id', label: 'خرابی' },
     { key: 'status', label: 'وضعیت' },
+    { key: 'date', label: 'تاریخ' },
     { key: 'description', label: 'شرح' },
   ],
   work_orders: [
@@ -67,6 +70,35 @@ const COLUMNS: Record<string, { key: string; label: string }[]> = {
     { key: 'shop', label: 'تعمیرگاه' },
     { key: 'parts', label: 'قطعات' },
     { key: 'status', label: 'وضعیت' },
+    { key: 'date', label: 'تاریخ' },
+  ],
+  fault_bank: [
+    { key: 'tracking', label: 'رهگیری' },
+    { key: 'vehicle_name', label: 'خودرو' },
+    { key: 'subsystem', label: 'زیرمجموعه' },
+    { key: 'title', label: 'عنوان خرابی' },
+  ],
+  units: [
+    { key: 'code', label: 'کد' },
+    { key: 'name', label: 'نام یگان' },
+  ],
+  garages: [
+    { key: 'tracking', label: 'رهگیری' },
+    { key: 'name', label: 'نام' },
+    { key: 'city', label: 'شهر' },
+    { key: 'province', label: 'استان' },
+    { key: 'manager_name', label: 'مدیر' },
+    { key: 'manager_phone', label: 'تلفن' },
+  ],
+  personnel: [
+    { key: 'code', label: 'کد پرسنلی' },
+    { key: 'first_name', label: 'نام' },
+    { key: 'last_name', label: 'نام خانوادگی' },
+    { key: 'national_id', label: 'کد ملی' },
+    { key: 'phone', label: 'تلفن' },
+    { key: 'specialty', label: 'تخصص' },
+    { key: 'hourly_rate', label: 'نرخ عادی' },
+    { key: 'overtime_rate', label: 'نرخ اضافه‌کاری' },
   ],
 };
 
@@ -78,7 +110,7 @@ const FIELD_LABELS: Record<string, string> = {
   kind: 'نوع',
   subsystem: 'زیرمجموعه',
   note: 'توضیح',
-  inspection_id: 'بازدید',
+  date: 'تاریخ',
   summary: 'خلاصه',
   evaluation_id: 'ارزیابی',
   description: 'شرح',
@@ -87,12 +119,25 @@ const FIELD_LABELS: Record<string, string> = {
   status: 'وضعیت',
   shop: 'تعمیرگاه',
   parts: 'قطعات',
+  vehicle_name: 'خودرو',
+  title: 'عنوان خرابی',
+  code: 'کد',
+  first_name: 'نام',
+  last_name: 'نام خانوادگی',
+  national_id: 'کد ملی',
+  phone: 'تلفن',
+  specialty: 'تخصص',
+  hourly_rate: 'نرخ عادی',
+  overtime_rate: 'نرخ اضافه‌کاری',
+  city: 'شهر',
+  province: 'استان',
+  manager_name: 'مدیر',
+  manager_phone: 'تلفن',
 };
 
 // هر مرحله workflow به کدام ماژول وصل است (برای نمودار ماژول‌ها)
 const STAGE_MODULE: Record<string, string> = {
   equipment: 'equipment',
-  inspection: 'inspections',
   evaluation: 'evaluations',
   fault: 'faults',
   repair_request: 'requests',
@@ -466,9 +511,8 @@ export class App {
   }
 
   // مرحله فعلی یک خودرو — همان منطق current_stage در workflow.py، سمت کلاینت
+  // راوند ۱۶: بازدید جدا حذف شد؛ ارزیابی مستقیم بعد از تجهیز می‌آید.
   stageForPlate(plate: string): { key: string; name: string } {
-    const inspections = this.recordsForPlate('inspections', plate);
-    if (inspections.length === 0) return { key: 'inspection', name: 'ثبت بازدید' };
     const evaluations = this.recordsForPlate('evaluations', plate);
     if (evaluations.length === 0) return { key: 'evaluation', name: 'ثبت ارزیابی' };
     const faults = this.recordsForPlate('faults', plate);
@@ -479,6 +523,7 @@ export class App {
     if (latest['status'] !== 'تایید شده') return { key: 'repair_request', name: 'ثبت درخواست تعمیراتی' };
     const orders = this.recordsForPlate('work_orders', plate);
     if (orders.length === 0) return { key: 'approval', name: 'تایید درخواست' };
+    if (orders[orders.length - 1]['status'] === 'بسته شده') return { key: 'evaluation', name: 'ثبت ارزیابی' };
     return { key: 'work_order', name: 'ثبت حکم کار' };
   }
 
@@ -517,9 +562,9 @@ export class App {
     this.askChat('یک خودروی [نام خودرو] با پلاک [پلاک] ثبت کن');
   }
 
-  // بازدید و ارزیابی یک فرایند است؛ یک دکمه برای هر دو، با پیام آماده در چت‌بات
-  registerInspectionAndEvaluationFor(plate: string) {
-    this.askChat(`برای خودروی با پلاک ${plate} بازدید و ارزیابی ثبت کن`);
+  // ارزیابی همان بازدید است؛ یک دکمه برای ثبت ارزیابی، با پیام آماده در چت‌بات
+  registerEvaluationFor(plate: string) {
+    this.askChat(`برای خودروی با پلاک ${plate} ارزیابی ثبت کن`);
   }
 
   registerFaultFor(plate: string) {

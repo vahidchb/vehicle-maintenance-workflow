@@ -20,9 +20,11 @@ export interface PendingConfirmation {
   evaluation_id: string;
   fault_id: string;
   fault: string;
+  fault_ids: string[];
+  faults: { tracking: string; description: string }[];
   description: string;
-  // گزارش بازدیدی که ارزیابی روی آن ثبت شده؛ اولِ مودال نشان داده می‌شود
-  inspection: { tracking: string; subsystem: string; note: string } | null;
+  // گزارش ارزیابی که درخواست از آن می‌آید؛ اولِ مودال نشان داده می‌شود
+  inspection: { tracking: string; subsystem: string; note: string; date: string; summary: string } | null;
 }
 
 export interface ConfirmResult {

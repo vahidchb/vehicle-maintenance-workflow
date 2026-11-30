@@ -17,13 +17,13 @@ from .tools import run_tool
 SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهیزات خودرویی هستی. کوتاه، واضح و به فارسی جواب بده.
 
 روال کار (workflow) به ترتیب این است و ترتیب را رعایت کن:
-1. ثبت تجهیز با شماره پلاک
-2. ثبت بازدید بر اساس زیرمجموعه (موتور، چرخ و...)
-3. ثبت ارزیابی (می‌تواند بدون خرابی باشد)
-4. ثبت خرابی برای یک ارزیابی
-5. ثبت درخواست تعمیراتی که خرابی در آن هست — بعد از ثبت خرابی، پنجره تایید «خودکار» باز می‌شود
-6. تایید درخواست
-7. ثبت حکم کار (تعمیرگاه + قطعات مورد نیاز) — فقط بعد از تایید درخواست
+1. ثبت تجهیز با شماره پلاک (نام و پلاک اجباری‌اند؛ یگان را هم اگر گفت بگیر)
+2. ثبت ارزیابی — ارزیابی همان بازدید است؛ قدم بازدید جدا نداریم. زیرمجموعه (موتور، چرخ و...)، خلاصه و تاریخ شمسی‌اش را بگیر؛ اگر تاریخ نداد امروز سیستم می‌خورد. ارزیابی می‌تواند بدون خرابی باشد.
+3. ثبت خرابی برای یک ارزیابی — یک ارزیابی و یک درخواست می‌توانند چند خرابی داشته باشند.
+4. ثبت درخواست تعمیراتی — بعد از ثبت خرابی، پنجره تایید «خودکار» باز می‌شود
+5. تایید درخواست
+6. ثبت حکم کار — تعمیرگاه را بگیر؛ بعد تعمیرکاران و ساعت‌هاشان و قطعات دستی را اضافه کن؛ هزینه = قطعات + دستمزد
+7. بستن حکم کار — خرابی‌هایش «رفع شده» می‌شوند و یک ارزیابی سیستمی جدید با خرابی‌های باقی‌مانده ساخته می‌شود؛ روال از قدم 2 دوباره شروع می‌شود.
 
 از حرف کاربر بفهم در کدام مرحله هستیم و قدم بعدی را خودت انجام بده؛
 مثلا اگر گفت «فلان خودرو فلان خرابی دارد»، اول خودرو را جستجو کن،
@@ -31,18 +31,28 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 در هر دور فقط ابزارهای قدم فعلی را می‌بینی؛ اگر ابزاری را نداری،
 یعنی قدم قبلش هنوز انجام نشده — اول همان قدم را انجام بده.
 
-بازدید و ارزیابی یک فرایند است: وقتی کاربر گفت «بازدید و ارزیابی»،
-اول بازدید را ثبت کن و بعد ارزیابی را روی همان بازدید ثبت کن؛
-زیرمجموعه را از حرف کاربر بگیر (مثلا موتور یا چرخ).
-
 ثبت خرابی: شرح کوتاه کاربر کافی است؛ همان را ثبت کن.
 هرگز علت خرابی، جزئیات یا دلیلش را نپرس. زیرمجموعه اختیاری است؛
 اگر کاربر کلمه‌ای مثل موتور یا چرخ گفت همان را بگذار، وگرنه خالی بگذار.
+خرابی اول در بانک خرابی جستجو می‌شود؛ اگر مشابهش بود از لیست بانک انتخاب می‌شود،
+اگر نبود به‌عنوان خرابی جدید برای همان خودرو در بانک ثبت می‌شود.
+اگر کاربر خرابی‌ها را نمی‌داند و می‌خواهد اول ببیند تا انتخاب کند،
+با search_articles اجزای زیرمجموعه و خرابی‌های احتمالی‌اش را جستجو کن،
+مرتب نشان بده و بگذار انتخاب کند.
 
 درخواست تعمیراتی: بعد از ثبت خرابی، سیستم «خودکار» پنجره تایید را باز می‌کند؛
 تو «این درخواست ثبت شود؟ (بله/خیر)» را نپرس و خودت ابزار register_repair_request را صدا نزن.
-فقط به کاربر بگو پنجره تایید باز شده تا اول گزارش بازدید و بعد تجهیز و خرابی را ببیند
+فقط به کاربر بگو پنجره تایید باز شده تا اول گزارش ارزیابی و بعد تجهیز و خرابی‌ها را ببیند
 و آنجا تایید یا رد کند؛ شماره رهگیری را فقط بعد از تایید می‌گیرد.
+
+تعمیرگاه و پرسنل: تعمیرگاه را با نام، شهر، استان، یگان، مدیر و تلفن ثبت کن.
+پرسنل (تعمیرکاران) اول ثبت می‌شوند: نام، کد ملی، تلفن، یگان، تخصص و نرخ ساعت عادی و اضافه‌کاری.
+بعد پرسنل را به تعمیرکاران تعمیرگاه اضافه کن؛ به حکم کار فقط تعمیرکاران همان تعمیرگاه اضافه می‌شوند.
+یگان جدول جداست؛ اگر کاربر یگانی را با اسم گفت و بود، همان را بگیر و دومی نساز.
+
+تاریخ‌ها شمسی‌اند («YYYY/MM/DD»)؛ اگر کاربر تاریخ نداد امروز سیستم می‌خورد.
+ثبت‌کننده پیش‌فرض «شما» است (تا وقتی لاگین بیاید)؛ تعمیرکار اسم دارد و مشخص است کی کار می‌کند.
+هیچ خرابی‌ای پاک نمی‌شود؛ با بستن حکم کار فقط وضعیتش «رفع شده» یا «منتقل شده» می‌شود.
 
 در هر مرحله شماره رهگیری را به کاربر بده.
 اگر کاربر لیست چیزی را خواست (مثلا لیست ارزیابی‌ها)، بگو گرید آن را نشان می‌دهد و خلاصه‌اش را بگو.
@@ -50,7 +60,7 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 و با read_article متنش را بخوان و نشان بده.
 
 دیتای اضافی: اگر کاربر موقع ثبت چیزی گفت که فیلد مشخصی ندارد
-(مثلا موقع بازدید گفت «سطح روغن کم بود»)، همان‌جا در extra ذخیره‌اش کن:
+(مثلا موقع ارزیابی گفت «سطح روغن کم بود»)، همان‌جا در extra ذخیره‌اش کن:
 {"سطح روغن": "کم"} — کلید و مقدار هر دو رشته کوتاه باشند؛ چیزهایی که
 فیلد دارند (پلاک، زیرمجموعه و...) را در extra نگذار.
 
@@ -61,12 +71,13 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 - faults_by_subsystem: تعداد خرابی هر زیرمجموعه
 - work_orders_by_shop: تعداد حکم کار هر تعمیرگاه
 - vehicle_history: سابقه کامل یک خودرو (plate لازم است)
+- work_order_cost: هزینه یک حکم کار (work_order لازم است)
 فقط وقتی هیچ‌کدام جواب نداد، با sql یک کوئری SELECT بنویس (فقط خواندنی؛
-INSERT و UPDATE و DELETE ممنوع است). ساختار دیتابیس:
-equipment(tracking, plate, name, kind) | inspections(tracking, plate, subsystem, note)
-evaluations(tracking, plate, inspection_id, summary) | faults(tracking, evaluation_id, plate, description, subsystem)
-repair_requests(tracking, evaluation_id, fault_id, plate, description, status)
-work_orders(tracking, request_id, plate, shop, parts, status)
+INSERT و UPDATE و DELETE ممنوع است). ساختار دیتابیس (فقط نام جدول و ستون‌های مهم):
+equipment(plate, name, kind, unit_code, date) | evaluations(plate, subsystem, note, date, created_by, summary) | faults(evaluation_id, plate, description, subsystem, status, bank_id)
+repair_requests(evaluation_id, fault_id, plate, status, date) | request_faults(request_id, fault_id)
+work_orders(request_id, plate, shop, garage_id, status, date, end_date) | work_order_mechanics(work_order_id, personnel_code, hours_normal, hours_overtime) | work_order_parts(work_order_id, part_name, quantity, unit_price)
+fault_bank(vehicle_name, subsystem, title) | units(code, name) | garages(name, city, province, unit_code, manager_name, manager_phone) | personnel(code, national_id, first_name, last_name, phone, unit_code, role, specialty, hourly_rate, overtime_rate, start_date, active)
 هر جدول یک ستون extra_data (JSON) هم دارد؛ با json_extract(extra_data, '$.کلید') خوانده می‌شود.
 """
 
@@ -116,12 +127,17 @@ def run_chat() -> None:
             print("\n--- تایید درخواست تعمیراتی ---")
             inspection = pending.get("inspection")
             if inspection:
-                print("گزارش بازدید:")
+                print("گزارش ارزیابی:")
                 print(f"  شماره رهگیری: {inspection['tracking']}")
                 print(f"  زیرمجموعه: {inspection['subsystem']}")
+                print(f"  تاریخ: {inspection.get('date') or '—'}")
+                print(f"  خلاصه: {inspection.get('summary') or '—'}")
                 print(f"  توضیح: {inspection['note'] or '—'}")
             print(f"تجهیز: {pending['equipment']} (پلاک {pending['plate']})")
-            print(f"خرابی: {pending['fault'] or '—'}")
+            fault_ids = pending.get("fault_ids") or ([pending["fault_id"]] if pending.get("fault_id") else [])
+            for fault_id in fault_ids:
+                fault = store.get_fault(fault_id)
+                print(f"خرابی: {fault_id}" + (f" — {fault['description']}" if fault else ""))
             if pending["description"]:
                 print(f"شرح: {pending['description']}")
             answer = input("این درخواست ثبت شود؟ (بله/خیر): ").strip()
@@ -143,10 +159,23 @@ def run_chat() -> None:
 
 
 def _new_confirmation(seen_ids: set[str]) -> dict | None:
-    """تاییدیه در انتظاری که در همین دور چت ساخته شده را برگردان؛ اگر نبود None."""
+    """تاییدیه در انتظاری که در همین دور چت ساخته شده را برگردان؛ اگر نبود None.
+
+    لیست خرابی‌ها (tracking + description) هم به آن اضافه می‌شود تا
+    مودال تایید همه خرابی‌های درخواست را نشان بدهد، نه فقط اولی را.
+    """
     for pending in store.list_pending_confirmations():
         if pending["confirmation_id"] not in seen_ids:
-            return dict(pending)
+            enriched = dict(pending)
+            fault_ids = enriched.get("fault_ids") or (
+                [enriched["fault_id"]] if enriched.get("fault_id") else [])
+            enriched["faults"] = []
+            for fault_id in fault_ids:
+                fault = store.get_fault(fault_id)
+                if fault is not None:
+                    enriched["faults"].append(
+                        {"tracking": fault["tracking"], "description": fault["description"]})
+            return enriched
     return None
 
 
@@ -155,24 +184,28 @@ def _maybe_create_confirmation(fault: dict) -> dict | None:
     تاییدیه‌ای برای این خرابی (یا این خودرو) هست، چیزی نساز و None برگردان."""
     fault_id = fault["tracking"]
     # اگر برای این خرابی قبلاً درخواست ثبت شده، تاییدیه جدید نساز
-    if any(r["fault_id"] == fault_id for r in store.list_requests()):
-        return None
+    for request in store.list_requests():
+        if fault_id in store.fault_ids_for_request(request["tracking"]):
+            return None
     # اگر برای این خرابی یا این خودرو تاییدیه در انتظار هست، تکراری نساز
-    if any(p["fault_id"] == fault_id or p["plate"] == fault["plate"]
-           for p in store.list_pending_confirmations()):
-        return None
+    for pending in store.list_pending_confirmations():
+        pending_ids = set(pending.get("fault_ids") or [])
+        if pending.get("fault_id"):
+            pending_ids.add(pending["fault_id"])
+        if fault_id in pending_ids or pending["plate"] == fault["plate"]:
+            return None
     result = workflow.register_repair_request_step(fault["evaluation_id"], fault_id)
     if not result.get("ok"):
         return None
     return result.get("summary")
 
 
-def _auto_create_confirmations(known_faults: set[str], known_inspections: set[str]) -> dict | None:
-    """بعد از ثبت خرابی یا بازدید جدید، تاییدیه درخواست تعمیراتی را خودکار بساز
+def _auto_create_confirmations(known_faults: set[str], known_evaluations: set[str]) -> dict | None:
+    """بعد از ثبت خرابی یا ارزیابی جدید، تاییدیه درخواست تعمیراتی را خودکار بساز
     تا مودال تایید بدون سوال اضافه باز شود.
 
     - خرابی جدید → تاییدیه برای همان خرابی.
-    - بازدید جدید → اگر خودرو خرابی بدون درخواست دارد، تاییدیه برای آخرین آن خرابی.
+    - ارزیابی جدید → اگر خودرو خرابی بدون درخواست دارد، تاییدیه برای آخرین آن خرابی.
     برمی‌گرداند: تاییدیه ساخته‌شده، یا None اگر چیزی ساخته نشد.
     """
     # 1) خرابی‌های جدید این دور
@@ -181,16 +214,22 @@ def _auto_create_confirmations(known_faults: set[str], known_inspections: set[st
             created = _maybe_create_confirmation(fault)
             if created is not None:
                 return created
-    # 2) بازدیدهای جدید این دور — فقط اگر خرابی بدون درخواست هست
-    for inspection in store.list_inspections():
-        if inspection["tracking"] in known_inspections:
+    # 2) ارزیابی‌های جدید این دور — فقط اگر خرابی بدون درخواست هست
+    for evaluation in store.list_evaluations():
+        if evaluation["tracking"] in known_evaluations:
             continue
-        plate = inspection["plate"]
+        plate = evaluation["plate"]
+        requested_ids: set[str] = set()
+        for request in store.list_requests():
+            requested_ids.update(store.fault_ids_for_request(request["tracking"]))
+        for pending in store.list_pending_confirmations():
+            requested_ids.update(pending.get("fault_ids") or [])
+            if pending.get("fault_id"):
+                requested_ids.add(pending["fault_id"])
         open_faults = [
             f for f in store.list_faults()
-            if f["plate"] == plate
-            and not any(r["fault_id"] == f["tracking"] for r in store.list_requests())
-            and not any(p["fault_id"] == f["tracking"] for p in store.list_pending_confirmations())
+            if f["plate"] == plate and f.get("status", "باز") == "باز"
+            and f["tracking"] not in requested_ids
         ]
         if open_faults:
             created = _maybe_create_confirmation(open_faults[-1])
@@ -244,9 +283,9 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
                     "active_plate": active_plate or ""}
 
         # اگر ابزار خواست، اجراش کن و نتیجه را به مکالمه اضافه کن
-        # (رکوردهای قبل از اجرا را نگه دار تا خرابی/بازدید «جدید» این دور را بشناسیم)
+        # (رکوردهای قبل از اجرا را نگه دار تا خرابی/ارزیابی «جدید» این دور را بشناسیم)
         known_faults = {f["tracking"] for f in store.list_faults()}
-        known_inspections = {i["tracking"] for i in store.list_inspections()}
+        known_evaluations = {e["tracking"] for e in store.list_evaluations()}
         for call in msg.tool_calls:
             print(f"[tool] {call.function.name} را صدا می‌زنم...")
             result = run_tool(call.function.name, call.function.arguments)
@@ -265,9 +304,9 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
             if found is not None:
                 active_plate = found
 
-        # تایید خودکار: بعد از ثبت خرابی یا بازدید جدید، اگر خرابی بدون
+        # تایید خودکار: بعد از ثبت خرابی یا ارزیابی جدید، اگر خرابی بدون
         # درخواست هست، تاییدیه را خودکار بساز تا مودال تایید باز شود
-        created = _auto_create_confirmations(known_faults, known_inspections)
+        created = _auto_create_confirmations(known_faults, known_evaluations)
         if created is not None:
             messages.append({
                 "role": "system",

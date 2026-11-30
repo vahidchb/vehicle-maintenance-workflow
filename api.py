@@ -46,11 +46,15 @@ app.add_middleware(
 # ماژول‌ها: کلید، نام فارسی، و تابع لیست رکوردها
 MODULES = [
     {"key": "equipment", "name": "تجهیزها", "list_fn": store.list_vehicles},
-    {"key": "inspections", "name": "بازدیدها", "list_fn": store.list_inspections},
+    {"key": "inspections", "name": "بازدیدها (قدیمی)", "list_fn": store.list_inspections},
     {"key": "evaluations", "name": "ارزیابی‌ها", "list_fn": store.list_evaluations},
     {"key": "faults", "name": "خرابی‌ها", "list_fn": store.list_faults},
     {"key": "requests", "name": "درخواست‌های تعمیراتی", "list_fn": store.list_requests},
     {"key": "work_orders", "name": "حکم‌های کار", "list_fn": store.list_work_orders},
+    {"key": "fault_bank", "name": "بانک خرابی", "list_fn": store.list_fault_bank},
+    {"key": "units", "name": "یگان‌ها", "list_fn": store.list_units},
+    {"key": "garages", "name": "تعمیرگاه‌ها", "list_fn": store.list_garages},
+    {"key": "personnel", "name": "پرسنل", "list_fn": store.list_personnel},
 ]
 
 

@@ -71,7 +71,7 @@
       <!-- آمار زنده سامانه -->
       <section class="stats-strip">
         <div class="stat"><span class="stat-num">{{ countForModule('equipment') }}</span><span class="stat-label">تجهیز</span></div>
-        <div class="stat"><span class="stat-num">{{ countForModule('inspections') }}</span><span class="stat-label">بازدید</span></div>
+        <div class="stat"><span class="stat-num">{{ countForModule('evaluations') }}</span><span class="stat-label">ارزیابی</span></div>
         <div class="stat"><span class="stat-num">{{ countForModule('requests') }}</span><span class="stat-label">درخواست تعمیراتی</span></div>
         <div class="stat"><span class="stat-num">{{ countForModule('work_orders') }}</span><span class="stat-label">حکم کار</span></div>
       </section>
@@ -89,21 +89,21 @@
           </div>
           <div class="how-card">
             <span class="how-num">۲</span>
-            <h3>بازدید</h3>
-            <p>بازدید بر اساس زیرمجموعه: موتور، چرخ و…</p>
-            <span class="tracking">INSP</span>
-          </div>
-          <div class="how-card">
-            <span class="how-num">۳</span>
             <h3>ارزیابی و خرابی</h3>
-            <p>ارزیابی ثبت می‌شود؛ اگر خرابی هست، با شرح کوتاه ثبت می‌شود.</p>
+            <p>ارزیابی همان بازدید است؛ بر اساس زیرمجموعه: موتور، چرخ و… اگر خرابی هست، با شرح کوتاه ثبت می‌شود (اول در بانک خرابی جستجو می‌شود).</p>
             <span class="tracking">EV · FLT</span>
           </div>
           <div class="how-card">
+            <span class="how-num">۳</span>
+            <h3>درخواست و تایید</h3>
+            <p>درخواست چندخرابی با تایید تو ثبت می‌شود؛ قبلش گزارش ارزیابی و خرابی‌ها را در پنجره تایید می‌بینی.</p>
+            <span class="tracking">REQ</span>
+          </div>
+          <div class="how-card">
             <span class="how-num">۴</span>
-            <h3>درخواست و حکم کار</h3>
-            <p>درخواست با تایید تو ثبت می‌شود؛ حکم کار با تعمیرگاه و قطعات.</p>
-            <span class="tracking">REQ · WO</span>
+            <h3>حکم کار و بستن</h3>
+            <p>حکم کار با تعمیرگاه، تعمیرکار و قطعات؛ بعد بسته می‌شود و ارزیابی سیستمی جدید می‌سازد.</p>
+            <span class="tracking">WO</span>
           </div>
         </div>
       </section>
@@ -202,7 +202,9 @@
       <div class="garage-links">
         <button (click)="openModules()">نمودار ماژول‌ها</button>
         <button (click)="openGrid('equipment')">گرید تجهیزها</button>
-        <button (click)="openGrid('inspections')">گرید بازدیدها</button>
+        <button (click)="openGrid('evaluations')">گرید ارزیابی‌ها</button>
+        <button (click)="openGrid('fault_bank')">گرید بانک خرابی</button>
+        <button (click)="openGrid('personnel')">گرید پرسنل</button>
         <button (click)="openGrid('requests')">گرید درخواست‌ها</button>
         <button (click)="openGrid('work_orders')">گرید حکم کارها</button>
       </div>
@@ -415,7 +417,7 @@
           </div>
         }
         <div class="modal-actions">
-          <button class="btn-confirm" (click)="registerInspectionAndEvaluationFor(selectedVehicle()!['plate'] + '')">ثبت بازدید و ارزیابی</button>
+          <button class="btn-confirm" (click)="registerEvaluationFor(selectedVehicle()!['plate'] + '')">ثبت ارزیابی</button>
           <button class="btn-confirm" (click)="registerFaultFor(selectedVehicle()!['plate'] + '')">ثبت خرابی</button>
         </div>
         <p class="hint">ثبت‌ها با چت انجام می‌شود؛ این دکمه‌ها تو را به چت‌بات می‌برند با پیام آماده.</p>
@@ -431,11 +433,11 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
         </div>
         <h2>تایید درخواست تعمیراتی</h2>
-        <p class="modal-sub">درخواست زیر آماده ثبت است؛ اول گزارش بازدید و بعد تجهیز و خرابی را بررسی کن و تایید یا رد کن.</p>
-        <!-- گزارش بازدید — اولِ مودال، قبل از تجهیز و خرابی -->
+        <p class="modal-sub">درخواست زیر آماده ثبت است؛ اول گزارش ارزیابی و بعد تجهیز و خرابی‌ها را بررسی کن و تایید یا رد کن.</p>
+        <!-- گزارش ارزیابی — اولِ مودال، قبل از تجهیز و خرابی‌ها -->
         @if (pendingConfirmation()!.inspection) {
           <div class="inspection-box">
-            <h3>گزارش بازدید</h3>
+            <h3>گزارش ارزیابی</h3>
             <dl class="modal-summary">
               <div class="modal-row">
                 <dt>شماره رهگیری</dt>
@@ -444,6 +446,14 @@
               <div class="modal-row">
                 <dt>زیرمجموعه</dt>
                 <dd>{{ pendingConfirmation()!.inspection!.subsystem }}</dd>
+              </div>
+              <div class="modal-row">
+                <dt>تاریخ</dt>
+                <dd>{{ pendingConfirmation()!.inspection!.date || '—' }}</dd>
+              </div>
+              <div class="modal-row">
+                <dt>خلاصه</dt>
+                <dd>{{ pendingConfirmation()!.inspection!.summary || '—' }}</dd>
               </div>
               <div class="modal-row">
                 <dt>توضیح</dt>
@@ -458,8 +468,14 @@
             <dd>{{ pendingConfirmation()!.equipment }} (پلاک {{ pendingConfirmation()!.plate }})</dd>
           </div>
           <div class="modal-row">
-            <dt>خرابی</dt>
-            <dd>{{ pendingConfirmation()!.fault || '—' }}</dd>
+            <dt>خرابی‌ها</dt>
+            <dd>
+              @for (fault of pendingConfirmation()!.faults; track fault.tracking) {
+                <div>{{ fault.tracking }} — {{ fault.description }}</div>
+              } @empty {
+                {{ pendingConfirmation()!.fault || '—' }}
+              }
+            </dd>
           </div>
           @if (pendingConfirmation()!.description) {
             <div class="modal-row">

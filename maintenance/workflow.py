@@ -6,33 +6,36 @@
 چک می‌کند. اگر قدم قبلی انجام نشده باشد، قدم بعدی اجرا نمی‌شود
 و پیام می‌گوید کدام مرحله جا مانده است.
 
-مراحل (هر مرحله یک شماره رهگیری می‌دهد):
-1. ثبت تجهیز (EQ) → 2. ثبت بازدید (INSP) → 3. ثبت ارزیابی (EV)
-→ 4. ثبت خرابی (FLT، اختیاری) → 5. درخواست تعمیراتی (REQ)
-   (قبل از ثبت، کاربر اول گزارش بازدید و بعد تجهیز و خرابی را
-   در پنجره تایید می‌بیند و تایید می‌کند)
-→ 6. تایید درخواست → 7. حکم کار (WO)
+مراحل (راوند ۱۶ — بازدید جدا حذف شد، چون بازدید همان ارزیابی است):
+1. ثبت تجهیز (EQ) → 2. ثبت ارزیابی (EV؛ زیرمجموعه + تاریخ شمسی
+   + خرابی‌ها) → 3. ثبت خرابی (FLT؛ اول مشابهش در بانک خرابی
+   جستجو می‌شود، اگر نبود در بانک ثبت می‌شود)
+→ 4. درخواست تعمیراتی (REQ؛ چندخرابی، قبل از ثبت کاربر اول
+   گزارش ارزیابی و بعد تجهیز و خرابی‌ها را در پنجره تایید می‌بیند)
+→ 5. تایید درخواست → 6. حکم کار (WO؛ تعمیرگاه + تعمیرکاران و
+   ساعت‌هاشان + قطعات دستی + هزینه)
+→ 7. بستن حکم کار: خرابی‌های حکم کار «رفع شده» می‌شوند و یک
+   «ارزیابی سیستمی» جدید با خرابی‌های باقی‌مانده ساخته می‌شود؛
+   روال از قدم 2 دوباره شروع می‌شود. هیچ خرابی‌ای پاک نمی‌شود.
 
 بدون هیچ فریم‌ورکی؛ فقط تابع‌های ساده پایتون.
 """
-from . import store
+from . import dates, store
 
 # مراحل workflow، به ترتیب. هر مرحله: کلید، نام فارسی، توضیح
 WORKFLOW_STAGES = [
     {"key": "equipment", "name": "ثبت تجهیز", "prefix": "EQ",
      "description": "خودرو با شماره پلاک وارد سیستم می‌شود."},
-    {"key": "inspection", "name": "ثبت بازدید", "prefix": "INSP",
-     "description": "بازدید بر اساس زیرمجموعه‌ها، مثل موتور و چرخ."},
     {"key": "evaluation", "name": "ثبت ارزیابی", "prefix": "EV",
-     "description": "ارزیابی بازدید؛ می‌تواند بدون خرابی باشد."},
+     "description": "ارزیابی خودرو (همان بازدید) با زیرمجموعه، تاریخ شمسی و خرابی‌ها؛ می‌تواند بدون خرابی باشد."},
     {"key": "fault", "name": "ثبت خرابی", "prefix": "FLT",
-     "description": "خرابی مشاهده‌شده، وصل به یک ارزیابی. (اختیاری)"},
+     "description": "خرابی مشاهده‌شده، وصل به یک ارزیابی؛ اول مشابهش در بانک خرابی جستجو می‌شود."},
     {"key": "repair_request", "name": "ثبت درخواست تعمیراتی", "prefix": "REQ",
-     "description": "درخواست تعمیراتی که خرابی در آن هست؛ قبل از ثبت، کاربر در پنجره تایید اول گزارش بازدید و بعد تجهیز و خرابی را می‌بیند و تایید می‌کند."},
+     "description": "درخواست تعمیراتی با چند خرابی؛ قبل از ثبت، کاربر در پنجره تایید اول گزارش ارزیابی و بعد تجهیز و خرابی‌ها را می‌بیند و تایید می‌کند."},
     {"key": "approval", "name": "تایید درخواست", "prefix": "REQ",
      "description": "کاربر درخواست تعمیراتی را تایید می‌کند."},
     {"key": "work_order", "name": "ثبت حکم کار", "prefix": "WO",
-     "description": "حکم کار با تعمیرگاه و قطعات مورد نیاز."},
+     "description": "حکم کار با تعمیرگاه، تعمیرکاران و ساعت‌هاشان، قطعات دستی و هزینه؛ بعد بسته می‌شود و ارزیابی سیستمی جدید ساخته می‌شود."},
 ]
 
 # نتیجه هر قدم: موفق بود؟ شماره رهگیری؟ پیام فارسی؟
@@ -47,169 +50,295 @@ def current_stage(plate: str) -> dict:
         return {"stage_key": "equipment", "stage_name": "ثبت تجهیز",
                 "next_step": "اول تجهیز (خودرو) را با شماره پلاک ثبت کن."}
 
-    plate_inspections = [i for i in store.list_inspections() if i["plate"] == plate]
-    if not plate_inspections:
-        return {"stage_key": "inspection", "stage_name": "ثبت بازدید",
-                "next_step": "برای این خودرو یک بازدید ثبت کن (مثلا موتور یا چرخ)."}
-
     plate_evaluations = [e for e in store.list_evaluations() if e["plate"] == plate]
     if not plate_evaluations:
         return {"stage_key": "evaluation", "stage_name": "ثبت ارزیابی",
-                "next_step": "برای بازدید این خودرو یک ارزیابی ثبت کن."}
+                "next_step": "برای این خودرو یک ارزیابی ثبت کن (زیرمجموعه + خلاصه + خرابی‌ها)."}
 
-    plate_faults = [f for f in store.list_faults() if f["plate"] == plate]
-    plate_requests = [r for r in store.list_requests() if r["plate"] == plate]
-    if not plate_faults and not plate_requests:
-        return {"stage_key": "evaluation", "stage_name": "ثبت ارزیابی",
-                "next_step": "ارزیابی ثبت شده. اگر خرابی هست، ثبت خرابی کن؛ "
-                             "وگرنه روال همین‌جا کامل است."}
-    if plate_faults and not plate_requests:
+    latest_evaluation = plate_evaluations[-1]
+    # خرابی‌های باز آخرین ارزیابی که هنوز در هیچ درخواست (ثبت‌شده یا
+    # در انتظار تایید) نیستند، قدم بعدی‌اند.
+    requested_ids: set[str] = set()
+    for request in store.list_requests():
+        if request["plate"] == plate:
+            requested_ids.update(store.fault_ids_for_request(request["tracking"]))
+    for pending in store.list_pending_confirmations():
+        if pending["plate"] == plate:
+            requested_ids.update(pending.get("fault_ids") or [])
+            if pending.get("fault_id"):
+                requested_ids.add(pending["fault_id"])
+    open_faults = store.open_faults_for_evaluation(latest_evaluation["tracking"])
+    unrequested = [f for f in open_faults if f["tracking"] not in requested_ids]
+    if unrequested:
+        ids = "، ".join(f["tracking"] for f in unrequested)
         return {"stage_key": "fault", "stage_name": "ثبت خرابی",
-                "next_step": "برای این خرابی یک درخواست تعمیراتی ثبت کن."}
+                "next_step": f"برای خرابی‌های {ids} یک درخواست تعمیراتی ثبت کن."}
 
-    latest_request = plate_requests[-1]
-    if latest_request["status"] != "تایید شده":
-        return {"stage_key": "repair_request", "stage_name": "ثبت درخواست تعمیراتی",
-                "next_step": f"درخواست {latest_request['tracking']} در انتظار تایید است؛ "
-                             "آن را تایید کن."}
+    plate_requests = [r for r in store.list_requests() if r["plate"] == plate]
+    if plate_requests:
+        latest_request = plate_requests[-1]
+        if latest_request["status"] != "تایید شده":
+            return {"stage_key": "repair_request", "stage_name": "ثبت درخواست تعمیراتی",
+                    "next_step": f"درخواست {latest_request['tracking']} در انتظار تایید است؛ "
+                                 "آن را تایید کن."}
+        plate_orders = [w for w in store.list_work_orders()
+                        if w["request_id"] == latest_request["tracking"]]
+        if not plate_orders:
+            return {"stage_key": "approval", "stage_name": "تایید درخواست",
+                    "next_step": f"درخواست {latest_request['tracking']} تایید شده؛ "
+                                 "حالا حکم کار را ثبت کن (تعمیرگاه)."}
+        latest_order = plate_orders[-1]
+        if latest_order["status"] != "بسته شده":
+            return {"stage_key": "work_order", "stage_name": "ثبت حکم کار",
+                    "next_step": f"حکم کار {latest_order['tracking']} ثبت شده؛ "
+                                 "تعمیرکار و قطعه اضافه کن یا آن را ببند."}
 
-    plate_orders = [w for w in store.list_work_orders() if w["plate"] == plate]
-    if not plate_orders:
-        return {"stage_key": "approval", "stage_name": "تایید درخواست",
-                "next_step": f"درخواست {latest_request['tracking']} تایید شده؛ "
-                             "حالا حکم کار را ثبت کن (تعمیرگاه + قطعات)."}
-    return {"stage_key": "work_order", "stage_name": "ثبت حکم کار",
-            "next_step": "روال کامل شد؛ حکم کار ثبت شده است."}
+    return {"stage_key": "evaluation", "stage_name": "ثبت ارزیابی",
+            "next_step": "ارزیابی ثبت شده. اگر خرابی هست، ثبت خرابی کن؛ "
+                         "وگرنه روال همین‌جا کامل است."}
 
 
-def register_equipment_step(plate: str, name: str, kind: str = "", extra: dict | None = None) -> dict:
-    """قدم 1: تجهیز را با پلاک ثبت کن."""
+def register_equipment_step(plate: str, name: str, kind: str = "",
+                            unit: str = "", extra: dict | None = None) -> dict:
+    """قدم 1: تجهیز را با پلاک ثبت کن (یگان با نام داده می‌شود)."""
     existing = store.get_vehicle(plate)
     if existing is not None:
         return {"ok": True, "tracking": existing["tracking"],
                 "message": f"این خودرو قبلاً ثبت شده است. شماره رهگیری: {existing['tracking']}\n"
-                           "مرحله بعدی: ثبت بازدید"}
-    record = store.add_vehicle(plate, name, kind, extra=extra)
+                           "مرحله بعدی: ثبت ارزیابی"}
+    record = store.add_vehicle(plate, name, kind, unit=unit, extra=extra)
+    unit_note = f" | یگان: {unit}" if unit else ""
     return {"ok": True, "tracking": record["tracking"],
-            "message": f"تجهیز ثبت شد. شماره رهگیری: {record['tracking']}\n"
-                       "مرحله بعدی: ثبت بازدید"}
-
-
-def register_inspection_step(plate: str, subsystem: str, note: str = "", extra: dict | None = None) -> dict:
-    """قدم 2: بازدید ثبت کن؛ اول باید تجهیز ثبت شده باشد."""
-    if store.get_vehicle(plate) is None:
-        return {"ok": False, "tracking": None,
-                "message": "نمی‌توانم بازدید ثبت کنم؛ مرحله «ثبت تجهیز» هنوز انجام نشده است. "
-                           "اول خودرو را با شماره پلاک ثبت کن."}
-    record = store.add_inspection(plate, subsystem, note, extra=extra)
-    return {"ok": True, "tracking": record["tracking"],
-            "message": f"بازدید ثبت شد. شماره رهگیری: {record['tracking']}\n"
+            "message": f"تجهیز ثبت شد. شماره رهگیری: {record['tracking']}{unit_note}\n"
                        "مرحله بعدی: ثبت ارزیابی"}
 
 
-def register_evaluation_step(plate: str, inspection_id: str, summary: str, extra: dict | None = None) -> dict:
-    """قدم 3: ارزیابی ثبت کن؛ اول باید بازدید ثبت شده باشد."""
-    inspection = store.get_inspection(inspection_id)
-    if inspection is None:
+def register_evaluation_step(plate: str, subsystem: str, summary: str,
+                             note: str = "", date: str | None = None,
+                             created_by: str = "شما",
+                             extra: dict | None = None) -> dict:
+    """قدم 2: ارزیابی ثبت کن؛ اول باید تجهیز ثبت شده باشد.
+
+    ارزیابی همان بازدید است؛ زیرمجموعه (موتور، چرخ و...) و تاریخ
+    شمسی‌اش را خودش دارد. اگر تاریخ داده نشد، امروز سیستم می‌خورد.
+    ثبت‌کننده پیش‌فرض «شما» است تا وقتی لاگین بیاید.
+    """
+    if store.get_vehicle(plate) is None:
         return {"ok": False, "tracking": None,
-                "message": "نمی‌توانم ارزیابی ثبت کنم؛ مرحله «ثبت بازدید» هنوز انجام نشده است. "
-                           f"بازدیدی با شماره {inspection_id} پیدا نشد."}
-    record = store.add_evaluation(plate, inspection_id, summary, extra=extra)
+                "message": "نمی‌توانم ارزیابی ثبت کنم؛ مرحله «ثبت تجهیز» هنوز انجام نشده است. "
+                           "اول خودرو را با شماره پلاک ثبت کن."}
+    record = store.add_evaluation(plate, subsystem, summary, note=note,
+                                  date=date, created_by=created_by, extra=extra)
     return {"ok": True, "tracking": record["tracking"],
-            "message": f"ارزیابی ثبت شد. شماره رهگیری: {record['tracking']}\n"
+            "message": f"ارزیابی ثبت شد. شماره رهگیری: {record['tracking']} | "
+                       f"زیرمجموعه: {subsystem} | تاریخ: {record['date']}\n"
                        "مرحله بعدی: اگر خرابی هست، ثبت خرابی کن؛ وگرنه روال همین‌جا کامل است."}
 
 
-def register_fault_step(evaluation_id: str, description: str, subsystem: str = "", extra: dict | None = None) -> dict:
-    """قدم 4: خرابی ثبت کن؛ اول باید ارزیابی ثبت شده باشد."""
-    if store.get_evaluation(evaluation_id) is None:
+def _stem(word: str) -> str:
+    """پسوند مالکیت/جمع یک کلمه را بگیر («سیلندرش» → «سیلندر»)."""
+    for suffix in ("اش", "شان", "های", "ها", "ات", "ش", "ه", "ی"):
+        if len(word) > len(suffix) + 2 and word.endswith(suffix):
+            return word[: -len(suffix)]
+    return word
+
+
+# کلمه‌های عمومی که در همه عنوان‌های خرابی هست و برای تطبیق بی‌ارزش‌اند
+_GENERIC_WORDS = {"خرابی", "خراب", "مشکل", "عیب", "ایراد"}
+
+
+def _content_words(text: str) -> set[str]:
+    """کلمه‌های محتوایی یک متن: نرمال‌شده، ریشه‌ای و بدون کلمه‌های عمومی."""
+    words = set()
+    for word in store._normalize_name(text).split():
+        stemmed = _stem(word)
+        if len(stemmed) > 1 and stemmed not in _GENERIC_WORDS:
+            words.add(stemmed)
+    return words
+
+
+def _find_bank_match(description: str, vehicle_name: str, subsystem: str) -> dict | None:
+    """مشابه یک خرابی را در بانک خرابی پیدا کن؛ اگر نبود None.
+
+    تطبیق روی «کلمه‌های محتوایی» است (نه کلمه عمومی «خرابی» که در
+    همه عنوان‌ها هست): اگر همه کلمه‌های محتوایی عنوان بانک در شرح
+    کاربر باشند، یا برعکس، مشابه است. اول ردیف‌های همان خودرو و
+    زیرمجموعه چک می‌شوند، بعد همان خودرو، بعد همه.
+    """
+    needle = store._normalize_name(description)
+    if not needle:
+        return None
+    needle_words = _content_words(description)
+    entries = store.list_fault_bank()
+
+    def _matches(entry: dict) -> bool:
+        title = store._normalize_name(entry["title"])
+        if not title:
+            return False
+        if title in needle or needle in title:
+            return True
+        title_words = _content_words(entry["title"])
+        if not title_words or not needle_words:
+            return False
+        return title_words <= needle_words or needle_words <= title_words
+
+    def _rank(entry: dict) -> int:
+        rank = 0
+        if vehicle_name and store._normalize_name(entry["vehicle_name"]) == store._normalize_name(vehicle_name):
+            rank += 2
+        if subsystem and store._normalize_name(entry["subsystem"]) == store._normalize_name(subsystem):
+            rank += 1
+        return rank
+
+    candidates = [e for e in entries if _matches(e)]
+    if not candidates:
+        return None
+    candidates.sort(key=lambda e: (-_rank(e), e["tracking"]))
+    return candidates[0]
+
+
+def register_fault_step(evaluation_id: str, description: str, subsystem: str = "",
+                        extra: dict | None = None) -> dict:
+    """قدم 3: خرابی ثبت کن؛ اول باید ارزیابی ثبت شده باشد.
+
+    اول مشابه شرح کاربر در بانک خرابی جستجو می‌شود و اگر بود، از
+    لیست بانک انتخاب می‌شود (عنوان بانک می‌شود شرح خرابی). اگر نبود،
+    خرابی به‌عنوان ردیف جدید بانک برای همان خودرو ثبت می‌شود.
+    شرح کوتاه کاربر کافی است؛ علت یا جزئیات لازم نیست.
+    """
+    evaluation = store.get_evaluation(evaluation_id)
+    if evaluation is None:
         return {"ok": False, "tracking": None,
                 "message": "نمی‌توانم خرابی ثبت کنم؛ مرحله «ثبت ارزیابی» هنوز انجام نشده است. "
                            f"ارزیابی‌ای با شماره {evaluation_id} پیدا نشد."}
-    record = store.add_fault(evaluation_id, description, subsystem, extra=extra)
+    subsystem = subsystem or evaluation.get("subsystem") or ""
+    vehicle = store.get_vehicle(evaluation["plate"])
+    vehicle_name = vehicle["name"] if vehicle else ""
+    vehicle_kind = vehicle["kind"] if vehicle else ""
+    match = _find_bank_match(description, vehicle_name, subsystem)
+    if match is not None:
+        bank_id = match["tracking"]
+        final_description = match["title"]
+        bank_note = f"مشابهش در بانک خرابی بود و انتخاب شد: «{match['title']}» ({bank_id})."
+    else:
+        bank_entry, _created = store.add_fault_bank_entry(
+            vehicle_name, subsystem, description, vehicle_kind=vehicle_kind)
+        bank_id = bank_entry["tracking"]
+        final_description = description
+        bank_note = f"در بانک خرابی نبود؛ به‌عنوان خرابی جدید برای {vehicle_name or 'این خودرو'} ثبت شد ({bank_id})."
+    record = store.add_fault(evaluation_id, final_description, subsystem,
+                             bank_id=bank_id, extra=extra)
     return {"ok": True, "tracking": record["tracking"],
-            "message": f"خرابی ثبت شد. شماره رهگیری: {record['tracking']}\n"
+            "message": f"خرابی ثبت شد. شماره رهگیری: {record['tracking']} | {final_description}\n"
+                       f"{bank_note}\n"
                        "مرحله بعدی: ثبت درخواست تعمیراتی"}
 
 
-def register_repair_request_step(evaluation_id: str, fault_id: str = "",
-                                 description: str = "", extra: dict | None = None) -> dict:
-    """قدم 5: درخواست تعمیراتی آماده کن؛ اول باید ارزیابی ثبت شده باشد.
+def _requested_fault_ids_for_evaluation(evaluation_id: str) -> set[str]:
+    """خرابی‌های یک ارزیابی که قبلاً درخواست (ثبت‌شده یا در انتظار) دارند."""
+    ids: set[str] = set()
+    for request in store.list_requests():
+        if request["evaluation_id"] == evaluation_id.strip().upper():
+            ids.update(store.fault_ids_for_request(request["tracking"]))
+    for pending in store.list_pending_confirmations():
+        if pending["evaluation_id"] == evaluation_id.strip().upper():
+            ids.update(pending.get("fault_ids") or [])
+            if pending.get("fault_id"):
+                ids.add(pending["fault_id"])
+    return ids
 
+
+def register_repair_request_step(evaluation_id: str, fault_ids=None,
+                                 description: str = "", date: str | None = None,
+                                 created_by: str = "شما",
+                                 extra: dict | None = None) -> dict:
+    """قدم 4: درخواست تعمیراتی آماده کن؛ اول باید ارزیابی ثبت شده باشد.
+
+    fault_ids می‌تواند یک رشته («FLT-001») یا لیست باشد؛ اگر داده
+    نشد، همه خرابی‌های باز ارزیابی که هنوز درخواستی ندارند وصل می‌شوند.
     درخواست اینجا «ثبت» نمی‌شود؛ فقط یک تاییدیه در انتظار ساخته می‌شود.
-    کاربر باید اول گزارش بازدید و بعد تجهیز و خرابی را در پنجره تایید
+    کاربر باید اول گزارش ارزیابی و بعد تجهیز و خرابی‌ها را در پنجره تایید
     ببیند و تایید یا رد کند. تا وقتی تایید نشده، مرحله workflow جلو نمی‌رود.
-    دیتای اضافی (extra) با تاییدیه می‌ماند و موقع تایید، همراه درخواست ثبت می‌شود.
     """
     evaluation = store.get_evaluation(evaluation_id)
     if evaluation is None:
         return {"ok": False, "tracking": None,
                 "message": "نمی‌توانم درخواست ثبت کنم؛ مرحله «ثبت ارزیابی» هنوز انجام نشده است. "
                            f"ارزیابی‌ای با شماره {evaluation_id} پیدا نشد."}
-    fault = None
-    if fault_id:
-        fault = store.get_fault(fault_id)
-        if fault is None or fault["evaluation_id"] != evaluation_id.strip().upper():
-            return {"ok": False, "tracking": None,
-                    "message": f"خرابی‌ای با شماره {fault_id} برای این ارزیابی پیدا نشد."}
+    if fault_ids is None:
+        requested = _requested_fault_ids_for_evaluation(evaluation_id)
+        faults = [f for f in store.open_faults_for_evaluation(evaluation_id)
+                  if f["tracking"] not in requested]
     else:
-        # اگر خرابی گفته نشد ولی ارزیابی خرابی دارد، آخرین خرابی را وصل کن.
-        faults = store.faults_for_evaluation(evaluation_id)
-        if faults:
-            fault = faults[-1]
-            fault_id = fault["tracking"]
+        if isinstance(fault_ids, str):
+            fault_ids = [fault_ids]
+        faults = []
+        for fault_id in fault_ids:
+            fault = store.get_fault(fault_id)
+            if fault is None or fault["evaluation_id"] != evaluation_id.strip().upper():
+                return {"ok": False, "tracking": None,
+                        "message": f"خرابی‌ای با شماره {fault_id} برای این ارزیابی پیدا نشد."}
+            faults.append(fault)
+    if not faults:
+        return {"ok": False, "tracking": None,
+                "message": "این ارزیابی خرابی بازی برای درخواست ندارد؛ "
+                           "اول یک خرابی ثبت کن یا درخواست قبلی را تایید کن."}
+    clean_ids = [f["tracking"] for f in faults]
 
-    # اگر برای این خرابی تاییدیه در انتظار هست، همان را برگردان (تکراری نساز)
-    if fault_id:
-        existing = next(
-            (p for p in store.list_pending_confirmations()
-             if p["fault_id"] == fault_id.strip().upper()),
-            None,
-        )
-        if existing is not None:
-            return {"ok": True, "needs_confirmation": True,
-                    "confirmation_id": existing["confirmation_id"],
-                    "summary": dict(existing),
-                    "message": "تاییدیه درخواست تعمیراتی برای این خرابی قبلاً ساخته شده است؛ "
-                               "پنجره تایید برای کاربر باز می‌شود."}
+    # اگر برای همین مجموعه خرابی تاییدیه در انتظار هست، همان را برگردان
+    for pending in store.list_pending_confirmations():
+        if pending["evaluation_id"] == evaluation_id.strip().upper():
+            existing_ids = set(pending.get("fault_ids") or [])
+            if pending.get("fault_id"):
+                existing_ids.add(pending["fault_id"])
+            if existing_ids == set(clean_ids):
+                return {"ok": True, "needs_confirmation": True,
+                        "confirmation_id": pending["confirmation_id"],
+                        "summary": dict(pending),
+                        "message": "تاییدیه درخواست تعمیراتی برای همین خرابی‌ها قبلاً ساخته شده است؛ "
+                                   "پنجره تایید برای کاربر باز می‌شود."}
 
     vehicle = store.get_vehicle(evaluation["plate"])
     equipment_name = vehicle["name"] if vehicle else ""
-    # گزارش بازدیدی که ارزیابی روی آن ثبت شده؛ در پنجره تایید نشان داده می‌شود.
-    inspection = store.get_inspection(evaluation["inspection_id"])
-    inspection_summary = None
-    if inspection is not None:
-        inspection_summary = {
-            "tracking": inspection["tracking"],
-            "subsystem": inspection["subsystem"],
-            "note": inspection["note"],
-        }
+    # گزارش ارزیابی که درخواست از آن می‌آید؛ در پنجره تایید نشان داده می‌شود.
+    evaluation_report = {
+        "tracking": evaluation["tracking"],
+        "subsystem": evaluation.get("subsystem") or "",
+        "note": evaluation.get("note") or "",
+        "date": evaluation.get("date") or "",
+        "summary": evaluation["summary"],
+    }
+    merged_extra = dict(extra or {})
+    merged_extra["date"] = dates.or_today(date)
+    merged_extra["created_by"] = created_by or "شما"
     pending = store.add_pending_confirmation(
         plate=evaluation["plate"],
         equipment_name=equipment_name,
         evaluation_id=evaluation_id,
-        fault_id=fault_id,
-        fault_description=fault["description"] if fault else "",
+        fault_id=clean_ids[0],
+        fault_description=faults[0]["description"],
         description=description,
-        inspection=inspection_summary,
-        extra=extra,
+        inspection=evaluation_report,
+        fault_ids=clean_ids,
+        extra=merged_extra,
     )
+    fault_lines = "\n".join(
+        f"- {f['tracking']}: {f['description']}" for f in faults)
     return {"ok": True, "needs_confirmation": True,
             "confirmation_id": pending["confirmation_id"],
             "summary": dict(pending),
             "message": "درخواست تعمیراتی آماده شد ولی هنوز ثبت نشده است؛ "
-                       "پنجره تایید برای کاربر باز می‌شود تا اول گزارش بازدید و بعد تجهیز و خرابی را تایید یا رد کند.\n"
-                       f"بازدید: {inspection_summary['tracking'] if inspection_summary else '—'} "
-                       f"({inspection_summary['subsystem'] if inspection_summary else '—'})\n"
+                       "پنجره تایید برای کاربر باز می‌شود تا اول گزارش ارزیابی و بعد تجهیز و خرابی‌ها را تایید یا رد کند.\n"
+                       f"ارزیابی: {evaluation['tracking']} ({evaluation.get('subsystem') or '—'}) — {evaluation['summary']}\n"
                        f"تجهیز: {equipment_name} (پلاک {evaluation['plate']})\n"
-                       f"خرابی: {fault['description'] if fault else '—'}"}
+                       f"خرابی‌ها ({len(faults)}):\n{fault_lines}"}
 
 
 def confirm_repair_request_step(confirmation_id: str, confirmed: bool) -> dict:
-    """قدم 5 (ادامه): تاییدیه در انتظار را تایید یا رد کن.
+    """قدم 4 (ادامه): تاییدیه در انتظار را تایید یا رد کن.
 
-    تایید → درخواست تعمیراتی واقعا ثبت می‌شود و شماره رهگیری REQ می‌گیرد.
-    رد → تاییدیه پاک می‌شود و هیچ درخواستی ثبت نمی‌شود.
+    تایید → درخواست تعمیراتی واقعا ثبت می‌شود و شماره رهگیری REQ می‌گیرد
+    (با همه خرابی‌هایش). رد → تاییدیه پاک می‌شود و هیچ درخواستی ثبت نمی‌شود.
     """
     pending = store.get_pending_confirmation(confirmation_id)
     if pending is None:
@@ -220,16 +349,22 @@ def confirm_repair_request_step(confirmation_id: str, confirmed: bool) -> dict:
     if not confirmed:
         return {"ok": True, "tracking": None,
                 "message": "درخواست تعمیراتی لغو شد و ثبت نشد."}
+    extra = dict(pending.get("extra") or {})
+    request_date = extra.pop("date", None)
+    created_by = extra.pop("created_by", "شما")
     record = store.add_repair_request(
         pending["evaluation_id"], pending["fault_id"], pending["description"],
-        extra=pending.get("extra"))
+        date=request_date, created_by=created_by, extra=extra)
+    fault_ids = pending.get("fault_ids") or ([pending["fault_id"]] if pending.get("fault_id") else [])
+    store.add_request_faults(record["tracking"], fault_ids)
     return {"ok": True, "tracking": record["tracking"],
-            "message": f"درخواست تعمیراتی ثبت شد. شماره رهگیری: {record['tracking']}\n"
+            "message": f"درخواست تعمیراتی ثبت شد. شماره رهگیری: {record['tracking']} | "
+                       f"خرابی‌ها: {len(fault_ids)} | تاریخ: {record['date']} | ثبت‌کننده: {record['created_by']}\n"
                        "مرحله بعدی: تایید درخواست"}
 
 
 def approve_request_step(request_id: str) -> dict:
-    """قدم 6: درخواست تعمیراتی را تایید کن."""
+    """قدم 5: درخواست تعمیراتی را تایید کن."""
     request = store.get_request(request_id)
     if request is None:
         return {"ok": False, "tracking": None,
@@ -242,11 +377,17 @@ def approve_request_step(request_id: str) -> dict:
     store.approve_request(request_id)
     return {"ok": True, "tracking": request["tracking"],
             "message": f"درخواست {request['tracking']} تایید شد.\n"
-                       "مرحله بعدی: ثبت حکم کار (تعمیرگاه + قطعات مورد نیاز)"}
+                       "مرحله بعدی: ثبت حکم کار (تعمیرگاه)"}
 
 
-def register_work_order_step(request_id: str, shop: str, parts: str, extra: dict | None = None) -> dict:
-    """قدم 7: حکم کار ثبت کن؛ اول باید درخواست تایید شده باشد."""
+def register_work_order_step(request_id: str, garage: str = "",
+                             date: str | None = None, created_by: str = "شما",
+                             extra: dict | None = None) -> dict:
+    """قدم 6: حکم کار ثبت کن؛ اول باید درخواست تایید شده باشد.
+
+    garage نام تعمیرگاه است؛ اگر تعمیرگاه نبود، با حداقل اطلاعات
+    ساخته می‌شود (مشخصاتش را بعداً کامل کن).
+    """
     request = store.get_request(request_id)
     if request is None:
         return {"ok": False, "tracking": None,
@@ -256,7 +397,186 @@ def register_work_order_step(request_id: str, shop: str, parts: str, extra: dict
         return {"ok": False, "tracking": None,
                 "message": f"نمی‌توانم حکم کار ثبت کنم؛ درخواست {request['tracking']} "
                            "هنوز تایید نشده است. اول مرحله «تایید درخواست» را انجام بده."}
-    record = store.add_work_order(request_id, shop, parts, extra=extra)
+    if not (garage or "").strip():
+        return {"ok": False, "tracking": None,
+                "message": "نام تعمیرگاه را بگو؛ حکم کار بدون تعمیرگاه ثبت نمی‌شود."}
+    existing_garage = store.get_garage_by_name(garage)
+    garage_record = existing_garage or store.get_or_create_garage(garage)
+    record = store.add_work_order(request_id, shop=garage_record["name"],
+                                  garage_id=garage_record["tracking"],
+                                  date=date, created_by=created_by, extra=extra)
+    new_note = "" if existing_garage is not None else (
+        f"تعمیرگاه «{garage_record['name']}» تازه ثبت شد؛ مشخصاتش (شهر، مدیر، تلفن) را بعداً کامل کن.\n")
     return {"ok": True, "tracking": record["tracking"],
-            "message": f"حکم کار ثبت شد. شماره رهگیری: {record['tracking']}\n"
-                       "روال کامل شد."}
+            "message": f"حکم کار ثبت شد. شماره رهگیری: {record['tracking']} | "
+                       f"تعمیرگاه: {garage_record['name']} | تاریخ: {record['date']}\n"
+                       f"{new_note}"
+                       "مرحله بعدی: تعمیرکار و قطعات را اضافه کن، بعد حکم کار را ببند."}
+
+
+def _resolve_personnel(personnel: str) -> dict | None:
+    """پرسنل را با کد پرسنلی (PER-001) یا نام پیدا کن.
+
+    اگر نام چند نفر را داد، None برمی‌گردد (باید کد پرسنلی بدهی).
+    """
+    text = (personnel or "").strip()
+    if not text:
+        return None
+    if text.upper().startswith("PER-"):
+        return store.get_personnel(text)
+    matches = store.search_personnel(text)
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+def _resolve_garage(garage: str) -> dict | None:
+    """تعمیرگاه را با شماره رهگیری (GRG-001) یا نام پیدا کن."""
+    text = (garage or "").strip()
+    if not text:
+        return None
+    if text.upper().startswith("GRG-"):
+        return store.get_garage(text)
+    return store.get_garage_by_name(text)
+
+
+def assign_mechanic_to_garage_step(garage: str, personnel: str) -> dict:
+    """یک پرسنل را به تعمیرکاران یک تعمیرگاه اضافه کن."""
+    garage_record = _resolve_garage(garage)
+    if garage_record is None:
+        return {"ok": False, "tracking": None,
+                "message": f"تعمیرگاهی با نام «{garage}» پیدا نشد؛ اول تعمیرگاه را ثبت کن."}
+    person = _resolve_personnel(personnel)
+    if person is None:
+        return {"ok": False, "tracking": None,
+                "message": f"پرسنلی با نام/کد «{personnel}» پیدا نشد (اگر چند نفر با این نام هست، کد پرسنلی را بده)."}
+    store.assign_mechanic_to_garage(garage_record["tracking"], person["code"])
+    return {"ok": True, "tracking": garage_record["tracking"],
+            "message": f"«{person['first_name']} {person['last_name']}» ({person['code']}) "
+                       f"به تعمیرکاران تعمیرگاه «{garage_record['name']}» اضافه شد."}
+
+
+def add_mechanic_to_work_order_step(work_order_id: str, personnel: str,
+                                    hours_normal: float = 0,
+                                    hours_overtime: float = 0) -> dict:
+    """تعمیرکار را با ساعت عادی و اضافه‌کاری‌اش به حکم کار اضافه کن.
+
+    فقط تعمیرکاران همان تعمیرگاه مجازند؛ اگر پرسنل تعمیرکار آن
+    تعمیرگاه نباشد، خطا می‌دهد و راه‌حل را می‌گوید.
+    """
+    order = store.get_work_order(work_order_id)
+    if order is None:
+        return {"ok": False, "tracking": None,
+                "message": f"حکم کاری با شماره {work_order_id} پیدا نشد."}
+    if order.get("status") == "بسته شده":
+        return {"ok": False, "tracking": None,
+                "message": f"حکم کار {order['tracking']} بسته شده است؛ "
+                           "دیگر نمی‌شود تعمیرکار اضافه کرد."}
+    person = _resolve_personnel(personnel)
+    if person is None:
+        return {"ok": False, "tracking": None,
+                "message": f"پرسنلی با نام/کد «{personnel}» پیدا نشد (اگر چند نفر با این نام هست، کد پرسنلی را بده)."}
+    garage_id = order.get("garage_id") or ""
+    garage = store.get_garage(garage_id) if garage_id else None
+    if garage is not None and not store.is_garage_mechanic(garage["tracking"], person["code"]):
+        return {"ok": False, "tracking": None,
+                "message": f"«{person['first_name']} {person['last_name']}» تعمیرکار تعمیرگاه "
+                           f"«{garage['name']}» نیست؛ اول او را به تعمیرکاران آن تعمیرگاه اضافه کن."}
+    store.add_work_order_mechanic(order["tracking"], person["code"],
+                                  hours_normal, hours_overtime)
+    cost = store.work_order_cost(order["tracking"])
+    return {"ok": True, "tracking": order["tracking"],
+            "message": f"تعمیرکار اضافه شد: {person['first_name']} {person['last_name']} "
+                       f"({person['code']}) — {hours_normal} ساعت عادی + {hours_overtime} ساعت اضافه‌کاری.\n"
+                       f"هزینه حکم کار تا اینجا: {cost['total']:,.0f} (قطعات {cost['parts_total']:,.0f} + دستمزد {cost['labor_total']:,.0f})"}
+
+
+def add_part_to_work_order_step(work_order_id: str, part_name: str,
+                                quantity: float = 1, unit_price: float = 0) -> dict:
+    """قطعه را دستی به حکم کار اضافه کن (نام + تعداد + قیمت واحد)."""
+    order = store.get_work_order(work_order_id)
+    if order is None:
+        return {"ok": False, "tracking": None,
+                "message": f"حکم کاری با شماره {work_order_id} پیدا نشد."}
+    if order.get("status") == "بسته شده":
+        return {"ok": False, "tracking": None,
+                "message": f"حکم کار {order['tracking']} بسته شده است؛ "
+                           "دیگر نمی‌شود قطعه اضافه کرد."}
+    if not (part_name or "").strip():
+        return {"ok": False, "tracking": None,
+                "message": "نام قطعه را بگو."}
+    store.add_work_order_part(order["tracking"], part_name, quantity, unit_price)
+    cost = store.work_order_cost(order["tracking"])
+    return {"ok": True, "tracking": order["tracking"],
+            "message": f"قطعه اضافه شد: {part_name} — {quantity:g} عدد × {unit_price:,.0f}.\n"
+                       f"هزینه حکم کار تا اینجا: {cost['total']:,.0f} (قطعات {cost['parts_total']:,.0f} + دستمزد {cost['labor_total']:,.0f})"}
+
+
+def complete_work_order_step(work_order_id: str, end_date: str | None = None) -> dict:
+    """قدم 7: حکم کار را ببند و ارزیابی سیستمی جدید بساز.
+
+    - خرابی‌های این حکم کار «رفع شده» می‌شوند.
+    - خرابی‌های باقی‌مانده ارزیابی قبلی (که در این حکم کار نبودند)
+      به یک «ارزیابی سیستمی» جدید با تاریخ امروز منتقل می‌شوند
+      (ردیف‌های قدیمی‌شان «منتقل شده» می‌شوند؛ هیچ خرابی‌ای پاک نمی‌شود).
+    - اگر خرابی باقی نماند، ارزیابی سیستمی بدون خرابی ثبت می‌شود
+      (معمولاً همین‌طور است) و روال آن خودرو کامل می‌شود.
+    """
+    order = store.get_work_order(work_order_id)
+    if order is None:
+        return {"ok": False, "tracking": None,
+                "message": f"حکم کاری با شماره {work_order_id} پیدا نشد."}
+    if order.get("status") == "بسته شده":
+        return {"ok": False, "tracking": order["tracking"],
+                "message": f"حکم کار {order['tracking']} قبلاً بسته شده است."}
+    closed = store.complete_work_order(order["tracking"], end_date)
+    if closed is None:
+        return {"ok": False, "tracking": None,
+                "message": f"حکم کار {work_order_id} بسته نشد."}
+    end = closed["end_date"]
+    request = store.get_request(order["request_id"])
+    fixed_ids = set(store.fault_ids_for_request(order["request_id"])) if request else set()
+    for fault_id in fixed_ids:
+        store.set_fault_status(fault_id, "رفع شده")
+    source_evaluation = store.get_evaluation(request["evaluation_id"]) if request else None
+    remaining = []
+    if source_evaluation is not None:
+        remaining = [f for f in store.faults_for_evaluation(source_evaluation["tracking"])
+                     if f.get("status", "باز") == "باز"]
+    new_evaluation = store.add_evaluation(
+        order["plate"], source_evaluation.get("subsystem", "") if source_evaluation else "",
+        summary=f"ارزیابی سیستمی پس از بسته شدن حکم کار {order['tracking']} (تاریخ {end})",
+        date=end, created_by="سیستم")
+    for fault in remaining:
+        store.add_fault(new_evaluation["tracking"], fault["description"],
+                        fault.get("subsystem") or "", bank_id=fault.get("bank_id") or "")
+        store.set_fault_status(fault["tracking"], "منتقل شده")
+    cost = store.work_order_cost(order["tracking"])
+    if remaining:
+        remaining_note = (f"ارزیابی سیستمی {new_evaluation['tracking']} با "
+                          f"{len(remaining)} خرابی باقی‌مانده ثبت شد؛ روال از ثبت درخواست ادامه دارد.")
+    else:
+        remaining_note = (f"ارزیابی سیستمی {new_evaluation['tracking']} بدون خرابی ثبت شد؛ "
+                          "روال این خودرو کامل شد.")
+    return {"ok": True, "tracking": order["tracking"],
+            "message": f"حکم کار {order['tracking']} بسته شد. تاریخ پایان: {end} | "
+                       f"خرابی‌های رفع‌شده: {len(fixed_ids)} | هزینه نهایی: {cost['total']:,.0f}\n"
+                       f"{remaining_note}"}
+
+
+def work_order_cost_step(work_order_id: str) -> dict:
+    """هزینه یک حکم کار را حساب کن و نشان بده."""
+    order = store.get_work_order(work_order_id)
+    if order is None:
+        return {"ok": False, "tracking": None,
+                "message": f"حکم کاری با شماره {work_order_id} پیدا نشد."}
+    cost = store.work_order_cost(order["tracking"])
+    lines = [f"هزینه حکم کار {order['tracking']}:"]
+    for part in cost["parts"]:
+        lines.append(f"- قطعه: {part['part_name']} — {part['quantity']:g} × {part['unit_price']:,.0f} = {part['quantity'] * part['unit_price']:,.0f}")
+    for mechanic in cost["mechanics"]:
+        name = f"{mechanic.get('first_name') or ''} {mechanic.get('last_name') or ''}".strip()
+        lines.append(f"- تعمیرکار: {name} — {mechanic['hours_normal']:g} ساعت عادی + {mechanic['hours_overtime']:g} اضافه‌کاری = {mechanic['cost']:,.0f}")
+    lines.append(f"مجموع قطعات: {cost['parts_total']:,.0f} | مجموع دستمزد: {cost['labor_total']:,.0f}")
+    lines.append(f"هزینه نهایی: {cost['total']:,.0f}")
+    return {"ok": True, "tracking": order["tracking"], "message": "\n".join(lines)}
