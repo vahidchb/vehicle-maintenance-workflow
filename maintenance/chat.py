@@ -9,7 +9,7 @@
 3. نتیجه ابزار (با شماره رهگیری) را برگردان به مدل.
 4. جواب نهایی را نشان بده و حافظه جدید را ذخیره کن.
 """
-from . import config, session_memory, store, tool_select, workflow
+from . import config, session_memory, store, tool_select, vehicle_context, workflow
 from .llm import ask
 from .memory import count_messages_tokens
 from .tools import run_tool
@@ -96,9 +96,14 @@ def run_chat() -> None:
             continue
 
         # 1) حافظه سشن را بخوان و کانتکس را بساز
+        # (خلاصه غلتان + چند پیام آخر + پیام جدید).
+        # اگر بحث درباره یک پلاک مشخص است، بلوک کانتکس همان خودرو هم
+        # به system prompt اضافه می‌شود (vehicle_context) — فقط همین دور.
         memory = session_memory.load_session(session_memory.CLI_SESSION_ID)
+        plate = tool_select.detect_plate(user_text) or memory["active_plate"]
+        prompt = vehicle_context.system_prompt_for_plate(SYSTEM_PROMPT, plate)
         messages, included = session_memory.build_context(
-            SYSTEM_PROMPT, memory, user_text
+            prompt, memory, user_text
         )
 
         # 2) و 3) مدل + ابزار، حداکثر 3 دور
@@ -123,6 +128,9 @@ def run_chat() -> None:
             confirmed = answer in ("بله", "بلی", "آره", "yes", "y")
             outcome = workflow.confirm_repair_request_step(pending["confirmation_id"], confirmed)
             print(outcome["message"])
+            # تایید/رد، وضعیت خودرو را عوض می‌کند (درخواست ثبت شد یا نه)؛
+            # پس کانتکس جدول آن خودرو را همین‌جا به‌روز کن.
+            vehicle_context.refresh_vehicle_context(pending["plate"])
             # نتیجه تایید را به مکالمه اضافه کن تا مدل در دور بعدی بداند چه شد
             messages.append({"role": "system", "content": f"[نتیجه تایید درخواست تعمیراتی] {outcome['message']}"})
 
@@ -191,6 +199,17 @@ def _auto_create_confirmations(known_faults: set[str], known_inspections: set[st
     return None
 
 
+def _refresh_active_plate(active_plate: str | None) -> None:
+    """آخر دور: اگر خودروی فعالی هست، کانتکس جدولش را به‌روز کن.
+
+    وضعیت خودرو ممکن است در همین دور عوض شده باشد (ثبت، تایید، حکم کار)؛
+    refresh وضعیت را از روی رکوردهای زنده از اول حساب می‌کند، پس ردیف
+    جدول همیشه با وضعیت واقعی یکی است. صدا زدن دوباره‌اش بی‌ضرر است.
+    """
+    if active_plate:
+        vehicle_context.refresh_vehicle_context(active_plate)
+
+
 def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict:
     """یک پیام کاربر را جواب بده؛ ابزار را هم در همین تابع مدیریت کن.
 
@@ -219,6 +238,7 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
 
         # اگر مدل ابزار نخواست، جواب نهایی همین است
         if not msg.tool_calls:
+            _refresh_active_plate(active_plate)
             return {"reply": msg.content or "",
                     "pending_confirmation": _new_confirmation(seen_ids),
                     "active_plate": active_plate or ""}
@@ -255,6 +275,7 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
                            f"{created['fault_id']} باز شد؛ کاربر آنجا تایید یا رد می‌کند.",
             })
 
+    _refresh_active_plate(active_plate)
     return {"reply": "متاسفم، نتوانستم جواب کامل بدهم.",
             "pending_confirmation": _new_confirmation(seen_ids),
             "active_plate": active_plate or ""}

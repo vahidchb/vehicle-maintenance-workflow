@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from maintenance import config, session_memory, store
+from maintenance import config, session_memory, store, tool_select, vehicle_context
 from maintenance.chat import SYSTEM_PROMPT, chat_one_turn
 from maintenance.memory import count_messages_tokens
 from maintenance.seed import seed_demo_data
@@ -112,7 +112,11 @@ def chat(req: ChatRequest):
         )
     session_id = req.session_id or str(uuid.uuid4())
     memory = session_memory.load_session(session_id)
-    messages, included = session_memory.build_context(SYSTEM_PROMPT, memory, req.message)
+    # اگر بحث درباره یک پلاک مشخص است، بلوک کانتکس همان خودرو هم
+    # به system prompt اضافه می‌شود (vehicle_context) — فقط همین دور.
+    plate = tool_select.detect_plate(req.message) or memory["active_plate"]
+    prompt = vehicle_context.system_prompt_for_plate(SYSTEM_PROMPT, plate)
+    messages, included = session_memory.build_context(prompt, memory, req.message)
 
     before = len(messages)
     result = chat_one_turn(messages, active_plate=memory["active_plate"])
@@ -138,7 +142,13 @@ def confirm_repair_request(req: ConfirmRequest):
     رد → تاییدیه پاک می‌شود و هیچ درخواستی ثبت نمی‌شود.
     یک بار تایید کافی است؛ نتیجه به مکالمه اضافه می‌شود تا مدل دوباره نپرسد.
     """
+    # پلاک را قبل از تایید بخوان (بعد از تایید، تاییدیه پاک می‌شود)
+    pending = store.get_pending_confirmation(req.confirmation_id)
     outcome = confirm_repair_request_step(req.confirmation_id, req.confirmed)
+    # تایید/رد، وضعیت خودرو را عوض می‌کند (درخواست ثبت شد یا نه)؛
+    # پس کانتکس جدول آن خودرو را همین‌جا به‌روز کن.
+    if pending is not None:
+        vehicle_context.refresh_vehicle_context(pending["plate"])
     # نتیجه تایید را به حافظه جلسه چت اضافه کن تا مدل در دور بعدی بداند چه شد
     # (حافظه در دیتابیس است؛ اگر سشن نبود ساخته می‌شود)
     if req.session_id:

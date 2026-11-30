@@ -84,6 +84,7 @@ maintenance/memory.py → شمارش توکن + compaction
 | `maintenance/workflow.py` | ترتیب قدم‌ها + کنترل | `current_stage()` ، `register_*_step()` ، `confirm_repair_request_step()` |
 | `maintenance/reports.py` | گزارش‌گیری از دیتابیس (SQL همین‌جاست) | `run_report()` ، `run_sql()` ، `explain_query_plan()` ، `format_result()` |
 | `maintenance/session_memory.py` | حافظه سشن چت روی دیتابیس | `load_session()` ، `save_session()` ، `build_context()` ، `save_turn()` ، `append_system_note()` |
+| `maintenance/vehicle_context.py` | کانتکس هر خودرو با کلید پلاک | `load_vehicle_context()` ، `refresh_vehicle_context()` ، `build_vehicle_block()` ، `system_prompt_for_plate()` ، `set_prompt_override()` |
 | `maintenance/tool_select.py` | انتخاب پویای ابزار هر درخواست | `select_tools()` ، `detect_plate()` ، `plate_from_tool_call()` ، `stage_tools()` |
 | `maintenance/tools.py` | ابزارهای مدل | `register_*()` ، `search_*()` ، `run_report()` ، `run_tool()` |
 | `maintenance/memory.py` | توکن و خلاصه‌سازی | `count_tokens()` ، `needs_compaction()` ، `compact_messages()` ، `summarize_text()` ، `summarize_messages()` |
@@ -325,7 +326,44 @@ maintenance/memory.py → شمارش توکن + compaction
 مقایسه با/بدون انتخاب (A/B)، در `.env` بگذار `TOOL_SELECTION=off` تا
 همه ابزارها فرستاده شوند.
 
-## ۱۴. تمرین‌های فردا (هر کدام ۵ دقیقه)
+## ۱۴. کانتکس هر خودرو — پرامپت بر اساس پلاک
+
+پرامپت سراسری (همون `SYSTEM_PROMPT` توی `chat.py`) برای همه خودروها یکی‌ست
+و هاردکد می‌مونه. ولی وقتی بحث درباره یک پلاک مشخصه، بات باید «وضعیت همین
+خودرو» رو بدونه — نه تاریخچه همه خودروها. برای همین یه جدول جدا هست:
+**`vehicle_context`** با کلید پلاک (`maintenance/vehicle_context.py`).
+
+**فیلدها:** `plate` (کلید اصلی) | `stage` (مرحله فعلی، مثل «ثبت درخواست
+تعمیراتی») | `summary` (خلاصه وضعیت در یک خط: «سمند LX؛ ۲ بازدید، ۲ ارزیابی،
+۲ خرابی، ۱ درخواست (۱ در انتظار تایید)، ۰ حکم کار.») | `open_items` (چیزهای
+باز، JSON: خرابی بدون درخواست، درخواست در انتظار تایید) | `prompt_override`
+(دستور اضافه مخصوص همین خودرو؛ معمولاً خالی) | `updated_at`.
+
+**جریان هر پیام:**
+1. پلاک از حرف کاربر یا سشن پیدا می‌شه (`detect_plate` — از راوند ۱۳ آماده‌ست).
+2. `system_prompt_for_plate()` بلوک کوتاه همون خودرو رو به انتهای پرامپت
+   سراسری اضافه می‌کنه؛ همه با هم به‌عنوان system prompt می‌رن. اگه پلاکی
+   در کار نباشه، هیچ توکن اضافه‌ای فرستاده نمی‌شه.
+3. **آخر دور، جدول به‌روز می‌شه** (`refresh_vehicle_context` در آخر
+   `chat_one_turn` و بعد از تایید/رد مودال): مرحله و موارد باز از روی رکوردهای
+   زنده از اول حساب می‌شن — نه از روی حرف مدل. پس اگه وضعیت خودرو عوض شده
+   باشه (ثبت، تایید، حکم کار)، ردیف جدول هم عوض می‌شه.
+
+**دو تا نکته طراحی:**
+- کل پرامپت به‌ازای هر خودرو کپی **نمی‌شه** — فقط همین بلوک کوتاه. اندازه‌ش
+  با `tiktoken` اندازه‌گیری شده: بلوک سمند با ۲ مورد باز حدود ۱۷۴ توکنه
+  (فارسی توی tiktoken توکن‌بره؛ حدس اولیه ۵۰ تا ۸۰ توکن اشتباه بود).
+  اگه پرامپت سراسری عوض بشه، هیچ کپی کهنه‌ای نیست.
+- خلاصه وضعیت **قطعی**‌ه (شمارش رکوردها)، نه خلاصه مکالمه؛ پس همیشه تازه‌ست
+  و فراخوانی اضافه‌ای به مدل لازم نداره. خلاصه مکالمه مال `session_memory`
+  می‌مونه (بخش ۱۲) — این جدول لایه اضافه‌ایه که با عوض کردن خودرو،
+  خلاصه‌ها قاطی نمی‌شن.
+
+**تست:** `tests/test_vehicle_context.py` با `python -m unittest discover -s tests -v`
+(۹ تست، بدون فراخوانی به مدل): ساخت ردیف با seed، تغییر مرحله بعد از تایید
+و حکم کار، ماندن override بعد از refresh، و ساخت جدول روی دیتابیس قدیمی با migrate.
+
+## ۱۵. تمرین‌های فردا (هر کدام ۵ دقیقه)
 
 1. در `.env` مقدار `MAX_TOKENS` را به ۵۰۰ تغییر بده و ببین compaction زودتر اتفاق می‌افتد؟
 2. در `workflow.py` یک قدم جدید اضافه کن: مثلا بعد از حکم کار، قدم «تحویل خودرو» را اضافه کن.

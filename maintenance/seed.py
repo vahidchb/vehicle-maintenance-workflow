@@ -8,7 +8,7 @@
 نه با نوشتن مستقیم در جدول‌های store؛ پس ترتیب و شماره رهگیری‌ها
 درست می‌مانند و درخواست‌ها REQ واقعی هستند (نه تاییدیه در انتظار).
 """
-from . import store, workflow
+from . import store, vehicle_context, workflow
 
 
 def _check(result: dict, step: str) -> str:
@@ -107,4 +107,8 @@ def seed_demo_data() -> bool:
 
     # --- خودروی ۳: پراید با پلاک 789 — فقط تجهیز، بدون هیچ سابقه‌ای ---
     _check(workflow.register_equipment_step("789", "پراید"), "ثبت تجهیز پراید")
+
+    # کانتکس هر خودرو را هم از اول بساز تا با اولین پیام، بلوک پلاک آماده باشد.
+    for plate in ("123", "456", "789"):
+        vehicle_context.refresh_vehicle_context(plate)
     return True

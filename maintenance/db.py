@@ -125,6 +125,30 @@ CREATE TABLE IF NOT EXISTS session_memory (
     active_plate TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL DEFAULT ''
 );
+-- vehicle_context: کانتکس هر خودرو، با کلید پلاک (vehicle_context.py).
+-- پرامپت سراسری هاردکد توی chat.py می‌ماند؛ وقتی بحث درباره یک پلاک
+-- مشخص است، فقط ردیف همان پلاک خوانده می‌شود و بلوک کوتاهش به
+-- system prompt اضافه می‌شود؛ پس به‌جای تاریخچه همه خودروها، فقط
+-- کانتکس همین یک خودرو فرستاده می‌شود.
+-- stage: مرحله فعلی خودرو (از workflow.current_stage، قطعی و زنده).
+-- summary: خلاصه وضعیت خودرو در یک خط، قطعی و از روی رکوردها ساخته
+--   می‌شود (نه خلاصه مکالمه)؛ برای همین با هر refresh تازه است.
+-- open_items: چیزهای باز خودرو (خرابی بدون درخواست، درخواست در انتظار
+--   تایید) به‌صورت JSON.
+-- prompt_override: دستور اضافه مخصوص همین خودرو؛ خالی یعنی پرامپت
+--   سراسری کافی است (فقط وقتی پر می‌شود که یک خودرو واقعاً دستور
+--   متفاوتی بخواهد).
+-- ستون plate عمداً کلید خارجی ندارد (مثل plate در جدول‌های دیگر):
+-- ردیف کانتکس فقط برای پلاک ثبت‌شده ساخته می‌شود، ولی حذف تجهیز
+-- نباید کانتکس را قفل کند. refresh() هم پلاک ناشناس را رد می‌کند.
+CREATE TABLE IF NOT EXISTS vehicle_context (
+    plate TEXT PRIMARY KEY,
+    stage TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    open_items TEXT NOT NULL DEFAULT '[]',
+    prompt_override TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT ''
+);
 """
 
 # ایندکس‌ها — روی ستون‌هایی که در JOIN و WHERE استفاده می‌شوند.
@@ -197,6 +221,18 @@ def migrate(conn: sqlite3.Connection) -> None:
         conn.execute(
             "ALTER TABLE session_memory ADD COLUMN active_plate TEXT NOT NULL DEFAULT ''"
         )
+    # جدول vehicle_context (راوند ۱۵): اگر دیتابیس قدیمی است و این جدول
+    # را ندارد، بسازش (داده‌های دیگر دست نمی‌خورند).
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS vehicle_context ("
+        " plate TEXT PRIMARY KEY,"
+        " stage TEXT NOT NULL DEFAULT '',"
+        " summary TEXT NOT NULL DEFAULT '',"
+        " open_items TEXT NOT NULL DEFAULT '[]',"
+        " prompt_override TEXT NOT NULL DEFAULT '',"
+        " updated_at TEXT NOT NULL DEFAULT ''"
+        ")"
+    )
     conn.executescript(INDEXES)
 
 
