@@ -65,14 +65,18 @@ SETUP_TOOLS = [
 # ابزار قدم بعدی، بر اساس مرحله فعلی خودرو (کلید current_stage).
 # مرحله evaluation دو ابزار می‌خواهد (ارزیابی جدید برای چرخه تازه،
 # یا خرابی برای آخرین ارزیابی) و در تابع stage_tools جدا حساب می‌شود.
+# رد درخواست در مرحله‌های repair_request و approval در دسترس است
+# (در approval حکم کاری صادر نشده، پس رد مستقیم می‌شود) و لغو حکم کار
+# در مرحله work_order؛ در مرحله work_order اول باید حکم کار لغو شود
+# تا رد درخواست ممکن شود.
 _STAGE_TOOLS = {
     "equipment": [],  # خودرو هنوز ثبت نشده؛ register_equipment در core هست
     "fault": ["register_repair_request"],
-    "repair_request": ["approve_request"],
-    "approval": ["register_work_order", "register_garage"],
+    "repair_request": ["approve_request", "reject_request"],
+    "approval": ["register_work_order", "register_garage", "reject_request"],
     "work_order": ["add_mechanic_to_work_order", "add_part_to_work_order",
                    "complete_work_order", "register_personnel",
-                   "add_mechanic_to_garage"],
+                   "add_mechanic_to_garage", "cancel_work_order"],
 }
 
 # ارقام فارسی و عربی به لاتین — کاربر پلاک را با ارقام فارسی می‌نویسد

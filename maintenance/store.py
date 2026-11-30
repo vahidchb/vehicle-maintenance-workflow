@@ -676,6 +676,32 @@ def approve_request(tracking: str) -> dict | None:
         return record
 
 
+def reject_request(tracking: str, reason: str = "") -> dict | None:
+    """درخواست را رد کن؛ اگر نبود None برگردان.
+
+    وضعیت «رد شده» می‌شود و دلیل (اگر داده شد) در extra می‌ماند.
+    درخواست از تاریخچه پاک نمی‌شود؛ خرابی‌هایش «باز» می‌مانند و
+    می‌شود برایشان دوباره درخواست داد یا ارزیابی تازه ثبت کرد.
+    درخواست ردشده دیگر تایید نمی‌شود (approve_request_step جلویش را می‌گیرد).
+    """
+    with db.lock:
+        record = get_request(tracking)
+        if record is None:
+            return None
+        extra = dict(record.get("extra") or {})
+        if (reason or "").strip():
+            extra["reject_reason"] = reason.strip()
+        with db.connect() as conn:
+            conn.execute(
+                "UPDATE repair_requests SET status = 'رد شده', extra_data = ?"
+                " WHERE tracking = ?",
+                (_dump_extra(extra), tracking.strip().upper()),
+            )
+        record["status"] = "رد شده"
+        record["extra"] = extra
+        return record
+
+
 # --- تاییدیه در انتظار (قبل از ثبت درخواست تعمیراتی) ---
 def add_pending_confirmation(plate: str, equipment_name: str, evaluation_id: str,
                              fault_id: str, fault_description: str,
@@ -797,11 +823,11 @@ def add_work_order(request_id: str, shop: str = "", parts: str = "",
 def complete_work_order(tracking: str, end_date: str | None = None) -> dict | None:
     """یک حکم کار را ببند؛ وضعیت «بسته شده» و تاریخ پایان شمسی می‌گیرد.
 
-    اگر حکم کار نبود یا قبلاً بسته شده بود، None برگردان.
+    اگر حکم کار نبود، قبلاً بسته شده بود یا لغو شده بود، None برگردان.
     """
     with db.lock:
         record = get_work_order(tracking)
-        if record is None or record.get("status") == "بسته شده":
+        if record is None or record.get("status") in ("بسته شده", "لغو شده"):
             return None
         end = dates.or_today(end_date)
         with db.connect() as conn:
@@ -812,6 +838,32 @@ def complete_work_order(tracking: str, end_date: str | None = None) -> dict | No
             )
         record["status"] = "بسته شده"
         record["end_date"] = end
+        return record
+
+
+def cancel_work_order(tracking: str, reason: str = "") -> dict | None:
+    """یک حکم کار باز را لغو کن؛ اگر نبود، بسته شده بود یا قبلاً لغو شده بود، None برگردان.
+
+    وضعیت «لغو شده» می‌شود و دلیل (اگر داده شد) در extra می‌ماند.
+    تعمیرکاران و قطعات ثبت‌شده‌اش به‌عنوان سابقه می‌مانند؛ خرابی‌هایش
+    «باز» می‌مانند چون هنوز رفع نشده‌اند. درخواستش «تایید شده» می‌ماند،
+    پس می‌شود حکم کار تازه ثبت کرد یا درخواست را رد کرد.
+    """
+    with db.lock:
+        record = get_work_order(tracking)
+        if record is None or record.get("status") in ("بسته شده", "لغو شده"):
+            return None
+        extra = dict(record.get("extra") or {})
+        if (reason or "").strip():
+            extra["cancel_reason"] = reason.strip()
+        with db.connect() as conn:
+            conn.execute(
+                "UPDATE work_orders SET status = 'لغو شده', extra_data = ?"
+                " WHERE tracking = ?",
+                (_dump_extra(extra), tracking.strip().upper()),
+            )
+        record["status"] = "لغو شده"
+        record["extra"] = extra
         return record
 
 

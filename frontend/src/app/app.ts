@@ -694,6 +694,8 @@ export class App {
   statusClass(value: unknown): string {
     if (value === 'تایید شده') return 'badge badge-ok';
     if (value === 'در انتظار تایید') return 'badge badge-wait';
+    if (value === 'رد شده') return 'badge badge-bad';
+    if (value === 'لغو شده') return 'badge badge-info';
     // وضعیت تجهیز (راوند ۱۹) در گرید ارزیابی‌ها
     if (value === 'عملیاتی') return 'badge badge-ok';
     if (value === 'عملیاتی مشروط') return 'badge badge-wait';

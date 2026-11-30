@@ -150,6 +150,36 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "reject_request",
+            "description": "یک درخواست تعمیراتی را رد کن. فقط وقتی می‌شود رد کرد که حکم کار بازی نداشته باشد؛ اگر حکم کار باز دارد اول باید آن حکم کار را لغو کرد. بعد از رد، خرابی‌هایش باز می‌مانند و می‌شود ارزیابی تازه ثبت کرد.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "request_id": {"type": "string", "description": "شماره رهگیری درخواست، مثلا 'REQ-001'"},
+                    "reason": {"type": "string", "description": "دلیل رد کردن — اختیاری است؛ اگر کاربر گفت ذخیره‌اش کن"},
+                },
+                "required": ["request_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "cancel_work_order",
+            "description": "یک حکم کار باز را لغو کن. حکم کار بسته‌شده را نمی‌شود لغو کرد. بعد از لغو، درخواست تاییدشده می‌ماند و می‌شود حکم کار تازه ثبت کرد یا درخواست را رد کرد.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "reason": {"type": "string", "description": "دلیل لغو کردن — اختیاری است؛ اگر کاربر گفت ذخیره‌اش کن"},
+                },
+                "required": ["work_order_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "register_work_order",
             "description": "برای یک درخواست تاییدشده، حکم کار ثبت کن. نام تعمیرگاه را بگیر؛ اگر تعمیرگاه نبود با حداقل اطلاعات ساخته می‌شود.",
             "parameters": {
@@ -486,6 +516,16 @@ def approve_request(request_id: str) -> str:
     return workflow.approve_request_step(request_id)["message"]
 
 
+def reject_request(request_id: str, reason: str = "") -> str:
+    """قدم 5 (جایگزین تایید) workflow: درخواست را رد کن؛ اگر حکم کار باز دارد اول باید لغو شود."""
+    return workflow.reject_request_step(request_id, reason)["message"]
+
+
+def cancel_work_order(work_order_id: str, reason: str = "") -> str:
+    """قدم 6 (جایگزین بستن) workflow: حکم کار باز را لغو کن."""
+    return workflow.cancel_work_order_step(work_order_id, reason)["message"]
+
+
 def register_work_order(request_id: str, garage: str, date: str | None = None,
                         extra: dict | None = None) -> str:
     """قدم 6 workflow: حکم کار ثبت کن."""
@@ -733,6 +773,10 @@ def run_tool(name: str, arguments: str) -> str:
         return register_repair_request(args.get("evaluation_id", ""), args.get("fault_ids"), args.get("description", ""), args.get("date"), args.get("extra"))
     if name == "approve_request":
         return approve_request(args.get("request_id", ""))
+    if name == "reject_request":
+        return reject_request(args.get("request_id", ""), args.get("reason", ""))
+    if name == "cancel_work_order":
+        return cancel_work_order(args.get("work_order_id", ""), args.get("reason", ""))
     if name == "register_work_order":
         return register_work_order(args.get("request_id", ""), args.get("garage", ""), args.get("date"), args.get("extra"))
     if name == "add_mechanic_to_work_order":

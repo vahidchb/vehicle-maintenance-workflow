@@ -57,41 +57,53 @@ def current_stage(plate: str) -> dict:
 
     latest_evaluation = plate_evaluations[-1]
     # خرابی‌های باز آخرین ارزیابی که هنوز در هیچ درخواست (ثبت‌شده یا
-    # در انتظار تایید) نیستند، قدم بعدی‌اند.
+    # در انتظار تایید) نیستند، قدم بعدی‌اند. خرابی‌های درخواست‌های
+    # ردشده هم «رسیدگی‌شده» حساب می‌شوند — بعد از رد، راه درست ارزیابی
+    # تازه است، نه درخواست دوباره همان خرابی‌ها روی ارزیابی قدیمی.
     requested_ids: set[str] = set()
+    rejected_ids: set[str] = set()
     for request in store.list_requests():
         if request["plate"] == plate:
-            requested_ids.update(store.fault_ids_for_request(request["tracking"]))
+            ids = store.fault_ids_for_request(request["tracking"])
+            if request.get("status") == "رد شده":
+                rejected_ids.update(ids)
+            else:
+                requested_ids.update(ids)
     for pending in store.list_pending_confirmations():
         if pending["plate"] == plate:
             requested_ids.update(pending.get("fault_ids") or [])
             if pending.get("fault_id"):
                 requested_ids.add(pending["fault_id"])
     open_faults = store.open_faults_for_evaluation(latest_evaluation["tracking"])
-    unrequested = [f for f in open_faults if f["tracking"] not in requested_ids]
+    unrequested = [f for f in open_faults
+                   if f["tracking"] not in requested_ids
+                   and f["tracking"] not in rejected_ids]
     if unrequested:
         ids = "، ".join(f["tracking"] for f in unrequested)
         return {"stage_key": "fault", "stage_name": "ثبت خرابی",
                 "next_step": f"برای خرابی‌های {ids} یک درخواست تعمیراتی ثبت کن."}
 
-    plate_requests = [r for r in store.list_requests() if r["plate"] == plate]
+    plate_requests = [r for r in store.list_requests()
+                      if r["plate"] == plate and r.get("status") != "رد شده"]
     if plate_requests:
         latest_request = plate_requests[-1]
         if latest_request["status"] != "تایید شده":
             return {"stage_key": "repair_request", "stage_name": "ثبت درخواست تعمیراتی",
                     "next_step": f"درخواست {latest_request['tracking']} در انتظار تایید است؛ "
-                                 "آن را تایید کن."}
+                                 "آن را تایید یا رد کن."}
+        # حکم کارهای لغوشده حساب نمی‌شوند — انگار حکمی صادر نشده است.
         plate_orders = [w for w in store.list_work_orders()
-                        if w["request_id"] == latest_request["tracking"]]
+                        if w["request_id"] == latest_request["tracking"]
+                        and w.get("status") != "لغو شده"]
         if not plate_orders:
             return {"stage_key": "approval", "stage_name": "تایید درخواست",
                     "next_step": f"درخواست {latest_request['tracking']} تایید شده؛ "
-                                 "حالا حکم کار را ثبت کن (تعمیرگاه)."}
+                                 "حالا حکم کار را ثبت کن (تعمیرگاه) یا درخواست را رد کن."}
         latest_order = plate_orders[-1]
         if latest_order["status"] != "بسته شده":
             return {"stage_key": "work_order", "stage_name": "ثبت حکم کار",
                     "next_step": f"حکم کار {latest_order['tracking']} ثبت شده؛ "
-                                 "تعمیرکار و قطعه اضافه کن یا آن را ببند."}
+                                 "تعمیرکار و قطعه اضافه کن، آن را ببند یا لغوش کن."}
 
     return {"stage_key": "evaluation", "stage_name": "ثبت ارزیابی",
             "next_step": "ارزیابی ثبت شده. اگر خرابی هست، ثبت خرابی کن؛ "
@@ -283,7 +295,13 @@ def register_fault_step(evaluation_id: str, description: str, subsystem: str = "
 
 
 def _requested_fault_ids_for_evaluation(evaluation_id: str) -> set[str]:
-    """خرابی‌های یک ارزیابی که قبلاً درخواست (ثبت‌شده یا در انتظار) دارند."""
+    """خرابی‌های یک ارزیابی که قبلاً درخواست (ثبت‌شده یا در انتظار) دارند.
+
+    خرابی‌های درخواست‌های «رد شده» هم حساب می‌شوند — انتخاب خودکار
+    (بدون fault_ids) خرابی ردشده را دوباره به درخواست تازه وصل نمی‌کند؛
+    راه درست بعد از رد، ارزیابی تازه است. اگر صریحاً همان خرابی را
+    خواستی، با دادن fault_ids می‌شود.
+    """
     ids: set[str] = set()
     for request in store.list_requests():
         if request["evaluation_id"] == evaluation_id.strip().upper():
@@ -422,10 +440,53 @@ def approve_request_step(request_id: str) -> dict:
         return {"ok": False, "tracking": request["tracking"],
                 "message": f"درخواست {request['tracking']} قبلاً تایید شده است.\n"
                            "مرحله بعدی: ثبت حکم کار"}
+    if request["status"] == "رد شده":
+        return {"ok": False, "tracking": request["tracking"],
+                "message": f"درخواست {request['tracking']} رد شده است؛ "
+                           "درخواست ردشده را نمی‌شود تایید کرد. "
+                           "اگر خرابی‌ها هنوز بازند، ارزیابی تازه ثبت کن."}
     store.approve_request(request_id)
     return {"ok": True, "tracking": request["tracking"],
             "message": f"درخواست {request['tracking']} تایید شد.\n"
                        "مرحله بعدی: ثبت حکم کار (تعمیرگاه)"}
+
+
+def _open_work_order_for_request(request_id: str) -> dict | None:
+    """حکم کار باز یک درخواست را بده (نه بسته‌شده، نه لغوشده)؛ اگر نبود None."""
+    for order in store.list_work_orders():
+        if (order["request_id"] == request_id.strip().upper()
+                and order.get("status") not in ("بسته شده", "لغو شده")):
+            return order
+    return None
+
+
+def reject_request_step(request_id: str, reason: str = "") -> dict:
+    """قدم 5 (جایگزین تایید): درخواست تعمیراتی را رد کن.
+
+    فقط وقتی می‌شود رد کرد که حکم کار بازی نداشته باشد؛ اگر حکم کار
+    باز دارد، اول باید آن حکم کار لغو شود. درخواست تاییدشده بدون حکم
+    کار هم رد می‌شود. بعد از رد، خرابی‌هایش «باز» می‌مانند و مرحله
+    خودرو به «ثبت ارزیابی» برمی‌گردد تا بشود ارزیابی تازه ثبت کرد.
+    """
+    request = store.get_request(request_id)
+    if request is None:
+        return {"ok": False, "tracking": None,
+                "message": f"درخواستی با شماره {request_id} پیدا نشد؛ "
+                           "اول مرحله «ثبت درخواست تعمیراتی» را انجام بده."}
+    if request["status"] == "رد شده":
+        return {"ok": False, "tracking": request["tracking"],
+                "message": f"درخواست {request['tracking']} قبلاً رد شده است."}
+    open_order = _open_work_order_for_request(request["tracking"])
+    if open_order is not None:
+        return {"ok": False, "tracking": request["tracking"],
+                "message": f"نمی‌توانم درخواست {request['tracking']} را رد کنم؛ "
+                           f"حکم کار {open_order['tracking']} هنوز باز است. "
+                           "اول حکم کار را لغو کن، بعد درخواست را رد کن."}
+    store.reject_request(request["tracking"], reason)
+    return {"ok": True, "tracking": request["tracking"],
+            "message": f"درخواست {request['tracking']} رد شد.\n"
+                       "خرابی‌هایش هنوز بازند؛ برای ادامه، ارزیابی تازه ثبت کن "
+                       "و خرابی‌ها را آنجا دوباره ثبت کن."}
 
 
 def register_work_order_step(request_id: str, garage: str = "",
@@ -460,6 +521,32 @@ def register_work_order_step(request_id: str, garage: str = "",
                        f"تعمیرگاه: {garage_record['name']} | تاریخ: {record['date']}\n"
                        f"{new_note}"
                        "مرحله بعدی: تعمیرکار و قطعات را اضافه کن، بعد حکم کار را ببند."}
+
+
+def cancel_work_order_step(work_order_id: str, reason: str = "") -> dict:
+    """قدم 6 (جایگزین بستن): حکم کار باز را لغو کن.
+
+    حکم کار بسته‌شده را نمی‌شود لغو کرد (خرابی‌هایش رفع شده‌اند و
+    ارزیابی سیستمی ساخته شده است). بعد از لغو، درخواست «تایید شده»
+    می‌ماند و می‌شود حکم کار تازه ثبت کرد یا درخواست را رد کرد.
+    """
+    order = store.get_work_order(work_order_id)
+    if order is None:
+        return {"ok": False, "tracking": None,
+                "message": f"حکم کاری با شماره {work_order_id} پیدا نشد."}
+    if order.get("status") == "بسته شده":
+        return {"ok": False, "tracking": order["tracking"],
+                "message": f"حکم کار {order['tracking']} بسته شده است؛ "
+                           "حکم کار بسته‌شده را نمی‌شود لغو کرد."}
+    if order.get("status") == "لغو شده":
+        return {"ok": False, "tracking": order["tracking"],
+                "message": f"حکم کار {order['tracking']} قبلاً لغو شده است."}
+    store.cancel_work_order(order["tracking"], reason)
+    request_id = order["request_id"]
+    return {"ok": True, "tracking": order["tracking"],
+            "message": f"حکم کار {order['tracking']} لغو شد.\n"
+                       f"درخواست {request_id} هنوز تاییدشده است؛ "
+                       "می‌شود حکم کار تازه ثبت کرد یا درخواست را رد کرد."}
 
 
 def _resolve_personnel(personnel: str) -> dict | None:
@@ -516,9 +603,9 @@ def add_mechanic_to_work_order_step(work_order_id: str, personnel: str,
     if order is None:
         return {"ok": False, "tracking": None,
                 "message": f"حکم کاری با شماره {work_order_id} پیدا نشد."}
-    if order.get("status") == "بسته شده":
+    if order.get("status") in ("بسته شده", "لغو شده"):
         return {"ok": False, "tracking": None,
-                "message": f"حکم کار {order['tracking']} بسته شده است؛ "
+                "message": f"حکم کار {order['tracking']} {order.get('status')} است؛ "
                            "دیگر نمی‌شود تعمیرکار اضافه کرد."}
     person = _resolve_personnel(personnel)
     if person is None:
@@ -546,9 +633,9 @@ def add_part_to_work_order_step(work_order_id: str, part_name: str,
     if order is None:
         return {"ok": False, "tracking": None,
                 "message": f"حکم کاری با شماره {work_order_id} پیدا نشد."}
-    if order.get("status") == "بسته شده":
+    if order.get("status") in ("بسته شده", "لغو شده"):
         return {"ok": False, "tracking": None,
-                "message": f"حکم کار {order['tracking']} بسته شده است؛ "
+                "message": f"حکم کار {order['tracking']} {order.get('status')} است؛ "
                            "دیگر نمی‌شود قطعه اضافه کرد."}
     if not (part_name or "").strip():
         return {"ok": False, "tracking": None,
@@ -577,6 +664,10 @@ def complete_work_order_step(work_order_id: str, end_date: str | None = None) ->
     if order.get("status") == "بسته شده":
         return {"ok": False, "tracking": order["tracking"],
                 "message": f"حکم کار {order['tracking']} قبلاً بسته شده است."}
+    if order.get("status") == "لغو شده":
+        return {"ok": False, "tracking": order["tracking"],
+                "message": f"حکم کار {order['tracking']} لغو شده است؛ "
+                           "حکم کار لغوشده را نمی‌شود بست."}
     closed = store.complete_work_order(order["tracking"], end_date)
     if closed is None:
         return {"ok": False, "tracking": None,
