@@ -173,12 +173,12 @@ def _vehicle_history(conn, params: dict) -> dict:
         ("بازدید", "SELECT tracking, subsystem, note FROM inspections "
          "WHERE plate = ? ORDER BY rowid LIMIT 51",
          lambda r: f"{r['tracking']} | {r['subsystem']} | {r['note'] or '—'}"),
-        ("ارزیابی", "SELECT tracking, subsystem, note, date, summary FROM evaluations "
+        ("ارزیابی", "SELECT tracking, subsystem, note, date, summary, readiness, status FROM evaluations "
          "WHERE plate = ? ORDER BY rowid LIMIT 51",
-         lambda r: f"{r['tracking']} | {r['subsystem'] or '—'} | {r['date'] or '—'} | {r['summary']}"),
-        ("خرابی", "SELECT tracking, description, subsystem, status FROM faults "
+         lambda r: f"{r['tracking']} | {r['subsystem'] or '—'} | {r['date'] or '—'} | {r['summary']} | آمادگی {r['readiness']}٪ · {r['status']}"),
+        ("خرابی", "SELECT tracking, description, subsystem, status, severity, impact FROM faults "
          "WHERE plate = ? ORDER BY rowid LIMIT 51",
-         lambda r: f"{r['tracking']} | {r['description']} ({r['subsystem'] or '—'}) | {r['status']}"),
+         lambda r: f"{r['tracking']} | {r['description']} ({r['subsystem'] or '—'}) | {r['status']} | {r['severity']} (−{r['impact']}٪)"),
         ("درخواست", "SELECT tracking, description, status, date FROM repair_requests "
          "WHERE plate = ? ORDER BY rowid LIMIT 51",
          lambda r: f"{r['tracking']} | {r['description']} | {r['status']} | {r['date'] or '—'}"),
@@ -197,6 +197,27 @@ def _vehicle_history(conn, params: dict) -> dict:
         for item in items:
             rows.append({"section": section, "detail": fmt(item)})
     return _result(f"سابقه کامل خودروی پلاک {plate}", rows, total, truncated)
+
+
+def _equipment_readiness(conn, params: dict) -> dict:
+    """آمادگی فعلی هر تجهیز: درصد و وضعیت آخرین ارزیابی هر خودرو.
+
+    برای نمودار آمادگی (gauge و روند) — هر ردیف یک خودرو است با
+    آمادگی فعلی‌اش، وضعیتش و تعداد خرابی‌های بازش.
+    """
+    rows = _rows(conn,
+        "SELECT e.plate AS plate, e.name AS name, u.name AS unit_name,"
+        " ev.readiness AS readiness, ev.status AS status,"
+        " (SELECT COUNT(*) FROM faults f WHERE f.plate = e.plate"
+        "  AND f.status = 'باز') AS open_faults"
+        " FROM equipment e"
+        " LEFT JOIN units u ON u.code = e.unit_code"
+        " LEFT JOIN evaluations ev ON ev.rowid = (SELECT MAX(rowid)"
+        "  FROM evaluations WHERE plate = e.plate)"
+        " ORDER BY e.rowid LIMIT 51")
+    total = len(rows)
+    rows, truncated = _cap(rows, total)
+    return _result("آمادگی فعلی تجهیزات", rows, total, truncated)
 
 
 def _work_order_cost(conn, params: dict) -> dict:
@@ -259,6 +280,10 @@ REPORTS = {
     "work_order_cost": (
         "هزینه یک حکم کار", _work_order_cost,
         "قطعات و دستمزد تعمیرکاران یک حکم کار با مجموع (work_order لازم است)",
+    ),
+    "equipment_readiness": (
+        "آمادگی فعلی تجهیزات", _equipment_readiness,
+        "درصد و وضعیت آخرین ارزیابی هر خودرو با تعداد خرابی‌های باز (برای نمودار)",
     ),
 }
 

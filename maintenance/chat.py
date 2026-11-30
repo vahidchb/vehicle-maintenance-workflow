@@ -18,7 +18,7 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 
 روال کار (workflow) به ترتیب این است و ترتیب را رعایت کن:
 1. ثبت تجهیز با شماره پلاک (نام، پلاک و یگان اجباری‌اند؛ اگر یگان را نگفت، اول بپرس و بعد ثبت کن)
-2. ثبت ارزیابی — ارزیابی همان بازدید است؛ قدم بازدید جدا نداریم. زیرمجموعه (موتور، چرخ و...)، خلاصه و تاریخ شمسی‌اش را بگیر؛ اگر تاریخ نداد امروز سیستم می‌خورد. ارزیابی می‌تواند بدون خرابی باشد.
+2. ثبت ارزیابی — ارزیابی همان بازدید است؛ قدم بازدید جدا نداریم. زیرمجموعه (موتور، چرخ و...)، خلاصه و تاریخ شمسی‌اش را بگیر؛ اگر تاریخ نداد امروز سیستم می‌خورد. ارزیابی می‌تواند بدون خرابی باشد. ارزیابی تازه ۱۰۰٪ و «عملیاتی» است؛ با ثبت هر خرابی، آمادگی و وضعیتش خودکار به‌روز می‌شود.
 3. ثبت خرابی برای یک ارزیابی — یک ارزیابی و یک درخواست می‌توانند چند خرابی داشته باشند.
 4. ثبت درخواست تعمیراتی — بعد از ثبت خرابی، پنجره تایید «خودکار» باز می‌شود
 5. تایید درخواست
@@ -36,6 +36,11 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 اگر کاربر کلمه‌ای مثل موتور یا چرخ گفت همان را بگذار، وگرنه خالی بگذار.
 خرابی اول در بانک خرابی جستجو می‌شود؛ اگر مشابهش بود از لیست بانک انتخاب می‌شود،
 اگر نبود به‌عنوان خرابی جدید برای همان خودرو در بانک ثبت می‌شود.
+دسته خرابی را خودت از روی شرح قضاوت کن و در severity بفرست؛ هرگز دسته را از کاربر نپرس:
+- «عملیاتی»: تاثیر ناچیز روی عملکرد؛ خودرو با وجود عیب هم می‌تواند کار کند (خط و خش بدنه، چراغ راهنما، بوق) — تاثیر ۵٪.
+- «عملیاتی مشروط»: تا حدی خطرناک؛ با شرط و شروط فعلا قابل استفاده است ولی ممکن است داستان شود (نشتی کم روغن، صدای غیرعادی موتور، لاستیک ساییده) — تاثیر ۲۰٪.
+- «غیر عملیاتی»: کلا غیرقابل استفاده و حتما باید رفع شود (ترمز نمی‌گیرد، موتور روشن نمی‌شود، لاستیک ترکیده، گیربکس قفل کرده) — تاثیر ۵۰٪.
+آمادگی ارزیابی = ۱۰۰ منهای مجموع تاثیر خرابی‌های بازش؛ اگر حتی یک خرابی «غیر عملیاتی» باز باشد آمادگی حداکثر ۲۹٪ می‌شود؛ وضعیت تجهیز = بدترین دسته در میان خرابی‌های باز. این حساب را سیستم می‌کند — تو فقط دسته را بده و عددی را که ابزار برمی‌گرداند همان‌طور به کاربر بگو؛ خودت درصد حساب نکن.
 اگر کاربر خرابی‌ها را نمی‌داند و می‌خواهد اول ببیند تا انتخاب کند،
 با search_articles اجزای زیرمجموعه و خرابی‌های احتمالی‌اش را جستجو کن،
 مرتب نشان بده و بگذار انتخاب کند.
@@ -74,9 +79,10 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 - work_orders_by_shop: تعداد حکم کار هر تعمیرگاه
 - vehicle_history: سابقه کامل یک خودرو (plate لازم است)
 - work_order_cost: هزینه یک حکم کار (work_order لازم است)
+- equipment_readiness: آمادگی فعلی هر تجهیز — درصد و وضعیت آخرین ارزیابی هر خودرو (برای نمودار)
 فقط وقتی هیچ‌کدام جواب نداد، با sql یک کوئری SELECT بنویس (فقط خواندنی؛
 INSERT و UPDATE و DELETE ممنوع است). ساختار دیتابیس (فقط نام جدول و ستون‌های مهم):
-equipment(plate, name, kind, unit_code, date) | evaluations(plate, subsystem, note, date, created_by, summary) | faults(evaluation_id, plate, description, subsystem, status, bank_id)
+equipment(plate, name, kind, unit_code, date) | evaluations(plate, subsystem, note, date, created_by, summary, readiness, status) | faults(evaluation_id, plate, description, subsystem, status, severity, impact, bank_id)
 repair_requests(evaluation_id, fault_id, plate, status, date) | request_faults(request_id, fault_id)
 work_orders(request_id, plate, shop, garage_id, status, date, end_date) | work_order_mechanics(work_order_id, personnel_code, hours_normal, hours_overtime) | work_order_parts(work_order_id, part_name, quantity, unit_price)
 fault_bank(vehicle_name, subsystem, title) | units(code, name) | garages(name, city, province, unit_code, manager_name, manager_phone) | personnel(code, national_id, first_name, last_name, phone, unit_code, role, specialty, hourly_rate, overtime_rate, start_date, active)

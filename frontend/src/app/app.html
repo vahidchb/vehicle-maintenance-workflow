@@ -208,6 +208,9 @@
                 @if (v['unit_name']) {
                   <span class="vehicle-unit">یگان {{ v['unit_name'] }}</span>
                 }
+                @if (v['readiness'] !== null && v['readiness'] !== undefined) {
+                  <span [class]="'vehicle-status ' + readinessClass(v['status'])">آمادگی {{ v['readiness'] }}٪ · {{ v['status'] }}</span>
+                }
                 <span class="vehicle-meta">
                   <span class="tracking">{{ v['tracking'] }}</span>
                   <span class="stage-badge">{{ stageForPlate(v['plate'] + '').name }}</span>
@@ -432,7 +435,7 @@
           <h2>{{ selectedVehicle()!['name'] }} — {{ selectedVehicle()!['plate'] }}</h2>
           <button class="close" (click)="closeVehicle()">✕</button>
         </div>
-        <p class="modal-sub">شماره رهگیری {{ selectedVehicle()!['tracking'] }} · یگان: {{ selectedVehicle()!['unit_name'] || 'ثبت نشده' }} · مرحله فعلی: {{ stageForPlate(selectedVehicle()!['plate'] + '').name }}</p>
+        <p class="modal-sub">شماره رهگیری {{ selectedVehicle()!['tracking'] }} · یگان: {{ selectedVehicle()!['unit_name'] || 'ثبت نشده' }} · مرحله فعلی: {{ stageForPlate(selectedVehicle()!['plate'] + '').name }}@if (selectedVehicle()!['readiness'] !== null && selectedVehicle()!['readiness'] !== undefined) { · آمادگی: {{ selectedVehicle()!['readiness'] }}٪ · {{ selectedVehicle()!['status'] }} }</p>
         <img class="vehicle-modal-img" [src]="carImageFor(selectedVehicle()!['name'] + '')" (error)="onCarImageError($event)" [alt]="selectedVehicle()!['name']" />
         @for (group of vehicleGroups(); track group.key) {
           <div class="record-group">

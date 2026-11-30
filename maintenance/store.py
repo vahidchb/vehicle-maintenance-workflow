@@ -250,24 +250,36 @@ def set_vehicle_unit(plate: str, unit: str) -> dict | None:
 
 
 def get_vehicle(plate: str) -> dict | None:
-    """خودرو را با پلاک پیدا کن (نام یگان هم همراهش است)."""
+    """خودرو را با پلاک پیدا کن (نام یگان و آمادگی فعلی هم همراهش است)."""
     with db.connect() as conn:
         row = conn.execute(
             "SELECT e.*, u.name AS unit_name FROM equipment e "
             "LEFT JOIN units u ON u.code = e.unit_code WHERE e.plate = ?",
             (plate.strip(),),
         ).fetchone()
-    return _record(row) if row is not None else None
+    if row is None:
+        return None
+    record = _record(row)
+    latest = latest_readiness_by_plate().get(record["plate"], {})
+    record["readiness"] = latest.get("readiness")
+    record["status"] = latest.get("status")
+    return record
 
 
 def list_vehicles() -> list[dict]:
-    """همه تجهیزها را برگردان (به ترتیب ثبت) — نام یگان هم همراهش است."""
+    """همه تجهیزها را برگردان (به ترتیب ثبت) — نام یگان و آمادگی فعلی هم همراهش است."""
     with db.connect() as conn:
         rows = conn.execute(
             "SELECT e.*, u.name AS unit_name FROM equipment e "
             "LEFT JOIN units u ON u.code = e.unit_code ORDER BY e.rowid"
         ).fetchall()
-    return [_record(r) for r in rows]
+    records = [_record(r) for r in rows]
+    latest_map = latest_readiness_by_plate()
+    for record in records:
+        latest = latest_map.get(record["plate"], {})
+        record["readiness"] = latest.get("readiness")
+        record["status"] = latest.get("status")
+    return records
 
 
 # --- بازدید ---
@@ -322,6 +334,8 @@ def add_evaluation(plate: str, subsystem: str, summary: str, note: str = "",
             "note": note,
             "date": dates.or_today(date),
             "created_by": created_by or "شما",
+            "readiness": 100,
+            "status": "عملیاتی",
             "summary": summary,
             "extra": _load_extra(_dump_extra(extra)),
         }
@@ -329,11 +343,12 @@ def add_evaluation(plate: str, subsystem: str, summary: str, note: str = "",
             conn.execute(
                 "INSERT INTO evaluations"
                 " (tracking, plate, inspection_id, subsystem, note, date,"
-                "  created_by, summary, extra_data)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "  created_by, readiness, status, summary, extra_data)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (record["tracking"], record["plate"], record["inspection_id"] or None,
                  record["subsystem"], record["note"], record["date"],
-                 record["created_by"], record["summary"], _dump_extra(extra)),
+                 record["created_by"], record["readiness"], record["status"],
+                 record["summary"], _dump_extra(extra)),
             )
         return record
 
@@ -352,17 +367,112 @@ def list_evaluations() -> list[dict]:
     return [_record(r) for r in rows]
 
 
+# --- دسته خرابی و آمادگی تجهیز (راوند ۱۹) ---
+# هر خرابی یک دسته دارد که تاثیرش روی عملکرد تجهیز را نشان می‌دهد؛
+# دسته را موقع ثبت خرابی، مدل از روی شرح کاربر قضاوت می‌کند (خودکار) و
+# بانک خرابی آن را به خاطر می‌سپارد تا دفعه بعد همان دسته تکرار شود.
+# تاثیر هر دسته ثابت است تا آمادگی قابل پیش‌بینی و قابل تست باشد:
+# عملیاتی ۵٪، عملیاتی مشروط ۲۰٪، غیر عملیاتی ۵۰٪.
+SEVERITY_IMPACT: dict[str, int] = {
+    "عملیاتی": 5,
+    "عملیاتی مشروط": 20,
+    "غیر عملیاتی": 50,
+}
+# اگر حتی یک خرابی «غیر عملیاتی» باز باشد، آمادگی حداکثر ۲۹٪ می‌شود.
+NON_OPERATIONAL_READINESS_CAP = 29
+_SEVERITY_ORDER: dict[str, int] = {
+    "عملیاتی": 0,
+    "عملیاتی مشروط": 1,
+    "غیر عملیاتی": 2,
+}
+
+
+def _clean_severity(severity: str | None) -> str | None:
+    """دسته خرابی را یکنواخت کن؛ اگر معتبر نبود None بده."""
+    clean = _normalize_name(severity) if severity else ""
+    return clean if clean in SEVERITY_IMPACT else None
+
+
+def latest_readiness_by_plate() -> dict[str, dict]:
+    """آخرین آمادگی و وضعیت هر پلاک، با یک کوئری.
+
+    وضعیت فعلی تجهیز از آخرین ارزیابی‌اش خوانده می‌شود؛ خودروی بدون
+    ارزیابی در نقشه نیست (آمادگی‌اش None است).
+    """
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT plate, readiness, status FROM evaluations WHERE rowid IN"
+            " (SELECT MAX(rowid) FROM evaluations GROUP BY plate)"
+        ).fetchall()
+    return {r["plate"]: {"readiness": r["readiness"], "status": r["status"]}
+            for r in rows}
+
+
+def recompute_evaluation_readiness(evaluation_id: str) -> dict | None:
+    """آمادگی و وضعیت یک ارزیابی را از روی خرابی‌های «باز»اش از اول حساب کن.
+
+    آمادگی = ۱۰۰ منهای مجموع تاثیر خرابی‌های باز (کف صفر)؛ اگر حتی یک
+    خرابی «غیر عملیاتی» باز باشد، آمادگی حداکثر ۲۹٪ می‌شود. وضعیت =
+    بدترین دسته در میان خرابی‌های باز؛ بدون خرابی باز، ۱۰۰٪ و «عملیاتی».
+    روی ارزیابیِ منبع (قدیمی) صدا زده نمی‌شود: آن ارزیابی عکسِ لحظه
+    ثبت است و دست نمی‌خورد — وضعیت فعلی همیشه در آخرین ارزیابی است.
+    """
+    evaluation = get_evaluation(evaluation_id)
+    if evaluation is None:
+        return None
+    open_faults = [f for f in faults_for_evaluation(evaluation["tracking"])
+                   if f.get("status", "باز") == "باز"]
+    readiness = 100
+    status = "عملیاتی"
+    for fault in open_faults:
+        severity = _clean_severity(fault.get("severity")) or "عملیاتی"
+        readiness -= SEVERITY_IMPACT[severity]
+        if _SEVERITY_ORDER[severity] > _SEVERITY_ORDER[status]:
+            status = severity
+    readiness = max(0, readiness)
+    if status == "غیر عملیاتی":
+        readiness = min(readiness, NON_OPERATIONAL_READINESS_CAP)
+    with db.lock:
+        with db.connect() as conn:
+            conn.execute(
+                "UPDATE evaluations SET readiness = ?, status = ? WHERE tracking = ?",
+                (readiness, status, evaluation["tracking"]),
+            )
+    return {"tracking": evaluation["tracking"],
+            "readiness": readiness, "status": status}
+
+
 # --- خرابی (قدم جدا، وصل به یک ارزیابی) ---
 def add_fault(evaluation_id: str, description: str, subsystem: str = "",
-              bank_id: str = "", extra: dict | None = None) -> dict:
+              bank_id: str = "", severity: str | None = None,
+              extra: dict | None = None) -> dict:
     """یک خرابی برای یک ارزیابی ثبت کن؛ وضعیت اول: «باز».
 
     bank_id: ردیف بانک خرابی که این خرابی از آن آمده (اگر از بانک
     انتخاب شده باشد)؛ اگر خرابی جدید است، workflow اول آن را در بانک
     ثبت می‌کند و بعد bank_id را می‌دهد.
+
+    severity: دسته خرابی («عملیاتی» / «عملیاتی مشروط» / «غیر عملیاتی») —
+    قضاوت مدل از روی شرح کاربر. اگر ردیف بانک دسته‌ای داشته باشد، دسته
+    بانک می‌برد (بانک حافظه دسته‌بندی است)؛ اگر ردیف بانک دسته نداشت
+    (ردیف قدیمی)، دسته داده‌شده هم در خرابی و هم در بانک ذخیره می‌شود.
+    تاثیر (impact) از روی دسته حساب می‌شود، نه از روی حرف مدل.
+    بعد از ثبت، آمادگی و وضعیت ارزیابیِ مادر از اول حساب می‌شود و در
+    رکورد برمی‌گردد (evaluation_readiness / evaluation_status).
     """
     with db.lock:
         evaluation = get_evaluation(evaluation_id)
+        bank_entry = get_fault_bank_entry(bank_id) if bank_id else None
+        bank_severity = (_clean_severity(bank_entry.get("severity"))
+                         if bank_entry else None)
+        passed = _clean_severity(severity)
+        effective = bank_severity or passed or "عملیاتی"
+        if bank_entry is not None and bank_severity is None:
+            with db.connect() as conn:
+                conn.execute(
+                    "UPDATE fault_bank SET severity = ? WHERE tracking = ?",
+                    (effective, bank_entry["tracking"]),
+                )
         record = {
             "tracking": next_tracking("FLT"),
             "evaluation_id": evaluation_id.strip().upper(),
@@ -370,6 +480,8 @@ def add_fault(evaluation_id: str, description: str, subsystem: str = "",
             "description": description,
             "subsystem": subsystem,
             "status": "باز",
+            "severity": effective,
+            "impact": SEVERITY_IMPACT[effective],
             "bank_id": bank_id.strip().upper() if bank_id else "",
             "extra": _load_extra(_dump_extra(extra)),
         }
@@ -377,12 +489,16 @@ def add_fault(evaluation_id: str, description: str, subsystem: str = "",
             conn.execute(
                 "INSERT INTO faults"
                 " (tracking, evaluation_id, plate, description, subsystem,"
-                "  status, bank_id, extra_data)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "  status, severity, impact, bank_id, extra_data)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (record["tracking"], record["evaluation_id"], record["plate"],
                  record["description"], record["subsystem"], record["status"],
-                 record["bank_id"], _dump_extra(extra)),
+                 record["severity"], record["impact"], record["bank_id"],
+                 _dump_extra(extra)),
             )
+        refreshed = recompute_evaluation_readiness(evaluation_id)
+        record["evaluation_readiness"] = refreshed["readiness"] if refreshed else 100
+        record["evaluation_status"] = refreshed["status"] if refreshed else "عملیاتی"
         return record
 
 
@@ -880,12 +996,14 @@ def list_units() -> list[dict]:
 # --- بانک خرابی ---
 def add_fault_bank_entry(vehicle_name: str, subsystem: str, title: str,
                          vehicle_kind: str = "", description: str = "",
+                         severity: str | None = None,
                          extra: dict | None = None) -> tuple[dict, bool]:
     """یک خرابی را به بانک خرابی اضافه کن؛ اگر مشابهش بود همان را بده.
 
     خروجی (رکورد، ساخته_شد؟) است: اگر (نام خودرو، زیرمجموعه، عنوان)
     بعد از نرمال‌سازی تکراری بود، ردیف قبلی برمی‌گردد و ساخته_شد False
-    است — مشابه‌ها تجمیع می‌شوند، تکراری تولید نمی‌شود.
+    است — مشابه‌ها تجمیع می‌شوند، تکراری تولید نمی‌شود. دسته (severity)
+    فقط برای ردیف تازه ذخیره می‌شود؛ ردیف قدیمی دسته‌اش را نگه می‌دارد.
     """
     clean_title = _normalize_name(title)
     clean_name = _normalize_name(vehicle_name)
@@ -901,16 +1019,17 @@ def add_fault_bank_entry(vehicle_name: str, subsystem: str, title: str,
             "subsystem": clean_sub,
             "title": clean_title,
             "description": description,
+            "severity": _clean_severity(severity),
             "extra": _load_extra(_dump_extra(extra)),
         }
         with db.connect() as conn:
             conn.execute(
                 "INSERT INTO fault_bank"
                 " (tracking, vehicle_name, vehicle_kind, subsystem, title,"
-                "  description, extra_data) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "  description, severity, extra_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (record["tracking"], record["vehicle_name"], record["vehicle_kind"],
                  record["subsystem"], record["title"], record["description"],
-                 _dump_extra(extra)),
+                 record["severity"], _dump_extra(extra)),
             )
         return record, True
 

@@ -70,7 +70,8 @@ def seed_demo_data() -> bool:
                                           note="بازدید دوره‌ای موتور"),
         "ارزیابی اول سمند",
     )
-    _check(workflow.register_fault_step(ev1, "خرابی سیلندر", "موتور"), "خرابی سیلندر")
+    _check(workflow.register_fault_step(ev1, "خرابی سیلندر", "موتور",
+                                        severity="عملیاتی مشروط"), "خرابی سیلندر")
 
     # ارزیابی ۲ (موتور) → خرابی موتور
     ev2 = _check(
@@ -79,7 +80,8 @@ def seed_demo_data() -> bool:
         "ارزیابی دوم سمند",
     )
     flt2 = _check(
-        workflow.register_fault_step(ev2, "خرابی موتور", "موتور"), "خرابی موتور"
+        workflow.register_fault_step(ev2, "خرابی موتور", "موتور",
+                                     severity="غیر عملیاتی"), "خرابی موتور"
     )
     # درخواست تعمیراتی برای خرابی دوم (موتور)؛ تایید نمی‌شود
     # (وضعیت «در انتظار تایید» می‌ماند)
@@ -103,7 +105,8 @@ def seed_demo_data() -> bool:
         "ارزیابی دوم پژو",
     )
     flt4 = _check(
-        workflow.register_fault_step(ev4, "خرابی لاستیک", "چرخ"), "خرابی لاستیک"
+        workflow.register_fault_step(ev4, "خرابی لاستیک", "چرخ",
+                                     severity="غیر عملیاتی"), "خرابی لاستیک"
     )
     # درخواست تعمیراتی برای خرابی لاستیک، بعد تایید و حکم کار
     # (حکم کار فقط بعد از تایید درخواست ممکن است)

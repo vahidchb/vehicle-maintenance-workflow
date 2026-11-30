@@ -234,6 +234,7 @@ def _find_bank_match(description: str, vehicle_name: str, subsystem: str) -> dic
 
 
 def register_fault_step(evaluation_id: str, description: str, subsystem: str = "",
+                        severity: str | None = None,
                         extra: dict | None = None) -> dict:
     """قدم 3: خرابی ثبت کن؛ اول باید ارزیابی ثبت شده باشد.
 
@@ -241,6 +242,11 @@ def register_fault_step(evaluation_id: str, description: str, subsystem: str = "
     لیست بانک انتخاب می‌شود (عنوان بانک می‌شود شرح خرابی). اگر نبود،
     خرابی به‌عنوان ردیف جدید بانک برای همان خودرو ثبت می‌شود.
     شرح کوتاه کاربر کافی است؛ علت یا جزئیات لازم نیست.
+
+    severity: دسته خرابی («عملیاتی» / «عملیاتی مشروط» / «غیر عملیاتی») —
+    قضاوت مدل از روی شرح کاربر؛ دسته را از کاربر نپرس. اگر خرابی در
+    بانک بود، دسته بانک می‌برد. بعد از ثبت، آمادگی و وضعیت ارزیابی
+    خودکار به‌روز می‌شوند و در پیام برمی‌گردند.
     """
     evaluation = store.get_evaluation(evaluation_id)
     if evaluation is None:
@@ -258,15 +264,18 @@ def register_fault_step(evaluation_id: str, description: str, subsystem: str = "
         bank_note = f"مشابهش در بانک خرابی بود و انتخاب شد: «{match['title']}» ({bank_id})."
     else:
         bank_entry, _created = store.add_fault_bank_entry(
-            vehicle_name, subsystem, description, vehicle_kind=vehicle_kind)
+            vehicle_name, subsystem, description, vehicle_kind=vehicle_kind,
+            severity=severity)
         bank_id = bank_entry["tracking"]
         final_description = description
         bank_note = f"در بانک خرابی نبود؛ به‌عنوان خرابی جدید برای {vehicle_name or 'این خودرو'} ثبت شد ({bank_id})."
     record = store.add_fault(evaluation_id, final_description, subsystem,
-                             bank_id=bank_id, extra=extra)
+                             bank_id=bank_id, severity=severity, extra=extra)
     return {"ok": True, "tracking": record["tracking"],
             "message": f"خرابی ثبت شد. شماره رهگیری: {record['tracking']} | {final_description}\n"
                        f"{bank_note}\n"
+                       f"دسته خرابی: {record['severity']} (تاثیر {record['impact']}٪) | "
+                       f"آمادگی فعلی ارزیابی: {record['evaluation_readiness']}٪ · وضعیت: {record['evaluation_status']}\n"
                        "مرحله بعدی: ثبت درخواست تعمیراتی"}
 
 
@@ -585,15 +594,21 @@ def complete_work_order_step(work_order_id: str, end_date: str | None = None) ->
         date=end, created_by="سیستم")
     for fault in remaining:
         store.add_fault(new_evaluation["tracking"], fault["description"],
-                        fault.get("subsystem") or "", bank_id=fault.get("bank_id") or "")
+                        fault.get("subsystem") or "",
+                        bank_id=fault.get("bank_id") or "",
+                        severity=fault.get("severity"))
         store.set_fault_status(fault["tracking"], "منتقل شده")
     cost = store.work_order_cost(order["tracking"])
+    new_state = store.get_evaluation(new_evaluation["tracking"]) or {}
+    readiness_note = (f"آمادگی فعلی: {new_state.get('readiness', 100)}٪ · "
+                      f"وضعیت: {new_state.get('status', 'عملیاتی')}. ")
     if remaining:
         remaining_note = (f"ارزیابی سیستمی {new_evaluation['tracking']} با "
-                          f"{len(remaining)} خرابی باقی‌مانده ثبت شد؛ روال از ثبت درخواست ادامه دارد.")
+                          f"{len(remaining)} خرابی باقی‌مانده ثبت شد؛ {readiness_note}"
+                          "روال از ثبت درخواست ادامه دارد.")
     else:
         remaining_note = (f"ارزیابی سیستمی {new_evaluation['tracking']} بدون خرابی ثبت شد؛ "
-                          "روال این خودرو کامل شد.")
+                          f"{readiness_note}روال این خودرو کامل شد.")
     return {"ok": True, "tracking": order["tracking"],
             "message": f"حکم کار {order['tracking']} بسته شد. تاریخ پایان: {end} | "
                        f"خرابی‌های رفع‌شده: {len(fixed_ids)} | هزینه نهایی: {cost['total']:,.0f}\n"

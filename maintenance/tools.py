@@ -85,16 +85,17 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "register_fault",
-            "description": "یک خرابی برای یک ارزیابی ثبت کن. شرح کوتاه کاربر کافی است؛ علت یا جزئیات لازم نیست. اول باید ارزیابی ثبت شده باشد. مشابه خرابی اول در بانک خرابی جستجو می‌شود؛ اگر نبود در بانک ثبت می‌شود.",
+            "description": "یک خرابی برای یک ارزیابی ثبت کن. شرح کوتاه کاربر کافی است؛ علت یا جزئیات لازم نیست. اول باید ارزیابی ثبت شده باشد. مشابه خرابی اول در بانک خرابی جستجو می‌شود؛ اگر نبود در بانک ثبت می‌شود. دسته خرابی (severity) را خودت از روی شرح قضاوت کن: «عملیاتی» تاثیر ناچیز روی عملکرد (خط و خش، چراغ راهنما)، «عملیاتی مشروط» تا حدی خطرناک و با شرط قابل استفاده (نشتی کم، صدای غیرعادی)، «غیر عملیاتی» کلا غیرقابل استفاده و حتما باید رفع شود (ترمز نمی‌گیرد، موتور روشن نمی‌شود).",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "evaluation_id": {"type": "string", "description": "شماره رهگیری ارزیابی، مثلا 'EV-001'"},
                     "description": {"type": "string", "description": "شرح کوتاه خرابی، همان‌طور که کاربر گفت"},
                     "subsystem": {"type": "string", "description": "زیرمجموعه، مثلا 'موتور' — اختیاری است؛ اگر کاربر نگفت خالی بگذار"},
+                    "severity": {"type": "string", "enum": ["عملیاتی", "عملیاتی مشروط", "غیر عملیاتی"], "description": "دسته خرابی از روی تاثیرش روی عملکرد — قضاوت تو، نه حرف کاربر"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
-                "required": ["evaluation_id", "description"],
+                "required": ["evaluation_id", "description", "severity"],
             },
         },
     },
@@ -377,7 +378,7 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "report": {"type": "string", "description": "نام گزارش آماده: pending_approvals ،faults_by_vehicle ،faults_by_subsystem ،work_orders_by_shop ،vehicle_history ،work_order_cost"},
+                    "report": {"type": "string", "description": "نام گزارش آماده: pending_approvals ،faults_by_vehicle ،faults_by_subsystem ،work_orders_by_shop ،vehicle_history ،work_order_cost ،equipment_readiness"},
                     "plate": {"type": "string", "description": "پلاک خودرو (برای vehicle_history لازم است، برای faults_by_vehicle اختیاری است)"},
                     "work_order": {"type": "string", "description": "شماره رهگیری حکم کار (برای work_order_cost لازم است)"},
                     "sql": {"type": "string", "description": "کوئری SQL آزاد، فقط SELECT — وقتی هیچ گزارش آماده‌ای جواب نمی‌دهد"},
@@ -447,9 +448,11 @@ def register_evaluation(plate: str, subsystem: str, summary: str, note: str = ""
         plate, subsystem, summary, note=note, date=date, extra=extra)["message"]
 
 
-def register_fault(evaluation_id: str, description: str, subsystem: str = "", extra: dict | None = None) -> str:
-    """قدم 3 workflow: خرابی ثبت کن. شرح کوتاه کافی است؛ علت نمی‌پرسیم."""
-    return workflow.register_fault_step(evaluation_id, description, subsystem, extra=extra)["message"]
+def register_fault(evaluation_id: str, description: str, subsystem: str = "",
+                   severity: str | None = None, extra: dict | None = None) -> str:
+    """قدم 3 workflow: خرابی ثبت کن. شرح کوتاه کافی است؛ علت نمی‌پرسیم. دسته را مدل قضاوت می‌کند."""
+    return workflow.register_fault_step(
+        evaluation_id, description, subsystem, severity=severity, extra=extra)["message"]
 
 
 def search_fault_bank(query: str = "", vehicle_name: str = "", subsystem: str = "") -> str:
@@ -720,7 +723,7 @@ def run_tool(name: str, arguments: str) -> str:
     if name == "register_evaluation":
         return register_evaluation(args.get("plate", ""), args.get("subsystem", ""), args.get("summary", ""), args.get("note", ""), args.get("date"), args.get("extra"))
     if name == "register_fault":
-        return register_fault(args.get("evaluation_id", ""), args.get("description", ""), args.get("subsystem", ""), args.get("extra"))
+        return register_fault(args.get("evaluation_id", ""), args.get("description", ""), args.get("subsystem", ""), args.get("severity"), args.get("extra"))
     if name == "search_fault_bank":
         return search_fault_bank(args.get("query", ""), args.get("vehicle_name", ""), args.get("subsystem", ""))
     if name == "register_repair_request":

@@ -61,6 +61,8 @@ const COLUMNS: Record<string, { key: string; label: string }[]> = {
     { key: 'subsystem', label: 'زیرمجموعه' },
     { key: 'date', label: 'تاریخ' },
     { key: 'summary', label: 'خلاصه' },
+    { key: 'readiness', label: 'آمادگی ٪' },
+    { key: 'status', label: 'وضعیت تجهیز' },
   ],
   faults: [
     { key: 'tracking', label: 'رهگیری' },
@@ -69,6 +71,8 @@ const COLUMNS: Record<string, { key: string; label: string }[]> = {
     { key: 'subsystem', label: 'زیرمجموعه' },
     { key: 'description', label: 'شرح خرابی' },
     { key: 'status', label: 'وضعیت' },
+    { key: 'severity', label: 'دسته' },
+    { key: 'impact', label: 'تاثیر ٪' },
   ],
   requests: [
     { key: 'tracking', label: 'رهگیری' },
@@ -93,6 +97,7 @@ const COLUMNS: Record<string, { key: string; label: string }[]> = {
     { key: 'vehicle_name', label: 'خودرو' },
     { key: 'subsystem', label: 'زیرمجموعه' },
     { key: 'title', label: 'عنوان خرابی' },
+    { key: 'severity', label: 'دسته' },
   ],
   units: [
     { key: 'code', label: 'کد' },
@@ -134,6 +139,9 @@ const FIELD_LABELS: Record<string, string> = {
   fault_id: 'خرابی',
   request_id: 'درخواست',
   status: 'وضعیت',
+  readiness: 'آمادگی ٪',
+  severity: 'دسته',
+  impact: 'تاثیر ٪',
   shop: 'تعمیرگاه',
   parts: 'قطعات',
   vehicle_name: 'خودرو',
@@ -598,6 +606,14 @@ export class App {
     return { key: 'work_order', name: 'ثبت حکم کار' };
   }
 
+  // کلاس رنگی بج آمادگی روی کارت گاراژ — از وضعیت آخرین ارزیابی خودرو
+  // راوند ۱۹: عملیاتی سبز، عملیاتی مشروط کهربایی، غیر عملیاتی قرمز.
+  readinessClass(status: unknown): string {
+    if (status === 'غیر عملیاتی') return 'st-nonoperational';
+    if (status === 'عملیاتی مشروط') return 'st-conditional';
+    return 'st-operational';
+  }
+
   openVehicle(vehicle: Record<string, unknown>) {
     this.selectedVehicle.set(vehicle);
   }
@@ -678,6 +694,10 @@ export class App {
   statusClass(value: unknown): string {
     if (value === 'تایید شده') return 'badge badge-ok';
     if (value === 'در انتظار تایید') return 'badge badge-wait';
+    // وضعیت تجهیز (راوند ۱۹) در گرید ارزیابی‌ها
+    if (value === 'عملیاتی') return 'badge badge-ok';
+    if (value === 'عملیاتی مشروط') return 'badge badge-wait';
+    if (value === 'غیر عملیاتی') return 'badge badge-bad';
     return 'badge badge-info';
   }
 

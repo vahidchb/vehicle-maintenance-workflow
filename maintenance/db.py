@@ -89,6 +89,8 @@ CREATE TABLE IF NOT EXISTS evaluations (
     note TEXT NOT NULL DEFAULT '',
     date TEXT NOT NULL DEFAULT '',
     created_by TEXT NOT NULL DEFAULT 'شما',
+    readiness INTEGER NOT NULL DEFAULT 100,
+    status TEXT NOT NULL DEFAULT 'عملیاتی',
     summary TEXT NOT NULL,
     extra_data TEXT NOT NULL DEFAULT '{}'
 );
@@ -99,6 +101,8 @@ CREATE TABLE IF NOT EXISTS faults (
     description TEXT NOT NULL,
     subsystem TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'باز',
+    severity TEXT NOT NULL DEFAULT 'عملیاتی',
+    impact INTEGER NOT NULL DEFAULT 5,
     bank_id TEXT NOT NULL DEFAULT '',
     extra_data TEXT NOT NULL DEFAULT '{}'
 );
@@ -185,6 +189,7 @@ CREATE TABLE IF NOT EXISTS fault_bank (
     subsystem TEXT NOT NULL DEFAULT '',
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
+    severity TEXT,
     extra_data TEXT NOT NULL DEFAULT '{}',
     UNIQUE(vehicle_name, subsystem, title)
 );
@@ -364,11 +369,16 @@ def migrate(conn: sqlite3.Connection) -> None:
     _new_columns: dict[str, list[tuple[str, str]]] = {
         "equipment": [("unit_code", "TEXT NOT NULL DEFAULT ''"),
                       ("date", "TEXT NOT NULL DEFAULT ''")],
-        "evaluations": [("subsystem", "TEXT NOT NULL DEFAULT ''"),
+        "evaluations": [("inspection_id", "TEXT REFERENCES inspections(tracking)"),
+                        ("subsystem", "TEXT NOT NULL DEFAULT ''"),
                         ("note", "TEXT NOT NULL DEFAULT ''"),
                         ("date", "TEXT NOT NULL DEFAULT ''"),
-                        ("created_by", "TEXT NOT NULL DEFAULT 'شما'")],
+                        ("created_by", "TEXT NOT NULL DEFAULT 'شما'"),
+                        ("readiness", "INTEGER NOT NULL DEFAULT 100"),
+                        ("status", "TEXT NOT NULL DEFAULT 'عملیاتی'")],
         "faults": [("status", "TEXT NOT NULL DEFAULT 'باز'"),
+                   ("severity", "TEXT NOT NULL DEFAULT 'عملیاتی'"),
+                   ("impact", "INTEGER NOT NULL DEFAULT 5"),
                    ("bank_id", "TEXT NOT NULL DEFAULT ''")],
         "repair_requests": [("date", "TEXT NOT NULL DEFAULT ''"),
                             ("created_by", "TEXT NOT NULL DEFAULT 'شما'")],
@@ -377,6 +387,7 @@ def migrate(conn: sqlite3.Connection) -> None:
                         ("end_date", "TEXT NOT NULL DEFAULT ''"),
                         ("created_by", "TEXT NOT NULL DEFAULT 'شما'")],
         "pending_confirmations": [("fault_ids", "TEXT NOT NULL DEFAULT '[]'")],
+        "fault_bank": [("severity", "TEXT")],
     }
     for table, columns in _new_columns.items():
         existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
@@ -392,6 +403,7 @@ def migrate(conn: sqlite3.Connection) -> None:
         " subsystem TEXT NOT NULL DEFAULT '',"
         " title TEXT NOT NULL,"
         " description TEXT NOT NULL DEFAULT '',"
+        " severity TEXT,"
         " extra_data TEXT NOT NULL DEFAULT '{}',"
         " UNIQUE(vehicle_name, subsystem, title)"
         ")"
@@ -481,6 +493,8 @@ def migrate(conn: sqlite3.Connection) -> None:
                 " note TEXT NOT NULL DEFAULT '',"
                 " date TEXT NOT NULL DEFAULT '',"
                 " created_by TEXT NOT NULL DEFAULT 'شما',"
+                " readiness INTEGER NOT NULL DEFAULT 100,"
+                " status TEXT NOT NULL DEFAULT 'عملیاتی',"
                 " summary TEXT NOT NULL,"
                 " extra_data TEXT NOT NULL DEFAULT '{}'"
                 ")"
@@ -488,9 +502,9 @@ def migrate(conn: sqlite3.Connection) -> None:
             conn.execute(
                 "INSERT INTO evaluations_new"
                 " (tracking, plate, inspection_id, subsystem, note, date,"
-                "  created_by, summary, extra_data)"
+                "  created_by, readiness, status, summary, extra_data)"
                 " SELECT tracking, plate, inspection_id, '', '', '', 'شما',"
-                "  summary, extra_data FROM evaluations"
+                "  100, 'عملیاتی', summary, extra_data FROM evaluations"
             )
             conn.execute("DROP TABLE evaluations")
             conn.execute("ALTER TABLE evaluations_new RENAME TO evaluations")

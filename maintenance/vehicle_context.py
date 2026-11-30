@@ -121,11 +121,12 @@ def _open_items_for_plate(plate: str) -> list[dict]:
 def _summary_for_plate(plate: str, vehicle: dict) -> str:
     """خلاصه وضعیت خودرو در یک خط — قطعی، از شمارش رکوردها.
 
-    مثال: «سمند LX؛ یگان اصفهان؛ ۲ ارزیابی، ۲ خرابی، ۱ درخواست
+    مثال: «سمند LX؛ یگان اصفهان؛ آمادگی فعلی: ۲۹٪ · غیر عملیاتی؛ ۲ ارزیابی، ۲ خرابی، ۱ درخواست
     (۱ در انتظار تایید)، ۰ حکم کار.»
     مرحله اینجا تکرار نمی‌شود (خط جدای خودش را در بلوک دارد).
     راوند ۱۶: بازدید جدا حذف شد — شمارش بازدید دیگر نیست.
     راوند ۱۷: یگان فعلی خودرو هم در خلاصه می‌آید (یا «بدون یگان»).
+    راوند ۱۹: آمادگی فعلی (درصد و وضعیت آخرین ارزیابی) هم در خلاصه می‌آید.
     """
     evaluations = [e for e in store.list_evaluations() if e["plate"] == plate]
     faults = [f for f in store.list_faults() if f["plate"] == plate]
@@ -133,9 +134,16 @@ def _summary_for_plate(plate: str, vehicle: dict) -> str:
     orders = [w for w in store.list_work_orders() if w["plate"] == plate]
     pending_count = sum(1 for r in requests if r["status"] == "در انتظار تایید")
     unit_name = (vehicle.get("unit_name") or "").strip()
-    unit_text = f"یگان {unit_name}" if unit_name else "بدون یگان"
+    # نام یگان خودش «یگان اصفهان» است؛ پیشوند دوباره نگذار («یگان یگان اصفهان» نشود).
+    unit_text = unit_name if unit_name else "بدون یگان"
+    latest = store.latest_readiness_by_plate().get(plate, {})
+    if latest:
+        readiness_text = (f"آمادگی فعلی: {latest['readiness']}٪ · "
+                          f"{latest['status']}؛ ")
+    else:
+        readiness_text = "بدون ارزیابی؛ آمادگی مشخص نیست؛ "
     return (
-        f"{vehicle['name']}؛ {unit_text}؛ "
+        f"{vehicle['name']}؛ {unit_text}؛ {readiness_text}"
         f"{len(evaluations)} ارزیابی، "
         f"{len(faults)} خرابی، {len(requests)} درخواست"
         + (f" ({pending_count} در انتظار تایید)" if pending_count else "")
