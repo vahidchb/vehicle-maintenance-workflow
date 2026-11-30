@@ -400,6 +400,16 @@ def _clean_impact(impact) -> int | None:
     return max(0, min(100, value))
 
 
+def latest_evaluation_for_plate(plate: str) -> dict | None:
+    """آخرین ارزیابی یک پلاک (بیشترین rowid)؛ اگر نداشت None."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM evaluations WHERE plate = ? ORDER BY rowid DESC LIMIT 1",
+            (plate.strip(),),
+        ).fetchone()
+    return _record(row) if row is not None else None
+
+
 def latest_readiness_by_plate() -> dict[str, dict]:
     """آخرین آمادگی و وضعیت هر پلاک، با یک کوئری.
 

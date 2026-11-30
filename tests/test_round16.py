@@ -73,7 +73,8 @@ class Round16Test(unittest.TestCase):
         workflow.register_equipment_step("123", "سمند LX", unit="یگان اصفهان")
         ev1 = workflow.register_evaluation_step("123", "موتور", "ارزیابی اول")["tracking"]
         ev2 = workflow.register_evaluation_step("123", "موتور", "ارزیابی دوم")["tracking"]
-        fault1 = workflow.register_fault_step(ev1, "خرابی سیلندر", "موتور")
+        # خرابی فقط روی آخرین ارزیابی ثبت می‌شود (نگهبان راوند ۲۱)؛ ev1 قدیمی است
+        fault1 = workflow.register_fault_step(ev2, "خرابی سیلندر", "موتور")
         self.assertIn("FB-001", fault1["message"])
         # «سیلندرش خرابه» مشابه «خرابی سیلندر» است → همان بانک، عنوان بانکی
         fault2 = workflow.register_fault_step(ev2, "سیلندرش خرابه", "موتور")

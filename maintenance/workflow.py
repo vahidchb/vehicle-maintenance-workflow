@@ -267,6 +267,16 @@ def register_fault_step(evaluation_id: str, description: str, subsystem: str = "
         return {"ok": False, "tracking": None,
                 "message": "نمی‌توانم خرابی ثبت کنم؛ مرحله «ثبت ارزیابی» هنوز انجام نشده است. "
                            f"ارزیابی‌ای با شماره {evaluation_id} پیدا نشد."}
+    # نگهبان: خرابی فقط روی «آخرین» ارزیابی خودرو ثبت می‌شود. ارزیابی
+    # قدیمی عکس لحظه خودش است و آمادگی فعلی (کارت/گزارش) از آخرین
+    # ارزیابی خوانده می‌شود — خرابی روی ارزیابی قدیمی، آمادگی خودرو را
+    # تکان نمی‌دهد (باگ برف‌پاک‌کن: پیام «۹۵٪» می‌گفت ولی کارت ۱۰۰٪ ماند).
+    latest = store.latest_evaluation_for_plate(evaluation["plate"])
+    if latest is not None and latest["tracking"] != evaluation["tracking"]:
+        return {"ok": False, "tracking": None,
+                "message": f"این ارزیابی ({evaluation['tracking']}) قدیمی است؛ "
+                           f"آخرین ارزیابی این خودرو {latest['tracking']} است — "
+                           "خرابی را روی همان ثبت کن."}
     subsystem = subsystem or evaluation.get("subsystem") or ""
     vehicle = store.get_vehicle(evaluation["plate"])
     vehicle_name = vehicle["name"] if vehicle else ""
