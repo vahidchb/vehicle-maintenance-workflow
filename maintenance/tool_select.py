@@ -1,6 +1,6 @@
 """انتخاب پویای ابزار — به مدل فقط ابزارهایی را بفرست که لازم دارد.
 
-ایده (از وحید): به‌جای اینکه هر بار همه ۲۴ ابزار (~۴۰۰۰ توکن) را
+ایده (از وحید): به‌جای اینکه هر بار همه ۲۵ ابزار را
 بفرستیم، فقط ابزارهای مربوط به «درخواست فعلی» را می‌فرستیم.
 انتخاب قطعی (deterministic) است — فراخوانی اضافه‌ای به مدل نیست
 و با فلسفه workflow صریح این پروژه جور است.
@@ -159,11 +159,19 @@ def _evaluation_stage_tools(plate: str) -> list[str]:
 
 
 def stage_tools(plate: str) -> list[str]:
-    """ابزار قدم بعدی یک خودرو را از روی مرحله فعلی‌اش برگردان."""
+    """ابزار قدم بعدی یک خودرو را از روی مرحله فعلی‌اش برگردان.
+
+    تغییر یگان مال خودروست نه یک قدم — در هر مرحله‌ای که خودرو ثبت
+    شده باشد معتبر است (و در core نیست تا توکن همیشه‌روشن زیاد نشود).
+    """
     stage_key = workflow.current_stage(plate)["stage_key"]
     if stage_key == "evaluation":
-        return _evaluation_stage_tools(plate)
-    return list(_STAGE_TOOLS.get(stage_key, []))
+        tools = _evaluation_stage_tools(plate)
+    else:
+        tools = list(_STAGE_TOOLS.get(stage_key, []))
+    if store.get_vehicle(plate) is not None and "set_equipment_unit" not in tools:
+        tools.append("set_equipment_unit")
+    return tools
 
 
 def select_tools(messages: list[dict], active_plate: str | None = None) -> list[dict]:

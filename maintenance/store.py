@@ -200,14 +200,18 @@ def add_vehicle(plate: str, name: str, kind: str = "", unit: str = "",
     """
     with db.lock:
         unit_code = ""
+        unit_name = ""
         if (unit or "").strip():
-            unit_code = get_or_create_unit(unit)["code"]
+            created = get_or_create_unit(unit)
+            unit_code = created["code"]
+            unit_name = created["name"]
         record = {
             "tracking": next_tracking("EQ"),
             "plate": plate.strip(),
             "name": name,
             "kind": kind,
             "unit_code": unit_code,
+            "unit_name": unit_name,
             "date": dates.or_today(date),
             "extra": _load_extra(_dump_extra(extra)),
         }
@@ -223,19 +227,46 @@ def add_vehicle(plate: str, name: str, kind: str = "", unit: str = "",
         return record
 
 
+def set_vehicle_unit(plate: str, unit: str) -> dict | None:
+    """یگان یک تجهیز ثبت‌شده را عوض کن.
+
+    شماره رهگیری خودرو عوض نمی‌شود؛ فقط unit_code به‌روز می‌شود.
+    پلاک ناشناس یا یگان خالی → None.
+    """
+    plate = (plate or "").strip()
+    clean_unit = (unit or "").strip()
+    if not plate or not clean_unit:
+        return None
+    if get_vehicle(plate) is None:
+        return None
+    unit_code = get_or_create_unit(clean_unit)["code"]
+    with db.lock:
+        with db.connect() as conn:
+            conn.execute(
+                "UPDATE equipment SET unit_code = ? WHERE plate = ?",
+                (unit_code, plate),
+            )
+    return get_vehicle(plate)
+
+
 def get_vehicle(plate: str) -> dict | None:
-    """خودرو را با پلاک پیدا کن."""
+    """خودرو را با پلاک پیدا کن (نام یگان هم همراهش است)."""
     with db.connect() as conn:
         row = conn.execute(
-            "SELECT * FROM equipment WHERE plate = ?", (plate.strip(),)
+            "SELECT e.*, u.name AS unit_name FROM equipment e "
+            "LEFT JOIN units u ON u.code = e.unit_code WHERE e.plate = ?",
+            (plate.strip(),),
         ).fetchone()
     return _record(row) if row is not None else None
 
 
 def list_vehicles() -> list[dict]:
-    """همه تجهیزها را برگردان (به ترتیب ثبت)."""
+    """همه تجهیزها را برگردان (به ترتیب ثبت) — نام یگان هم همراهش است."""
     with db.connect() as conn:
-        rows = conn.execute("SELECT * FROM equipment ORDER BY rowid").fetchall()
+        rows = conn.execute(
+            "SELECT e.*, u.name AS unit_name FROM equipment e "
+            "LEFT JOIN units u ON u.code = e.unit_code ORDER BY e.rowid"
+        ).fetchall()
     return [_record(r) for r in rows]
 
 

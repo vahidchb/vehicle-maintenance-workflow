@@ -32,6 +32,7 @@ const COLUMNS: Record<string, { key: string; label: string }[]> = {
     { key: 'plate', label: 'پلاک' },
     { key: 'name', label: 'نام' },
     { key: 'kind', label: 'نوع' },
+    { key: 'unit_name', label: 'یگان' },
   ],
   inspections: [
     { key: 'tracking', label: 'رهگیری' },
@@ -108,6 +109,7 @@ const FIELD_LABELS: Record<string, string> = {
   plate: 'پلاک',
   name: 'نام',
   kind: 'نوع',
+  unit_name: 'یگان',
   subsystem: 'زیرمجموعه',
   note: 'توضیح',
   date: 'تاریخ',

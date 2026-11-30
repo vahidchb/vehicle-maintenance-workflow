@@ -155,7 +155,9 @@ def _vehicle_history(conn, params: dict) -> dict:
     if not plate:
         return _error("برای گزارش سابقه خودرو، پلاک لازم است.")
     vehicle = conn.execute(
-        "SELECT tracking, plate, name, kind FROM equipment WHERE plate = ?",
+        "SELECT e.tracking, e.plate, e.name, e.kind, u.name AS unit_name "
+        "FROM equipment e LEFT JOIN units u ON u.code = e.unit_code "
+        "WHERE e.plate = ?",
         (plate,),
     ).fetchone()
     if vehicle is None:
@@ -163,7 +165,7 @@ def _vehicle_history(conn, params: dict) -> dict:
 
     rows: list[dict] = [{
         "section": "تجهیز",
-        "detail": f"{vehicle['name']} — پلاک {vehicle['plate']} ({vehicle['tracking']})",
+        "detail": f"{vehicle['name']} — پلاک {vehicle['plate']} ({vehicle['tracking']}) · یگان {vehicle['unit_name'] or 'ثبت نشده'}",
     }]
     total = 1
     truncated = False

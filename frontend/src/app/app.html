@@ -189,6 +189,9 @@
               <img class="vehicle-thumb" [src]="carImageFor(v['name'] + '')" (error)="onCarImageError($event)" [alt]="v['name']" />
               <span class="vehicle-plate">{{ v['plate'] }}</span>
               <span class="vehicle-name">{{ v['name'] }}@if (v['kind']) { · {{ v['kind'] }} }</span>
+              @if (v['unit_name']) {
+                <span class="vehicle-unit">یگان {{ v['unit_name'] }}</span>
+              }
               <span class="vehicle-meta">
                 <span class="tracking">{{ v['tracking'] }}</span>
                 <span class="stage-badge">{{ stageForPlate(v['plate'] + '').name }}</span>
@@ -399,7 +402,7 @@
           <h2>{{ selectedVehicle()!['name'] }} — {{ selectedVehicle()!['plate'] }}</h2>
           <button class="close" (click)="closeVehicle()">✕</button>
         </div>
-        <p class="modal-sub">شماره رهگیری {{ selectedVehicle()!['tracking'] }} · مرحله فعلی: {{ stageForPlate(selectedVehicle()!['plate'] + '').name }}</p>
+        <p class="modal-sub">شماره رهگیری {{ selectedVehicle()!['tracking'] }} · یگان: {{ selectedVehicle()!['unit_name'] || 'ثبت نشده' }} · مرحله فعلی: {{ stageForPlate(selectedVehicle()!['plate'] + '').name }}</p>
         <img class="vehicle-modal-img" [src]="carImageFor(selectedVehicle()!['name'] + '')" (error)="onCarImageError($event)" [alt]="selectedVehicle()!['name']" />
         @for (group of vehicleGroups(); track group.key) {
           <div class="record-group">

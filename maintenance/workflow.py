@@ -100,17 +100,53 @@ def current_stage(plate: str) -> dict:
 
 def register_equipment_step(plate: str, name: str, kind: str = "",
                             unit: str = "", extra: dict | None = None) -> dict:
-    """قدم 1: تجهیز را با پلاک ثبت کن (یگان با نام داده می‌شود)."""
+    """قدم 1: تجهیز را با پلاک ثبت کن — نام، پلاک و یگان اجباری‌اند.
+
+    اگر خودرو قبلاً ثبت شده باشد، ثبت تازه‌ای نمی‌شود؛ اگر یگانی داده
+    شده و با یگان فعلی فرق می‌کند، یگانش به‌روز می‌شود (شماره رهگیری
+    همان قبلی می‌ماند). خودروی تازه بدون یگان ثبت نمی‌شود — مدل باید
+    اول یگان را از کاربر بپرسد.
+    """
     existing = store.get_vehicle(plate)
     if existing is not None:
+        note = ""
+        if (unit or "").strip():
+            new_code = store.get_or_create_unit(unit)["code"]
+            if (existing.get("unit_code") or "") != new_code:
+                old_name = existing.get("unit_name") or "ثبت نشده"
+                store.set_vehicle_unit(plate, unit)
+                note = (f" یگانش از «{old_name}» به "
+                        f"«{unit.strip()}» عوض شد.")
         return {"ok": True, "tracking": existing["tracking"],
-                "message": f"این خودرو قبلاً ثبت شده است. شماره رهگیری: {existing['tracking']}\n"
+                "message": f"این خودرو قبلاً ثبت شده است. شماره رهگیری: {existing['tracking']}{note}\n"
                            "مرحله بعدی: ثبت ارزیابی"}
+    if not (unit or "").strip():
+        return {"ok": False, "tracking": None,
+                "message": "برای ثبت تجهیز، یگان خودرو را هم مشخص کن؛ "
+                           "بدون یگان نمی‌شود ثبت کرد. یگان این خودرو چیست؟"}
     record = store.add_vehicle(plate, name, kind, unit=unit, extra=extra)
-    unit_note = f" | یگان: {unit}" if unit else ""
     return {"ok": True, "tracking": record["tracking"],
-            "message": f"تجهیز ثبت شد. شماره رهگیری: {record['tracking']}{unit_note}\n"
+            "message": f"تجهیز ثبت شد. شماره رهگیری: {record['tracking']} | یگان: {record['unit_name']}\n"
                        "مرحله بعدی: ثبت ارزیابی"}
+
+
+def set_equipment_unit_step(plate: str, unit: str) -> dict:
+    """یگان یک تجهیز ثبت‌شده را عوض کن (شماره رهگیری عوض نمی‌شود)."""
+    plate = (plate or "").strip()
+    if not (unit or "").strip():
+        return {"ok": False, "tracking": None,
+                "message": "یگان جدید را مشخص کن؛ مثلاً «یگان تهران»."}
+    vehicle = store.get_vehicle(plate)
+    if vehicle is None:
+        return {"ok": False, "tracking": None,
+                "message": f"خودرویی با پلاک «{plate}» ثبت نشده است؛ "
+                           "اول تجهیز را ثبت کن."}
+    old_name = vehicle.get("unit_name") or "ثبت نشده"
+    updated = store.set_vehicle_unit(plate, unit)
+    return {"ok": True, "tracking": updated["tracking"],
+            "message": f"یگان {vehicle['name']} (پلاک {plate}) از «{old_name}» "
+                       f"به «{updated['unit_name']}» عوض شد. "
+                       f"شماره رهگیری همان {updated['tracking']} است."}
 
 
 def register_evaluation_step(plate: str, subsystem: str, summary: str,

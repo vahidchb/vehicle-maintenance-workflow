@@ -121,18 +121,21 @@ def _open_items_for_plate(plate: str) -> list[dict]:
 def _summary_for_plate(plate: str, vehicle: dict) -> str:
     """خلاصه وضعیت خودرو در یک خط — قطعی، از شمارش رکوردها.
 
-    مثال: «سمند LX؛ ۲ ارزیابی، ۲ خرابی، ۱ درخواست
+    مثال: «سمند LX؛ یگان اصفهان؛ ۲ ارزیابی، ۲ خرابی، ۱ درخواست
     (۱ در انتظار تایید)، ۰ حکم کار.»
     مرحله اینجا تکرار نمی‌شود (خط جدای خودش را در بلوک دارد).
     راوند ۱۶: بازدید جدا حذف شد — شمارش بازدید دیگر نیست.
+    راوند ۱۷: یگان فعلی خودرو هم در خلاصه می‌آید (یا «بدون یگان»).
     """
     evaluations = [e for e in store.list_evaluations() if e["plate"] == plate]
     faults = [f for f in store.list_faults() if f["plate"] == plate]
     requests = [r for r in store.list_requests() if r["plate"] == plate]
     orders = [w for w in store.list_work_orders() if w["plate"] == plate]
     pending_count = sum(1 for r in requests if r["status"] == "در انتظار تایید")
+    unit_name = (vehicle.get("unit_name") or "").strip()
+    unit_text = f"یگان {unit_name}" if unit_name else "بدون یگان"
     return (
-        f"{vehicle['name']}؛ "
+        f"{vehicle['name']}؛ {unit_text}؛ "
         f"{len(evaluations)} ارزیابی، "
         f"{len(faults)} خرابی، {len(requests)} درخواست"
         + (f" ({pending_count} در انتظار تایید)" if pending_count else "")

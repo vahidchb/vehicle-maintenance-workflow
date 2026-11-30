@@ -26,10 +26,25 @@ TOOLS = [
                     "plate": {"type": "string", "description": "شماره پلاک، مثلا '12ب345 ایران 67'"},
                     "name": {"type": "string", "description": "نام خودرو، مثلا 'پراید'"},
                     "kind": {"type": "string", "description": "نوع تجهیز، مثلا 'سواری'"},
-                    "unit": {"type": "string", "description": "نام یگان، مثلا 'یگان اصفهان' — اختیاری است"},
+                    "unit": {"type": "string", "description": "نام یگان، مثلا 'یگان اصفهان' — اجباری است؛ اگر کاربر نگفت، اول ازش بپرس"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد، مثلا {'رنگ': 'سفید'}"},
                 },
-                "required": ["plate", "name"],
+                "required": ["plate", "name", "unit"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "set_equipment_unit",
+            "description": "یگان یک تجهیز ثبت‌شده را عوض کن (مثلا وقتی خودرو به یگان دیگری منتقل می‌شود). شماره رهگیری خودرو عوض نمی‌شود.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "plate": {"type": "string", "description": "شماره پلاک خودرو"},
+                    "unit": {"type": "string", "description": "نام یگان جدید، مثلا 'یگان تهران'"},
+                },
+                "required": ["plate", "unit"],
             },
         },
     },
@@ -416,8 +431,13 @@ def _matches(record: dict, query: str, fields: list[str]) -> bool:
 # --- ابزارهای ثبت: فقط پیام workflow را برمی‌گردانند ---
 def register_equipment(plate: str, name: str, kind: str = "", unit: str = "",
                        extra: dict | None = None) -> str:
-    """قدم 1 workflow: تجهیز را با پلاک ثبت کن."""
+    """قدم 1 workflow: تجهیز را با پلاک ثبت کن (یگان اجباری است)."""
     return workflow.register_equipment_step(plate, name, kind, unit=unit, extra=extra)["message"]
+
+
+def set_equipment_unit(plate: str, unit: str) -> str:
+    """یگان یک تجهیز ثبت‌شده را عوض کن."""
+    return workflow.set_equipment_unit_step(plate, unit)["message"]
 
 
 def register_evaluation(plate: str, subsystem: str, summary: str, note: str = "",
@@ -597,8 +617,9 @@ def search_vehicle(query: str) -> str:
     lines = []
     for v in found:
         stage = workflow.current_stage(v["plate"])
+        unit_name = v.get("unit_name") or "ثبت نشده"
         lines.append(
-            f"- {v['tracking']} | پلاک: {v['plate']} | {v['name']}\n"
+            f"- {v['tracking']} | پلاک: {v['plate']} | {v['name']} | یگان: {unit_name}\n"
             f"  مرحله فعلی: {stage['stage_name']} — {stage['next_step']}"
         )
     return "\n".join(lines)
@@ -692,6 +713,8 @@ def run_tool(name: str, arguments: str) -> str:
     args = json.loads(arguments or "{}")
     if name == "register_equipment":
         return register_equipment(args.get("plate", ""), args.get("name", ""), args.get("kind", ""), args.get("unit", ""), args.get("extra"))
+    if name == "set_equipment_unit":
+        return set_equipment_unit(args.get("plate", ""), args.get("unit", ""))
     if name == "search_vehicle":
         return search_vehicle(args.get("query", ""))
     if name == "register_evaluation":

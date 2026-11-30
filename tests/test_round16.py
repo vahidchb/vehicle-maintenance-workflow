@@ -70,7 +70,7 @@ class Round16Test(unittest.TestCase):
 
     def test_fault_registration_uses_bank(self):
         """ثبت خرابی اول در بانک جستجو می‌کند؛ مشابه را انتخاب و جدید را ثبت می‌کند."""
-        workflow.register_equipment_step("123", "سمند LX")
+        workflow.register_equipment_step("123", "سمند LX", unit="یگان اصفهان")
         ev1 = workflow.register_evaluation_step("123", "موتور", "ارزیابی اول")["tracking"]
         ev2 = workflow.register_evaluation_step("123", "موتور", "ارزیابی دوم")["tracking"]
         fault1 = workflow.register_fault_step(ev1, "خرابی سیلندر", "موتور")
@@ -86,7 +86,7 @@ class Round16Test(unittest.TestCase):
 
     def test_search_fault_bank_tool(self):
         """ابزار جستجوی بانک خرابی، ردیف همان خودرو را نشان می‌دهد."""
-        workflow.register_equipment_step("123", "سمند LX")
+        workflow.register_equipment_step("123", "سمند LX", unit="یگان اصفهان")
         ev = workflow.register_evaluation_step("123", "موتور", "ارزیابی")["tracking"]
         workflow.register_fault_step(ev, "خرابی سیلندر", "موتور")
         result = search_fault_bank("سیلندر", "سمند LX")
@@ -99,7 +99,7 @@ class Round16Test(unittest.TestCase):
         """ارزیابی مستقیم بعد از تجهیز می‌آید؛ تاریخ شمسی و ثبت‌کننده دارد."""
         result = workflow.register_evaluation_step("123", "موتور", "خلاصه")
         self.assertFalse(result["ok"])  # هنوز تجهیز نیست
-        workflow.register_equipment_step("123", "سمند LX")
+        workflow.register_equipment_step("123", "سمند LX", unit="یگان اصفهان")
         result = workflow.register_evaluation_step("123", "موتور", "خلاصه", note="توضیح")
         self.assertTrue(result["ok"])
         evaluation = store.get_evaluation(result["tracking"])
@@ -113,7 +113,7 @@ class Round16Test(unittest.TestCase):
     # --- درخواست چندخرابی ---
     def _make_two_faults(self):
         """سمند با یک ارزیابی و دو خرابی؛ (ev, flt1, flt2) برمی‌گرداند."""
-        workflow.register_equipment_step("123", "سمند LX")
+        workflow.register_equipment_step("123", "سمند LX", unit="یگان اصفهان")
         ev = workflow.register_evaluation_step("123", "موتور", "ارزیابی")["tracking"]
         flt1 = workflow.register_fault_step(ev, "خرابی سیلندر", "موتور")["tracking"]
         flt2 = workflow.register_fault_step(ev, "خرابی رادیاتور", "موتور")["tracking"]
@@ -217,7 +217,7 @@ class Round16Test(unittest.TestCase):
 
     def test_complete_moves_remaining_faults_to_system_evaluation(self):
         """بستن حکم کار: خرابی‌هایش رفع‌شده، باقی‌مانده‌ها به ارزیابی سیستمی می‌روند."""
-        workflow.register_equipment_step("123", "سمند LX")
+        workflow.register_equipment_step("123", "سمند LX", unit="یگان اصفهان")
         ev = workflow.register_evaluation_step("123", "موتور", "ارزیابی")["tracking"]
         flt1 = workflow.register_fault_step(ev, "خرابی سیلندر", "موتور")["tracking"]
         flt2 = workflow.register_fault_step(ev, "خرابی رادیاتور", "موتور")["tracking"]
