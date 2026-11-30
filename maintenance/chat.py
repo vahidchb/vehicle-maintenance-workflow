@@ -28,6 +28,11 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 از حرف کاربر بفهم در کدام مرحله هستیم و قدم بعدی را خودت انجام بده؛
 مثلا اگر گفت «فلان خودرو فلان خرابی دارد»، اول خودرو را جستجو کن،
 بعد ارزیابی ثبت کن، بعد خرابی را برایش ثبت کن.
+در هر پیام فقط یک بار به مدل می‌روی و ابزارها هم فقط همان یک دور اجرا
+می‌شوند؛ اگر کارت چند قدم دارد، فقط قدم اول را انجام بده و قدم بعدی را
+در جواب بگو تا کاربر «ادامه بده» بگوید. ابزار وابسته به نتیجه ابزار
+دیگر را در همان دور صدا نزن (مثلا خرابی را با شماره ارزیابی‌ای که هنوز
+ساخته نشده ثبت نکن).
 در هر دور فقط ابزارهای قدم فعلی را می‌بینی؛ اگر ابزاری را نداری،
 یعنی قدم قبلش هنوز انجام نشده — اول همان قدم را انجام بده.
 
@@ -126,7 +131,7 @@ def run_chat() -> None:
             prompt, memory, user_text
         )
 
-        # 2) و 3) مدل + ابزار، حداکثر 3 دور
+        # 2) و 3) مدل + ابزار — تک‌مرحله‌ای: یک فراخوانی مدل در هر پیام
         result = chat_one_turn(messages, active_plate=memory["active_plate"])
         print(f"\nبات: {result['reply']}")
 
@@ -261,6 +266,15 @@ def _refresh_active_plate(active_plate: str | None) -> None:
 def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict:
     """یک پیام کاربر را جواب بده؛ ابزار را هم در همین تابع مدیریت کن.
 
+    تک‌مرحله‌ای: در هر پیام فقط «یک بار» به مدل می‌رویم (یک فراخوانی
+    ask). اگر مدل ابزار خواست، همه ابزارهای همان دور اجرا می‌شوند و
+    نتیجه آخرین ابزار، جواب نهایی است (پیام‌های ابزار به فارسی نوشته
+    شده‌اند و شماره رهگیری و قدم بعدی را دارند). اگر کارت چند قدم دارد
+    (مثلا «ارزیابی ثبت کن و خرابی ثبت کن»)، قدم اول انجام می‌شود و
+    پیام ابزار می‌گوید قدم بعدی چیست — کاربر «ادامه بده» می‌گوید و
+    قدم بعدی در پیام بعد انجام می‌شود. این‌طوری هر جواب فقط یک
+    فراخوانی مدل طول می‌کشد و «در حال فکر کردن» کوتاه می‌شود.
+
     active_plate: پلاک خودروی فعلی سشن (از session_memory)؛ اگر داده نشد،
     پلاک از پیام کاربر یا از نتیجه ابزارهای همین دور پیدا می‌شود.
 
@@ -270,60 +284,55 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
     اگر در این دور، درخواست تعمیراتی آماده شده باشد، pending_confirmation پر است
     تا رابط کاربری پنجره تایید را نشان بدهد.
 
-    انتخاب ابزار: قبل از «هر» فراخوانی به مدل، زیرمجموعه ابزارها از اول
-    حساب می‌شود (tool_select) — پس اگر در دور اول پلاک مشخص شد
-    (مثلا جستجوی خودرو)، در دور دوم ابزار قدم بعدی همان خودرو هم
-    در دسترس مدل است و زنجیره چندقدمی نمی‌شکند.
+    انتخاب ابزار: قبل از فراخوانی به مدل، زیرمجموعه ابزارها از اول
+    حساب می‌شود (tool_select) — پس اگر در همین دور پلاک مشخص شد
+    (مثلا جستجوی خودرو)، ابزار قدم بعدی همان خودرو هم در دسترس مدل است.
     """
     # تاییدیه‌های قبلی را نگه دار تا فقط تاییدیه «جدید» این دور را برگردانیم
     seen_ids = {p["confirmation_id"] for p in store.list_pending_confirmations()}
 
-    for _ in range(3):  # حداکثر 3 بار ابزار
-        tools = tool_select.select_tools(messages, active_plate)
-        response = ask(messages, tools=tools)
-        msg = response.choices[0].message
-        messages.append(msg.model_dump(exclude_none=True))
+    tools = tool_select.select_tools(messages, active_plate)
+    response = ask(messages, tools=tools)
+    msg = response.choices[0].message
+    messages.append(msg.model_dump(exclude_none=True))
 
-        # اگر مدل ابزار نخواست، جواب نهایی همین است
-        if not msg.tool_calls:
-            _refresh_active_plate(active_plate)
-            return {"reply": msg.content or "",
-                    "pending_confirmation": _new_confirmation(seen_ids),
-                    "active_plate": active_plate or ""}
+    # اگر مدل ابزار نخواست، جواب نهایی همین است
+    if not msg.tool_calls:
+        _refresh_active_plate(active_plate)
+        return {"reply": msg.content or "",
+                "pending_confirmation": _new_confirmation(seen_ids),
+                "active_plate": active_plate or ""}
 
-        # اگر ابزار خواست، اجراش کن و نتیجه را به مکالمه اضافه کن
-        # (رکوردهای قبل از اجرا را نگه دار تا خرابی/ارزیابی «جدید» این دور را بشناسیم)
-        known_faults = {f["tracking"] for f in store.list_faults()}
-        known_evaluations = {e["tracking"] for e in store.list_evaluations()}
-        for call in msg.tool_calls:
-            print(f"[tool] {call.function.name} را صدا می‌زنم...")
-            result = run_tool(call.function.name, call.function.arguments)
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": call.id,
-                    "content": result,
-                }
-            )
-            # خودروی فعال را از همین فراخوانی به‌روز کن تا دور بعدی
-            # ابزارهای قدم بعدی همین خودرو را بگیرد.
-            found = tool_select.plate_from_tool_call(
-                call.function.name, call.function.arguments, result
-            )
-            if found is not None:
-                active_plate = found
+    # اگر ابزار خواست، اجراش کن و نتیجه را به مکالمه اضافه کن
+    # (رکوردهای قبل از اجرا را نگه دار تا خرابی/ارزیابی «جدید» این دور را بشناسیم)
+    known_faults = {f["tracking"] for f in store.list_faults()}
+    known_evaluations = {e["tracking"] for e in store.list_evaluations()}
+    last_result = ""
+    for call in msg.tool_calls:
+        print(f"[tool] {call.function.name} را صدا می‌زنم...")
+        last_result = run_tool(call.function.name, call.function.arguments)
+        messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": call.id,
+                "content": last_result,
+            }
+        )
+        # خودروی فعال را از همین فراخوانی به‌روز کن تا دور بعدی
+        # ابزارهای قدم بعدی همین خودرو را بگیرد.
+        found = tool_select.plate_from_tool_call(
+            call.function.name, call.function.arguments, last_result
+        )
+        if found is not None:
+            active_plate = found
 
-        # تایید خودکار: بعد از ثبت خرابی یا ارزیابی جدید، اگر خرابی بدون
-        # درخواست هست، تاییدیه را خودکار بساز تا مودال تایید باز شود
-        created = _auto_create_confirmations(known_faults, known_evaluations)
-        if created is not None:
-            messages.append({
-                "role": "system",
-                "content": "[تاییدیه خودکار] پنجره تایید درخواست تعمیراتی برای خرابی "
-                           f"{created['fault_id']} باز شد؛ کاربر آنجا تایید یا رد می‌کند.",
-            })
+    # تایید خودکار: بعد از ثبت خرابی یا ارزیابی جدید، اگر خرابی بدون
+    # درخواست هست، تاییدیه را خودکار بساز تا مودال تایید باز شود.
+    # پیام سیستمی‌اش را به مکالمه اضافه نمی‌کنیم — دور دومی نیست که
+    # مدل آن را بخواند؛ مودال از _new_confirmation پایین باز می‌شود.
+    _auto_create_confirmations(known_faults, known_evaluations)
 
     _refresh_active_plate(active_plate)
-    return {"reply": "متاسفم، نتوانستم جواب کامل بدهم.",
+    return {"reply": last_result,
             "pending_confirmation": _new_confirmation(seen_ids),
             "active_plate": active_plate or ""}
