@@ -190,6 +190,7 @@ CREATE TABLE IF NOT EXISTS fault_bank (
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     severity TEXT,
+    impact INTEGER,
     extra_data TEXT NOT NULL DEFAULT '{}',
     UNIQUE(vehicle_name, subsystem, title)
 );
@@ -387,7 +388,7 @@ def migrate(conn: sqlite3.Connection) -> None:
                         ("end_date", "TEXT NOT NULL DEFAULT ''"),
                         ("created_by", "TEXT NOT NULL DEFAULT 'شما'")],
         "pending_confirmations": [("fault_ids", "TEXT NOT NULL DEFAULT '[]'")],
-        "fault_bank": [("severity", "TEXT")],
+        "fault_bank": [("severity", "TEXT"), ("impact", "INTEGER")],
     }
     for table, columns in _new_columns.items():
         existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
@@ -404,6 +405,7 @@ def migrate(conn: sqlite3.Connection) -> None:
         " title TEXT NOT NULL,"
         " description TEXT NOT NULL DEFAULT '',"
         " severity TEXT,"
+        " impact INTEGER,"
         " extra_data TEXT NOT NULL DEFAULT '{}',"
         " UNIQUE(vehicle_name, subsystem, title)"
         ")"

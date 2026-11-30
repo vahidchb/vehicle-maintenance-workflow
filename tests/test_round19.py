@@ -6,10 +6,14 @@
 هر تست یک دیتابیس موقت تازه می‌سازد (set_db_path)، پس دیتابیس واقعی
 دست نمی‌خورد و هیچ فراخوانی به مدل (LLM) نمی‌شود — همه‌چیز قطعی است.
 
-قانون راوند ۱۹: دسته خرابی (عملیاتی ۵٪ / عملیاتی مشروط ۲۰٪ /
-غیر عملیاتی ۵۰٪) را مدل از روی شرح قضاوت می‌کند؛ آمادگی ارزیابی =
-۱۰۰ منهای مجموع تاثیر خرابی‌های بازش (کف صفر)؛ اگر حتی یک خرابی
-«غیر عملیاتی» باز باشد آمادگی حداکثر ۲۹٪ می‌شود؛ وضعیت = بدترین دسته.
+قانون راوند ۱۹ (اصلاح‌شده): دسته خرابی (عملیاتی / عملیاتی مشروط /
+غیر عملیاتی) و تاثیرش (چند درصد از آمادگی کم شود، ۰ تا ۱۰۰) را مدل
+از روی شرح و اینکه خرابی روی کدام جزء است قضاوت می‌کند — گیربکس/ترمز/
+موتور حیاتی‌اند و تاثیر زیاد می‌گیرند، چراغ/بدنه کم‌اهمیت‌اند و تاثیر
+کم. آمادگی ارزیابی = ۱۰۰ منهای مجموع تاثیر خرابی‌های بازش (کف صفر)؛
+اگر حتی یک خرابی «غیر عملیاتی» باز باشد آمادگی حداکثر ۲۹٪ می‌شود؛
+وضعیت = بدترین دسته. تاثیر ثابتِ هر دسته (۵/۲۰/۵۰) میان‌بر اشتباه
+راوند ۱۹ بود و حذف شد — عدد را مدل تعیین می‌کند.
 """
 import sqlite3
 import sys
@@ -52,7 +56,7 @@ class Round19Test(unittest.TestCase):
         """خرابی عملیاتی: ۹۵٪ و هنوز عملیاتی."""
         ev = self._make_evaluation()
         workflow.register_fault_step(ev, "خط و خش بدنه", "بدنه",
-                                     severity="عملیاتی")
+                                     severity="عملیاتی", impact=5)
         record = store.get_evaluation(ev)
         self.assertEqual(record["readiness"], 95)
         self.assertEqual(record["status"], "عملیاتی")
@@ -61,7 +65,7 @@ class Round19Test(unittest.TestCase):
         """خرابی عملیاتی مشروط: ۸۰٪ و وضعیت مشروط."""
         ev = self._make_evaluation()
         workflow.register_fault_step(ev, "نشتی کم روغن", "موتور",
-                                     severity="عملیاتی مشروط")
+                                     severity="عملیاتی مشروط", impact=20)
         record = store.get_evaluation(ev)
         self.assertEqual(record["readiness"], 80)
         self.assertEqual(record["status"], "عملیاتی مشروط")
@@ -70,7 +74,7 @@ class Round19Test(unittest.TestCase):
         """خرابی غیر عملیاتی: ۱۰۰-۵۰=۵۰ ولی سقف ۲۹٪ می‌خورد."""
         ev = self._make_evaluation()
         workflow.register_fault_step(ev, "ترمز نمی‌گیرد", "چرخ",
-                                     severity="غیر عملیاتی")
+                                     severity="غیر عملیاتی", impact=50)
         record = store.get_evaluation(ev)
         self.assertEqual(record["readiness"], 29)
         self.assertEqual(record["status"], "غیر عملیاتی")
@@ -79,11 +83,22 @@ class Round19Test(unittest.TestCase):
         """تاثیر خرابی‌ها جمع می‌شود؛ وضعیت = بدترین دسته."""
         ev = self._make_evaluation()
         workflow.register_fault_step(ev, "خط و خش بدنه", "بدنه",
-                                     severity="عملیاتی")
+                                     severity="عملیاتی", impact=5)
         workflow.register_fault_step(ev, "نشتی کم روغن", "موتور",
-                                     severity="عملیاتی مشروط")
+                                     severity="عملیاتی مشروط", impact=20)
         record = store.get_evaluation(ev)
         self.assertEqual(record["readiness"], 75)
+        self.assertEqual(record["status"], "عملیاتی مشروط")
+
+    def test_same_class_different_impacts(self):
+        """رفتار تازه اصلاح: دو خرابی هم‌دسته تاثیر متفاوت دارند — عدد را مدل می‌دهد، نه دسته."""
+        ev = self._make_evaluation()
+        workflow.register_fault_step(ev, "نشتی کم روغن", "موتور",
+                                     severity="عملیاتی مشروط", impact=20)
+        workflow.register_fault_step(ev, "صدای غیرعادی گیربکس", "گیربکس",
+                                     severity="عملیاتی مشروط", impact=35)
+        record = store.get_evaluation(ev)
+        self.assertEqual(record["readiness"], 45)
         self.assertEqual(record["status"], "عملیاتی مشروط")
 
     def test_readiness_floors_at_zero(self):
@@ -92,7 +107,7 @@ class Round19Test(unittest.TestCase):
         for i, desc in enumerate(["ترمز نمی‌گیرد", "موتور روشن نمی‌شود",
                                   "گیربکس قفل کرده"]):
             workflow.register_fault_step(ev, desc, "موتور",
-                                         severity="غیر عملیاتی")
+                                         severity="غیر عملیاتی", impact=50)
         record = store.get_evaluation(ev)
         self.assertEqual(record["readiness"], 0)
         self.assertEqual(record["status"], "غیر عملیاتی")
@@ -107,47 +122,63 @@ class Round19Test(unittest.TestCase):
         self.assertEqual(record["impact"], 5)
         self.assertEqual(store.get_evaluation(ev)["readiness"], 95)
 
-    # --- بانک خرابی دسته را به خاطر می‌سپارد ---
-    def test_bank_remembers_severity(self):
-        """دفعه دوم همان خرابی: دسته بانک می‌برد، نه قضاوت تازه."""
+    def test_impact_is_clamped_to_0_100(self):
+        """تاثیر بیرون از بازه ۰ تا ۱۰۰ به مرز برمی‌گردد."""
+        ev = self._make_evaluation()
+        big = store.add_fault(ev, "خرابی عجیب", "موتور",
+                              severity="غیر عملیاتی", impact=150)
+        self.assertEqual(big["impact"], 100)
+        small = store.add_fault(ev, "خرابی کوچک", "بدنه",
+                                severity="عملیاتی", impact=-10)
+        self.assertEqual(small["impact"], 0)
+        # آمادگی = ۱۰۰ − ۱۰۰ − ۰ = ۰
+        self.assertEqual(store.get_evaluation(ev)["readiness"], 0)
+
+    # --- بانک خرابی دسته و تاثیر را به خاطر می‌سپارد ---
+    def test_bank_remembers_severity_and_impact(self):
+        """دفعه دوم همان خرابی: دسته و تاثیر بانک می‌برند، نه قضاوت تازه."""
         ev = self._make_evaluation()
         first = workflow.register_fault_step(ev, "خرابی سیلندر", "موتور",
-                                             severity="عملیاتی مشروط")
+                                             severity="عملیاتی مشروط", impact=20)
         self.assertEqual(store.get_fault(first["tracking"])["severity"],
                          "عملیاتی مشروط")
+        self.assertEqual(store.get_fault(first["tracking"])["impact"], 20)
         second = workflow.register_fault_step(ev, "سیلندرش خرابه", "موتور",
-                                              severity="عملیاتی")
+                                              severity="عملیاتی", impact=5)
         record = store.get_fault(second["tracking"])
         self.assertEqual(record["severity"], "عملیاتی مشروط")
         self.assertEqual(record["impact"], 20)
 
     def test_bank_entry_stores_severity_on_create(self):
-        """ردیف تازه بانک، دسته‌اش را ذخیره می‌کند."""
+        """ردیف تازه بانک، دسته و تاثیرش را ذخیره می‌کند."""
         ev = self._make_evaluation()
         workflow.register_fault_step(ev, "خرابی سیلندر", "موتور",
-                                     severity="عملیاتی مشروط")
+                                     severity="عملیاتی مشروط", impact=20)
         entries = store.list_fault_bank("سمند LX", "موتور")
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["severity"], "عملیاتی مشروط")
+        self.assertEqual(entries[0]["impact"], 20)
 
     def test_old_bank_row_without_severity_gets_filled(self):
-        """ردیف قدیمی بانک بدون دسته: با اولین قضاوت تازه پر می‌شود."""
+        """ردیف قدیمی بانک بدون دسته و تاثیر: با اولین قضاوت تازه پر می‌شود."""
         entry, created = store.add_fault_bank_entry(
             "سمند LX", "موتور", "خرابی سیلندر")
         self.assertTrue(created)
         self.assertIsNone(entry["severity"])
+        self.assertIsNone(entry["impact"])
         ev = self._make_evaluation()
         workflow.register_fault_step(ev, "خرابی سیلندر", "موتور",
-                                     severity="غیر عملیاتی")
+                                     severity="غیر عملیاتی", impact=50)
         filled = store.get_fault_bank_entry(entry["tracking"])
         self.assertEqual(filled["severity"], "غیر عملیاتی")
+        self.assertEqual(filled["impact"], 50)
 
     # --- پیام و وضعیت فعلی خودرو ---
     def test_register_fault_message_reports_readiness(self):
         """پیام ثبت خرابی دسته و آمادگی تازه ارزیابی را می‌گوید."""
         ev = self._make_evaluation()
         result = workflow.register_fault_step(ev, "نشتی کم روغن", "موتور",
-                                              severity="عملیاتی مشروط")
+                                              severity="عملیاتی مشروط", impact=20)
         self.assertIn("دسته خرابی: عملیاتی مشروط", result["message"])
         self.assertIn("آمادگی فعلی ارزیابی: 80٪", result["message"])
         self.assertIn("وضعیت: عملیاتی مشروط", result["message"])
@@ -156,7 +187,7 @@ class Round19Test(unittest.TestCase):
         """آمادگی فعلی خودرو (آخرین ارزیابی‌اش) روی رکورد تجهیز می‌آید."""
         ev = self._make_evaluation()
         workflow.register_fault_step(ev, "ترمز نمی‌گیرد", "چرخ",
-                                     severity="غیر عملیاتی")
+                                     severity="غیر عملیاتی", impact=50)
         vehicle = store.get_vehicle("123")
         self.assertEqual(vehicle["readiness"], 29)
         self.assertEqual(vehicle["status"], "غیر عملیاتی")
@@ -175,9 +206,9 @@ class Round19Test(unittest.TestCase):
         workflow.register_equipment_step("123", "سمند LX", unit="یگان اصفهان")
         ev = workflow.register_evaluation_step("123", "موتور", "ارزیابی")["tracking"]
         flt1 = workflow.register_fault_step(
-            ev, "خرابی سیلندر", "موتور", severity="عملیاتی مشروط")["tracking"]
+            ev, "خرابی سیلندر", "موتور", severity="عملیاتی مشروط", impact=20)["tracking"]
         flt2 = workflow.register_fault_step(
-            ev, "خرابی موتور", "موتور", severity="غیر عملیاتی")["tracking"]
+            ev, "خرابی موتور", "موتور", severity="غیر عملیاتی", impact=50)["tracking"]
         pending = workflow.register_repair_request_step(ev, [flt1])
         req = workflow.confirm_repair_request_step(
             pending["confirmation_id"], True)["tracking"]
@@ -204,7 +235,7 @@ class Round19Test(unittest.TestCase):
         workflow.register_equipment_step("123", "سمند LX", unit="یگان اصفهان")
         ev = workflow.register_evaluation_step("123", "موتور", "ارزیابی")["tracking"]
         flt1 = workflow.register_fault_step(
-            ev, "خرابی سیلندر", "موتور", severity="عملیاتی مشروط")["tracking"]
+            ev, "خرابی سیلندر", "موتور", severity="عملیاتی مشروط", impact=20)["tracking"]
         pending = workflow.register_repair_request_step(ev, [flt1])
         req = workflow.confirm_repair_request_step(
             pending["confirmation_id"], True)["tracking"]
@@ -223,7 +254,7 @@ class Round19Test(unittest.TestCase):
         """گزارش آمادگی: هر خودرو یک ردیف با درصد، وضعیت و خرابی‌های باز."""
         ev1 = self._make_evaluation("123", "سمند LX")
         workflow.register_fault_step(ev1, "نشتی کم روغن", "موتور",
-                                     severity="عملیاتی مشروط")
+                                     severity="عملیاتی مشروط", impact=20)
         self._make_evaluation("456", "پژو")
         workflow.register_equipment_step("789", "پراید", "سواری",
                                          unit="یگان اصفهان")
@@ -242,7 +273,7 @@ class Round19Test(unittest.TestCase):
         """سابقه خودرو آمادگی ارزیابی و دسته خرابی را نشان می‌دهد."""
         ev = self._make_evaluation()
         workflow.register_fault_step(ev, "نشتی کم روغن", "موتور",
-                                     severity="عملیاتی مشروط")
+                                     severity="عملیاتی مشروط", impact=20)
         result = reports.run_report("vehicle_history", {"plate": "123"})
         details = [row["detail"] for row in result["rows"]]
         self.assertTrue(any("آمادگی 80٪ · عملیاتی مشروط" in d for d in details))
@@ -252,7 +283,7 @@ class Round19Test(unittest.TestCase):
         """خلاصه خودرو آمادگی فعلی را دارد."""
         ev = self._make_evaluation()
         workflow.register_fault_step(ev, "نشتی کم روغن", "موتور",
-                                     severity="عملیاتی مشروط")
+                                     severity="عملیاتی مشروط", impact=20)
         row = vehicle_context.refresh_vehicle_context("123")
         self.assertIn("آمادگی فعلی: 80٪ · عملیاتی مشروط", row["summary"])
 
@@ -276,16 +307,26 @@ class Round19Test(unittest.TestCase):
         old_fault = store.get_fault("FLT-001")
         self.assertEqual(old_fault["severity"], "عملیاتی")
         self.assertEqual(old_fault["impact"], 5)
+        # ستون تاثیر بانک هم اضافه شده (NULL برای ردیف قدیمی)
+        conn = sqlite3.connect(str(path2))
+        bank_columns = {row[1] for row in conn.execute("PRAGMA table_info(fault_bank)")}
+        conn.close()
+        self.assertIn("severity", bank_columns)
+        self.assertIn("impact", bank_columns)
 
     # --- ابزار ---
-    def test_register_fault_tool_requires_severity(self):
-        """ابزار register_fault دسته را اجباری می‌خواهد، با سه مقدار مجاز."""
+    def test_register_fault_tool_requires_severity_and_impact(self):
+        """ابزار register_fault دسته و تاثیر را اجباری می‌خواهد؛ تاثیر ۰ تا ۱۰۰."""
         tool = next(t for t in TOOLS
                     if t["function"]["name"] == "register_fault")
         params = tool["function"]["parameters"]
         self.assertIn("severity", params["required"])
+        self.assertIn("impact", params["required"])
         self.assertEqual(params["properties"]["severity"]["enum"],
                          ["عملیاتی", "عملیاتی مشروط", "غیر عملیاتی"])
+        self.assertEqual(params["properties"]["impact"]["type"], "integer")
+        self.assertEqual(params["properties"]["impact"]["minimum"], 0)
+        self.assertEqual(params["properties"]["impact"]["maximum"], 100)
 
     # --- seed ---
     def test_seed_readiness_values(self):

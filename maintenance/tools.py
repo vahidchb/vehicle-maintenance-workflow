@@ -85,7 +85,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "register_fault",
-            "description": "یک خرابی برای یک ارزیابی ثبت کن. شرح کوتاه کاربر کافی است؛ علت یا جزئیات لازم نیست. اول باید ارزیابی ثبت شده باشد. مشابه خرابی اول در بانک خرابی جستجو می‌شود؛ اگر نبود در بانک ثبت می‌شود. دسته خرابی (severity) را خودت از روی شرح قضاوت کن: «عملیاتی» تاثیر ناچیز روی عملکرد (خط و خش، چراغ راهنما)، «عملیاتی مشروط» تا حدی خطرناک و با شرط قابل استفاده (نشتی کم، صدای غیرعادی)، «غیر عملیاتی» کلا غیرقابل استفاده و حتما باید رفع شود (ترمز نمی‌گیرد، موتور روشن نمی‌شود).",
+            "description": "یک خرابی برای یک ارزیابی ثبت کن. شرح کوتاه کاربر کافی است؛ علت یا جزئیات لازم نیست. اول باید ارزیابی ثبت شده باشد. مشابه خرابی اول در بانک خرابی جستجو می‌شود؛ اگر نبود در بانک ثبت می‌شود. دسته خرابی (severity) و تاثیرش (impact) را خودت از روی شرح قضاوت کن: «عملیاتی» تاثیر ناچیز روی عملکرد (خط و خش، چراغ راهنما)، «عملیاتی مشروط» تا حدی خطرناک و با شرط قابل استفاده (نشتی کم، صدای غیرعادی)، «غیر عملیاتی» کلا غیرقابل استفاده و حتما باید رفع شود (ترمز نمی‌گیرد، موتور روشن نمی‌شود). تاثیر را از روی اینکه خرابی روی کدام جزء است تعیین کن: جزء حیاتی (ترمز، فرمان، گیربکس، موتور) تاثیر زیاد، جزء کم‌اهمیت (چراغ، بوق، بدنه) تاثیر کم.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -93,9 +93,10 @@ TOOLS = [
                     "description": {"type": "string", "description": "شرح کوتاه خرابی، همان‌طور که کاربر گفت"},
                     "subsystem": {"type": "string", "description": "زیرمجموعه، مثلا 'موتور' — اختیاری است؛ اگر کاربر نگفت خالی بگذار"},
                     "severity": {"type": "string", "enum": ["عملیاتی", "عملیاتی مشروط", "غیر عملیاتی"], "description": "دسته خرابی از روی تاثیرش روی عملکرد — قضاوت تو، نه حرف کاربر"},
+                    "impact": {"type": "integer", "minimum": 0, "maximum": 100, "description": "چند درصد از آمادگی کم شود (۰ تا ۱۰۰) — قضاوت تو از روی اهمیت جزء خراب: حیاتی زیاد، کم‌اهمیت کم"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
-                "required": ["evaluation_id", "description", "severity"],
+                "required": ["evaluation_id", "description", "severity", "impact"],
             },
         },
     },
@@ -449,10 +450,12 @@ def register_evaluation(plate: str, subsystem: str, summary: str, note: str = ""
 
 
 def register_fault(evaluation_id: str, description: str, subsystem: str = "",
-                   severity: str | None = None, extra: dict | None = None) -> str:
-    """قدم 3 workflow: خرابی ثبت کن. شرح کوتاه کافی است؛ علت نمی‌پرسیم. دسته را مدل قضاوت می‌کند."""
+                   severity: str | None = None, impact=None,
+                   extra: dict | None = None) -> str:
+    """قدم 3 workflow: خرابی ثبت کن. شرح کوتاه کافی است؛ علت نمی‌پرسیم. دسته و تاثیر را مدل قضاوت می‌کند."""
     return workflow.register_fault_step(
-        evaluation_id, description, subsystem, severity=severity, extra=extra)["message"]
+        evaluation_id, description, subsystem, severity=severity, impact=impact,
+        extra=extra)["message"]
 
 
 def search_fault_bank(query: str = "", vehicle_name: str = "", subsystem: str = "") -> str:
@@ -723,7 +726,7 @@ def run_tool(name: str, arguments: str) -> str:
     if name == "register_evaluation":
         return register_evaluation(args.get("plate", ""), args.get("subsystem", ""), args.get("summary", ""), args.get("note", ""), args.get("date"), args.get("extra"))
     if name == "register_fault":
-        return register_fault(args.get("evaluation_id", ""), args.get("description", ""), args.get("subsystem", ""), args.get("severity"), args.get("extra"))
+        return register_fault(args.get("evaluation_id", ""), args.get("description", ""), args.get("subsystem", ""), args.get("severity"), args.get("impact"), args.get("extra"))
     if name == "search_fault_bank":
         return search_fault_bank(args.get("query", ""), args.get("vehicle_name", ""), args.get("subsystem", ""))
     if name == "register_repair_request":

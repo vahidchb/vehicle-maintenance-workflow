@@ -367,17 +367,14 @@ def list_evaluations() -> list[dict]:
     return [_record(r) for r in rows]
 
 
-# --- دسته خرابی و آمادگی تجهیز (راوند ۱۹) ---
-# هر خرابی یک دسته دارد که تاثیرش روی عملکرد تجهیز را نشان می‌دهد؛
-# دسته را موقع ثبت خرابی، مدل از روی شرح کاربر قضاوت می‌کند (خودکار) و
-# بانک خرابی آن را به خاطر می‌سپارد تا دفعه بعد همان دسته تکرار شود.
-# تاثیر هر دسته ثابت است تا آمادگی قابل پیش‌بینی و قابل تست باشد:
-# عملیاتی ۵٪، عملیاتی مشروط ۲۰٪، غیر عملیاتی ۵۰٪.
-SEVERITY_IMPACT: dict[str, int] = {
-    "عملیاتی": 5,
-    "عملیاتی مشروط": 20,
-    "غیر عملیاتی": 50,
-}
+# --- دسته خرابی و آمادگی تجهیز (راوند ۱۹؛ اصلاح: تاثیر را مدل تعیین می‌کند) ---
+# هر خرابی یک دسته و یک تاثیر دارد: دسته را مدل از روی شرح کاربر قضاوت
+# می‌کند و تاثیر (چند درصد از آمادگی کم شود، ۰ تا ۱۰۰) را هم خودش از روی
+# اینکه خرابی روی کدام جزء است تعیین می‌کند (گیربکس/ترمز/موتور = حیاتی و
+# تاثیر زیاد؛ چراغ/بوق/بدنه = کم‌اهمیت و تاثیر کم). بانک خرابی دسته و
+# تاثیر را به خاطر می‌سپارد تا دفعه بعد همان خرابی همان‌ها را بگیرد.
+# تاثیر هیچ‌وقت از روی دسته حساب نمی‌شود — عدد ثابتِ هر دسته (۵/۲۰/۵۰)
+# میان‌بر اشتباه راوند ۱۹ بود و در اصلاح حذف شد.
 # اگر حتی یک خرابی «غیر عملیاتی» باز باشد، آمادگی حداکثر ۲۹٪ می‌شود.
 NON_OPERATIONAL_READINESS_CAP = 29
 _SEVERITY_ORDER: dict[str, int] = {
@@ -385,12 +382,22 @@ _SEVERITY_ORDER: dict[str, int] = {
     "عملیاتی مشروط": 1,
     "غیر عملیاتی": 2,
 }
+_SEVERITIES = frozenset(_SEVERITY_ORDER)
 
 
 def _clean_severity(severity: str | None) -> str | None:
     """دسته خرابی را یکنواخت کن؛ اگر معتبر نبود None بده."""
     clean = _normalize_name(severity) if severity else ""
-    return clean if clean in SEVERITY_IMPACT else None
+    return clean if clean in _SEVERITIES else None
+
+
+def _clean_impact(impact) -> int | None:
+    """تاثیر را به عدد ۰ تا ۱۰۰ برگردان؛ اگر عدد نبود None بده."""
+    try:
+        value = int(impact)
+    except (TypeError, ValueError):
+        return None
+    return max(0, min(100, value))
 
 
 def latest_readiness_by_plate() -> dict[str, dict]:
@@ -426,7 +433,8 @@ def recompute_evaluation_readiness(evaluation_id: str) -> dict | None:
     status = "عملیاتی"
     for fault in open_faults:
         severity = _clean_severity(fault.get("severity")) or "عملیاتی"
-        readiness -= SEVERITY_IMPACT[severity]
+        impact = _clean_impact(fault.get("impact"))
+        readiness -= impact if impact is not None else 5
         if _SEVERITY_ORDER[severity] > _SEVERITY_ORDER[status]:
             status = severity
     readiness = max(0, readiness)
@@ -445,7 +453,7 @@ def recompute_evaluation_readiness(evaluation_id: str) -> dict | None:
 # --- خرابی (قدم جدا، وصل به یک ارزیابی) ---
 def add_fault(evaluation_id: str, description: str, subsystem: str = "",
               bank_id: str = "", severity: str | None = None,
-              extra: dict | None = None) -> dict:
+              impact=None, extra: dict | None = None) -> dict:
     """یک خرابی برای یک ارزیابی ثبت کن؛ وضعیت اول: «باز».
 
     bank_id: ردیف بانک خرابی که این خرابی از آن آمده (اگر از بانک
@@ -453,10 +461,11 @@ def add_fault(evaluation_id: str, description: str, subsystem: str = "",
     ثبت می‌کند و بعد bank_id را می‌دهد.
 
     severity: دسته خرابی («عملیاتی» / «عملیاتی مشروط» / «غیر عملیاتی») —
-    قضاوت مدل از روی شرح کاربر. اگر ردیف بانک دسته‌ای داشته باشد، دسته
-    بانک می‌برد (بانک حافظه دسته‌بندی است)؛ اگر ردیف بانک دسته نداشت
-    (ردیف قدیمی)، دسته داده‌شده هم در خرابی و هم در بانک ذخیره می‌شود.
-    تاثیر (impact) از روی دسته حساب می‌شود، نه از روی حرف مدل.
+    قضاوت مدل از روی شرح کاربر. impact: تاثیر خرابی روی آمادگی (۰ تا ۱۰۰) —
+    قضاوت مدل از روی اینکه خرابی روی کدام جزء است. اگر ردیف بانک دسته یا
+    تاثیر داشته باشد، بانک می‌برد (بانک حافظه دسته‌بندی است)؛ اگر ردیف بانک
+    چیزی نداشت (ردیف قدیمی)، مقدار داده‌شده هم در خرابی و هم در بانک
+    ذخیره می‌شود. اگر هیچ‌کدام نبود، دسته «عملیاتی» و تاثیر ۵٪ پیش‌فرض است.
     بعد از ثبت، آمادگی و وضعیت ارزیابیِ مادر از اول حساب می‌شود و در
     رکورد برمی‌گردد (evaluation_readiness / evaluation_status).
     """
@@ -465,13 +474,23 @@ def add_fault(evaluation_id: str, description: str, subsystem: str = "",
         bank_entry = get_fault_bank_entry(bank_id) if bank_id else None
         bank_severity = (_clean_severity(bank_entry.get("severity"))
                          if bank_entry else None)
-        passed = _clean_severity(severity)
-        effective = bank_severity or passed or "عملیاتی"
-        if bank_entry is not None and bank_severity is None:
+        bank_impact = (_clean_impact(bank_entry.get("impact"))
+                       if bank_entry else None)
+        passed_severity = _clean_severity(severity)
+        passed_impact = _clean_impact(impact)
+        effective_severity = bank_severity or passed_severity or "عملیاتی"
+        if bank_impact is not None:
+            effective_impact = bank_impact
+        elif passed_impact is not None:
+            effective_impact = passed_impact
+        else:
+            effective_impact = 5
+        if bank_entry is not None and (bank_severity is None or bank_impact is None):
             with db.connect() as conn:
                 conn.execute(
-                    "UPDATE fault_bank SET severity = ? WHERE tracking = ?",
-                    (effective, bank_entry["tracking"]),
+                    "UPDATE fault_bank SET severity = COALESCE(severity, ?),"
+                    " impact = COALESCE(impact, ?) WHERE tracking = ?",
+                    (effective_severity, effective_impact, bank_entry["tracking"]),
                 )
         record = {
             "tracking": next_tracking("FLT"),
@@ -480,8 +499,8 @@ def add_fault(evaluation_id: str, description: str, subsystem: str = "",
             "description": description,
             "subsystem": subsystem,
             "status": "باز",
-            "severity": effective,
-            "impact": SEVERITY_IMPACT[effective],
+            "severity": effective_severity,
+            "impact": effective_impact,
             "bank_id": bank_id.strip().upper() if bank_id else "",
             "extra": _load_extra(_dump_extra(extra)),
         }
@@ -996,14 +1015,14 @@ def list_units() -> list[dict]:
 # --- بانک خرابی ---
 def add_fault_bank_entry(vehicle_name: str, subsystem: str, title: str,
                          vehicle_kind: str = "", description: str = "",
-                         severity: str | None = None,
+                         severity: str | None = None, impact=None,
                          extra: dict | None = None) -> tuple[dict, bool]:
     """یک خرابی را به بانک خرابی اضافه کن؛ اگر مشابهش بود همان را بده.
 
     خروجی (رکورد، ساخته_شد؟) است: اگر (نام خودرو، زیرمجموعه، عنوان)
     بعد از نرمال‌سازی تکراری بود، ردیف قبلی برمی‌گردد و ساخته_شد False
-    است — مشابه‌ها تجمیع می‌شوند، تکراری تولید نمی‌شود. دسته (severity)
-    فقط برای ردیف تازه ذخیره می‌شود؛ ردیف قدیمی دسته‌اش را نگه می‌دارد.
+    است — مشابه‌ها تجمیع می‌شوند، تکراری تولید نمی‌شود. دسته و تاثیر
+    فقط برای ردیف تازه ذخیره می‌شوند؛ ردیف قدیمی آن‌ها را نگه می‌دارد.
     """
     clean_title = _normalize_name(title)
     clean_name = _normalize_name(vehicle_name)
@@ -1020,16 +1039,17 @@ def add_fault_bank_entry(vehicle_name: str, subsystem: str, title: str,
             "title": clean_title,
             "description": description,
             "severity": _clean_severity(severity),
+            "impact": _clean_impact(impact),
             "extra": _load_extra(_dump_extra(extra)),
         }
         with db.connect() as conn:
             conn.execute(
                 "INSERT INTO fault_bank"
                 " (tracking, vehicle_name, vehicle_kind, subsystem, title,"
-                "  description, severity, extra_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "  description, severity, impact, extra_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (record["tracking"], record["vehicle_name"], record["vehicle_kind"],
                  record["subsystem"], record["title"], record["description"],
-                 record["severity"], _dump_extra(extra)),
+                 record["severity"], record["impact"], _dump_extra(extra)),
             )
         return record, True
 
