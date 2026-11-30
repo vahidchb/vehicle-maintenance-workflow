@@ -1,8 +1,23 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
 import { ApiService, ModuleInfo, PendingConfirmation, StageInfo } from './api.service';
 import { CarViewerComponent } from './car-viewer';
+
+// نرمال‌سازی متن جستجو: ارقام فارسی/عربی → لاتین، ي/ك عربی → ی/ک
+function normalizeSearch(text: string): string {
+  return (text ?? '')
+    .replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d).toString())
+    .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d).toString())
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .trim()
+    .toLowerCase();
+}
+
+// هر صفحه گاراژ چند کارت نشان می‌دهد — فقط کارت‌های همین صفحه رندر می‌شوند،
+// پس با زیاد شدن خودروها لود صفحه سبک می‌ماند (راوند ۱۸).
+const GARAGE_PAGE_SIZE = 6;
 
 interface ChatMessage {
   role: 'user' | 'bot';
@@ -245,6 +260,26 @@ export class App {
   garageRecords = signal<Record<string, Record<string, unknown>[]>>({});
   garageLoading = signal(false);
   garageError = signal('');
+  // جستجو و پیجینگ گاراژ (راوند ۱۸): متن جستجو و شماره صفحه
+  garageQuery = signal('');
+  garagePage = signal(1);
+  // تجهیزهای بعد از فیلتر جستجو (نام، پلاک یا یگان)
+  filteredVehicles = computed(() => {
+    const q = normalizeSearch(this.garageQuery());
+    const all = this.vehicles();
+    if (!q) return all;
+    return all.filter((v) =>
+      normalizeSearch(String(v['name'] ?? '')).includes(q) ||
+      normalizeSearch(String(v['plate'] ?? '')).includes(q) ||
+      normalizeSearch(String(v['unit_name'] ?? '')).includes(q));
+  });
+  // چند صفحه می‌شود (دست‌کم ۱) و کارت‌های صفحه فعلی
+  garageTotalPages = computed(() =>
+    Math.max(1, Math.ceil(this.filteredVehicles().length / GARAGE_PAGE_SIZE)));
+  pagedVehicles = computed(() => {
+    const start = (this.currentGaragePage() - 1) * GARAGE_PAGE_SIZE;
+    return this.filteredVehicles().slice(start, start + GARAGE_PAGE_SIZE);
+  });
   // خودروی انتخاب‌شده در گاراژ؛ وقتی set است، مودالش باز است
   selectedVehicle = signal<Record<string, unknown> | null>(null);
 
@@ -481,6 +516,40 @@ export class App {
   // لیست تجهیزها برای کارت‌های گاراژ
   vehicles(): Record<string, unknown>[] {
     return this.garageRecords()['equipment'] ?? [];
+  }
+
+  // جستجوی گاراژ: متن تازه → صفحه اول
+  onGarageQuery(value: string): void {
+    this.garageQuery.set(value ?? '');
+    this.garagePage.set(1);
+  }
+
+  // شماره صفحه فعلی، محدود به بازه معتبر (بعد از فیلتر ممکن است صفحه عوض شده باشد)
+  currentGaragePage(): number {
+    return Math.min(Math.max(1, this.garagePage()), this.garageTotalPages());
+  }
+
+  setGaragePage(page: number): void {
+    this.garagePage.set(Math.min(Math.max(1, page), this.garageTotalPages()));
+  }
+
+  prevGaragePage(): void {
+    this.setGaragePage(this.currentGaragePage() - 1);
+  }
+
+  nextGaragePage(): void {
+    this.setGaragePage(this.currentGaragePage() + 1);
+  }
+
+  // شماره صفحه‌های دکمه‌های پیجینگ — پنجره ۵ تایی دور صفحه فعلی
+  garagePageNumbers(): number[] {
+    const total = this.garageTotalPages();
+    const current = this.currentGaragePage();
+    const start = Math.max(1, Math.min(current - 2, total - 4));
+    const end = Math.min(total, start + 4);
+    const pages: number[] = [];
+    for (let p = start; p <= end; p++) pages.push(p);
+    return pages;
   }
 
   // عکس خودرو بر اساس نام ثبت‌شده؛ فایل‌ها در frontend/public هستند
