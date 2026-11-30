@@ -52,7 +52,8 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "search_vehicle",
-            "description": "یک خودرو را با پلاک یا نام جستجو کن؛ مرحله فعلی workflow آن را هم نشان می‌دهد.",
+            "description": ("یک خودرو را با پلاک یا نام جستجو کن؛ مرحله فعلی workflow آن را هم نشان می‌دهد. "
+                            "اگر پلاک کامل را بدهی فقط همان خودرو برمی‌گردد."),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -460,6 +461,25 @@ def _matches(record: dict, query: str, fields: list[str]) -> bool:
     return False
 
 
+# ارقام فارسی/عربی → لاتین، برای مقایسه پلاک‌ها
+_FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+
+
+def _normalize_plate(text: str) -> str:
+    """پلاک را یکدست کن: ارقام فارسی/عربی به لاتین، ي/ك به ی/ک، بدون فاصله."""
+    return (text or "").strip().translate(_FA_DIGITS).replace("ي", "ی").replace("ك", "ک").replace(" ", "")
+
+
+def _exact_plate(records: list[dict], query: str) -> list[dict]:
+    """اگر پرسمان دقیقاً یک پلاک باشد، فقط رکوردهای همان پلاک را برگردان؛
+    وگرنه لیست خالی (تا جستجوی زیررشته‌ای مثل قبل کار کند)."""
+    normalized = _normalize_plate(query)
+    if not normalized:
+        return []
+    return [r for r in records
+            if _normalize_plate(str(r.get("plate", "") or "")) == normalized]
+
+
 # --- ابزارهای ثبت: فقط پیام workflow را برمی‌گردانند ---
 def register_equipment(plate: str, name: str, kind: str = "", unit: str = "",
                        extra: dict | None = None) -> str:
@@ -656,8 +676,14 @@ def run_report(report: str = "", plate: str = "", work_order: str = "", sql: str
 
 # --- ابزارهای جستجو در حافظه ---
 def search_vehicle(query: str) -> str:
-    """خودرو را با پلاک یا نام پیدا کن و مرحله فعلی‌اش را هم بگو."""
-    found = [v for v in store.list_vehicles() if _matches(v, query, ["plate", "name", "kind"])]
+    """خودرو را با پلاک یا نام پیدا کن و مرحله فعلی‌اش را هم بگو.
+
+    اگر پرسمان دقیقاً یک پلاک باشد (مثلا «10») فقط همان خودرو برمی‌گردد،
+    نه لیستی از پلاک‌های شامل آن عدد (۱۰ نباید «100» و «101» را بیاورد).
+    """
+    vehicles = store.list_vehicles()
+    found = _exact_plate(vehicles, query) or \
+        [v for v in vehicles if _matches(v, query, ["plate", "name", "kind"])]
     if not found:
         return "خودرویی پیدا نشد. اگر جدید است، اول با شماره پلاک ثبتش کن."
     lines = []
@@ -673,7 +699,8 @@ def search_vehicle(query: str) -> str:
 
 def search_repair_request(query: str) -> str:
     """درخواست‌های تعمیراتی را جستجو کن."""
-    found = [r for r in store.list_requests()
+    requests = store.list_requests()
+    found = _exact_plate(requests, query) or [r for r in requests
              if _matches(r, query, ["tracking", "plate", "description", "status"])]
     if not found:
         return "درخواست تعمیراتی‌ای پیدا نشد."
@@ -688,7 +715,8 @@ def search_repair_request(query: str) -> str:
 
 def search_evaluation(query: str) -> str:
     """ارزیابی‌ها را جستجو کن."""
-    found = [e for e in store.list_evaluations()
+    evaluations = store.list_evaluations()
+    found = _exact_plate(evaluations, query) or [e for e in evaluations
              if _matches(e, query, ["tracking", "plate", "summary", "subsystem", "date"])]
     if not found:
         return "ارزیابی‌ای پیدا نشد."

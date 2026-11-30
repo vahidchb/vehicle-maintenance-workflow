@@ -183,13 +183,16 @@
           <button class="btn-primary" (click)="addEquipment()">ثبت اولین تجهیز</button>
         </div>
       } @else {
-        <!-- جستجوی گاراژ: نام خودرو، پلاک یا یگان (راوند ۱۸) -->
-        <div class="garage-search">
-          <svg class="garage-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-          <input class="garage-search-input" type="search" placeholder="جستجو با نام خودرو، پلاک یا یگان…" [value]="garageQuery()" (input)="onGarageQuery($any($event.target).value)" />
-          @if (garageQuery()) {
-            <button class="garage-search-clear" type="button" (click)="onGarageQuery('')" aria-label="پاک کردن جستجو">✕</button>
-          }
+        <!-- جستجوی گاراژ: نام خودرو، پلاک یا یگان (راوند ۱۸) + رفرش دستی -->
+        <div class="garage-toolbar">
+          <div class="garage-search">
+            <svg class="garage-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+            <input class="garage-search-input" type="search" placeholder="جستجو با نام خودرو، پلاک یا یگان…" [value]="garageQuery()" (input)="onGarageQuery($any($event.target).value)" />
+            @if (garageQuery()) {
+              <button class="garage-search-clear" type="button" (click)="onGarageQuery('')" aria-label="پاک کردن جستجو">✕</button>
+            }
+          </div>
+          <button class="garage-refresh" type="button" (click)="loadGarage()" [disabled]="garageLoading()" title="به‌روزرسانی دستی اطلاعات گاراژ" aria-label="به‌روزرسانی گاراژ">↻</button>
         </div>
         @if (filteredVehicles().length === 0) {
           <div class="empty-state">
@@ -201,7 +204,7 @@
         } @else {
           <div class="vehicle-grid">
             @for (v of pagedVehicles(); track v['tracking']) {
-              <button class="vehicle-card" (click)="openVehicle(v)">
+              <div class="vehicle-card" role="button" tabindex="0" (click)="openVehicle(v)" (keydown.enter)="openVehicle(v)">
                 <img class="vehicle-thumb" [src]="carImageFor(v['name'] + '')" (error)="onCarImageError($event)" [alt]="v['name']" />
                 <span class="vehicle-plate">{{ v['plate'] }}</span>
                 <span class="vehicle-name">{{ v['name'] }}@if (v['kind']) { · {{ v['kind'] }} }</span>
@@ -215,7 +218,11 @@
                   <span class="tracking">{{ v['tracking'] }}</span>
                   <span class="stage-badge">{{ stageForPlate(v['plate'] + '').name }}</span>
                 </span>
-              </button>
+                <span class="vehicle-actions">
+                  <button type="button" class="vehicle-action" (click)="registerEvaluationFor(v['plate'] + ''); $event.stopPropagation()">ثبت ارزیابی</button>
+                  <button type="button" class="vehicle-action" (click)="registerFaultFor(v['plate'] + ''); $event.stopPropagation()">ثبت خرابی</button>
+                </span>
+              </div>
             }
           </div>
           <!-- پیجینگ: فقط کارت‌های همین صفحه رندر می‌شوند -->
