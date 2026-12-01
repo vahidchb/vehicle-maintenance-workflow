@@ -261,9 +261,17 @@ def get_vehicle(plate: str) -> dict | None:
     if row is None:
         return None
     record = _record(row)
-    latest = latest_readiness_by_plate().get(record["plate"], {})
-    record["readiness"] = latest.get("readiness")
-    record["status"] = latest.get("status")
+    # آمادگی/وضعیت از آخرین ارزیابی همین پلاک — یک کوئری با ایندکس پلاک.
+    # قبلاً latest_readiness_by_plate() صدا زده می‌شد که کل جدول ارزیابی
+    # (۶ میلیون ردیف) را می‌خواند؛ برای یک پلاک لازم نیست (راوند ۲۴).
+    with db.connect() as conn:
+        latest = conn.execute(
+            "SELECT readiness, status FROM evaluations WHERE plate = ? "
+            "ORDER BY rowid DESC LIMIT 1",
+            (record["plate"],),
+        ).fetchone()
+    record["readiness"] = latest["readiness"] if latest else None
+    record["status"] = latest["status"] if latest else None
     return record
 
 
@@ -281,6 +289,272 @@ def list_vehicles() -> list[dict]:
         record["readiness"] = latest.get("readiness")
         record["status"] = latest.get("status")
     return records
+
+
+# --- تعداد رکوردهای ماژول‌ها (راوند ۲۳: آمار صفحه خانه) ---
+# فقط COUNT(*) — بدون خواندن ردیف‌ها. قبلاً /api/modules برای شمارش،
+# کل لیست هر ماژول را می‌خواند (len(list_fn()))؛ با ۶ میلیون ارزیابی
+# جواب چند گیگابایت JSON می‌شد و صفحه خانه صفر نشان می‌داد.
+_MODULE_TABLES = {
+    "equipment": "equipment",
+    "inspections": "inspections",
+    "evaluations": "evaluations",
+    "faults": "faults",
+    "requests": "repair_requests",
+    "work_orders": "work_orders",
+    "fault_bank": "fault_bank",
+    "units": "units",
+    "garages": "garages",
+    "personnel": "personnel",
+}
+
+
+def count_module_records(key: str) -> int:
+    """تعداد رکوردهای یک ماژول را با COUNT(*) برگردان (سریع، بدون لیست)."""
+    # نام جدول فقط از همین دیکشنری سفید می‌آید، نه از ورودی کاربر.
+    table = _MODULE_TABLES[key]  # KeyError برای کلید نامعتبر
+    with db.connect() as conn:
+        return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+
+# --- پیجینگ سمت سرور + تاریخچه یک پلاک (راوند ۲۴) ---
+# قبلاً گرید و گاراژ برای نمایش، کل جدول را می‌خواندند (list_fn بدون
+# LIMIT)؛ با ۵۰۰ هزار تجهیز و ۶ میلیون ارزیابی، صفحه گاراژ هیچ‌وقت
+# لود نمی‌شد. حالا فقط همین صفحه + تعداد کل خوانده می‌شود.
+_PAGE_SIZE_DEFAULT = 10
+_PAGE_SIZE_MAX = 100
+
+# نام مرحله بعدی هر خودرو، برای بج کارت گاراژ — همان کلید/نام‌های
+# stageForPlate سمت فرانت‌اند (منطق ساده، نه current_stage کامل workflow).
+_STAGE_NAMES = {
+    "evaluation": "ثبت ارزیابی",
+    "fault": "ثبت خرابی",
+    "repair_request": "ثبت درخواست تعمیراتی",
+    "approval": "تایید درخواست",
+    "work_order": "ثبت حکم کار",
+}
+
+_Q_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+
+
+def _normalize_search_query(text: str) -> str:
+    """متن جستجو را یکنواخت کن: ارقام فارسی/عربی → لاتین، ي/ك عربی → ی/ک."""
+    return (text or "").strip().translate(_Q_DIGITS).replace("ي", "ی").replace("ك", "ک").lower()
+
+
+def _search_variants(q: str) -> list[str]:
+    """گونه‌های متن جستجو برای LIKE: نرمال (ارقام لاتین، ی/ک فارسی) +
+    ارقام فارسی (برای مقادیر ذخیره‌شده با ارقام فارسی) + حروف عربی
+    (برای مقادیر ذخیره‌شده با ي/ك عربی)."""
+    base = _normalize_search_query(q)
+    variants = [base]
+    fa_digits = base.translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
+    if fa_digits != base:
+        variants.append(fa_digits)
+    arabic = base.replace("ی", "ي").replace("ک", "ك")
+    if arabic != base:
+        variants.append(arabic)
+    return variants
+
+
+def _like_param(variant: str) -> str:
+    """یک گونه جستجو را به الگوی LIKE تبدیل کن (٪ و _ کاربر wildcard نشوند)."""
+    escaped = variant.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _equipment_search_where(q: str | None) -> tuple[str, list]:
+    """شرط WHERE جستجوی تجهیز (نام/پلاک/یگان) + پارامترهایش."""
+    if not (q or "").strip():
+        return "", []
+    terms: list[str] = []
+    params: list = []
+    for col in ("e.name", "e.plate", "u.name"):
+        for variant in _search_variants(q):
+            terms.append(f"{col} LIKE ? ESCAPE '\\'")
+            params.append(_like_param(variant))
+    return "WHERE (" + " OR ".join(terms) + ")", params
+
+
+def _clamp_page(page, page_size) -> tuple[int, int]:
+    """شماره صفحه و اندازه صفحه را به بازه معتبر ببر (پیش‌فرض ۱۰، سقف ۱۰۰)."""
+    try:
+        page = int(page)
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        page_size = int(page_size)
+    except (TypeError, ValueError):
+        page_size = _PAGE_SIZE_DEFAULT
+    return max(1, page), min(max(1, page_size), _PAGE_SIZE_MAX)
+
+
+def _open_counts_for_plates(conn, plates: list[str]) -> dict[str, dict[str, int]]:
+    """تعداد درخواست باز و حکم کار باز چند پلاک — دو کوئری دسته‌ای.
+
+    «باز» برای درخواست یعنی وضعیت «در انتظار تایید» (تایید شده و رد
+    شده باز نیستند) و برای حکم کار یعنی وضعیت «باز» (بسته شده و لغو
+    شده باز نیستند). پلاک بدون مورد باز → صفر.
+    """
+    if not plates:
+        return {}
+    placeholders = ",".join("?" for _ in plates)
+    req = {r["plate"]: r["n"] for r in conn.execute(
+        f"SELECT plate, COUNT(*) AS n FROM repair_requests"
+        f" WHERE plate IN ({placeholders})"
+        " AND status = 'در انتظار تایید' GROUP BY plate",
+        plates)}
+    wo = {r["plate"]: r["n"] for r in conn.execute(
+        f"SELECT plate, COUNT(*) AS n FROM work_orders"
+        f" WHERE plate IN ({placeholders})"
+        " AND status = 'باز' GROUP BY plate",
+        plates)}
+    return {plate: {"open_requests": req.get(plate, 0),
+                    "open_work_orders": wo.get(plate, 0)}
+            for plate in plates}
+
+
+def _stage_map_for_plates(conn, plates: list[str]) -> dict[str, str]:
+    """مرحله فعلی چند پلاک — با چهار کوئری دسته‌ای (همه با ایندکس پلاک).
+
+    همان منطق ساده stageForPlate سمت فرانت‌اند: بدون ارزیابی → ثبت
+    ارزیابی؛ خرابی بدون درخواست → ثبت خرابی؛ آخرین درخواست تاییدنشده →
+    ثبت درخواست؛ درخواست تاییدشده بدون حکم کار → تایید درخواست؛ آخرین
+    حکم کار بسته‌شده → ثبت ارزیابی؛ وگرنه ثبت حکم کار.
+    """
+    if not plates:
+        return {}
+    placeholders = ",".join("?" for _ in plates)
+    has_eval = {r["plate"] for r in conn.execute(
+        f"SELECT plate FROM evaluations WHERE plate IN ({placeholders}) GROUP BY plate",
+        plates)}
+    has_fault = {r["plate"] for r in conn.execute(
+        f"SELECT plate FROM faults WHERE plate IN ({placeholders}) GROUP BY plate",
+        plates)}
+    latest_req = {r["plate"]: r["status"] for r in conn.execute(
+        f"SELECT plate, status FROM repair_requests WHERE plate IN ({placeholders})"
+        f" AND rowid IN (SELECT MAX(rowid) FROM repair_requests"
+        f" WHERE plate IN ({placeholders}) GROUP BY plate)",
+        plates + plates)}
+    latest_wo = {r["plate"]: r["status"] for r in conn.execute(
+        f"SELECT plate, status FROM work_orders WHERE plate IN ({placeholders})"
+        f" AND rowid IN (SELECT MAX(rowid) FROM work_orders"
+        f" WHERE plate IN ({placeholders}) GROUP BY plate)",
+        plates + plates)}
+    out: dict[str, str] = {}
+    for plate in plates:
+        if plate not in has_eval:
+            key = "evaluation"
+        elif plate not in has_fault and plate not in latest_req:
+            key = "evaluation"
+        elif plate in has_fault and plate not in latest_req:
+            key = "fault"
+        elif latest_req.get(plate) != "تایید شده":
+            key = "repair_request"
+        elif plate not in latest_wo:
+            key = "approval"
+        elif latest_wo.get(plate) == "بسته شده":
+            key = "evaluation"
+        else:
+            key = "work_order"
+        out[plate] = key
+    return out
+
+
+def _list_vehicles_page(page: int, page_size: int, q: str | None):
+    """یک صفحه تجهیز + تعداد کل — با جوین یگان، آمادگی/وضعیت و مرحله.
+
+    آمادگی و وضعیت از آخرین ارزیابی همان پلاک می‌آیند (دو ساب‌کوئری
+    همبسته با ایندکس پلاک — فقط برای ردیف‌های همین صفحه حساب می‌شوند،
+    نه برای کل جدول). مرحله هم با _stage_map_for_plates دسته‌ای است.
+    """
+    where, params = _equipment_search_where(q)
+    with db.connect() as conn:
+        total = conn.execute(
+            "SELECT COUNT(*) FROM equipment e "
+            "LEFT JOIN units u ON u.code = e.unit_code " + where,
+            params).fetchone()[0]
+        rows = conn.execute(
+            "SELECT e.*, u.name AS unit_name, "
+            "(SELECT ev.readiness FROM evaluations ev WHERE ev.plate = e.plate "
+            "  ORDER BY ev.rowid DESC LIMIT 1) AS readiness, "
+            "(SELECT ev.status FROM evaluations ev WHERE ev.plate = e.plate "
+            "  ORDER BY ev.rowid DESC LIMIT 1) AS status "
+            "FROM equipment e LEFT JOIN units u ON u.code = e.unit_code "
+            + where + " ORDER BY e.rowid LIMIT ? OFFSET ?",
+            params + [page_size, (page - 1) * page_size]).fetchall()
+        records = [_record(r) for r in rows]
+        stage_map = _stage_map_for_plates(conn, [r["plate"] for r in records])
+        open_map = _open_counts_for_plates(conn, [r["plate"] for r in records])
+        for record in records:
+            key = stage_map.get(record["plate"], "evaluation")
+            record["stage_key"] = key
+            record["stage_name"] = _STAGE_NAMES[key]
+            counts = open_map.get(record["plate"],
+                                  {"open_requests": 0, "open_work_orders": 0})
+            record["open_requests"] = counts["open_requests"]
+            record["open_work_orders"] = counts["open_work_orders"]
+    return page, page_size, total, records
+
+
+def list_records_page(key: str, page: int = 1, page_size: int = 10,
+                      q: str | None = None):
+    """یک صفحه از رکوردهای یک ماژول + تعداد کل (راوند ۲۴).
+
+    فقط همین صفحه خوانده می‌شود؛ قبلاً گرید/گاراژ کل جدول را می‌خواندند.
+    برمی‌گرداند (page, page_size, total, records). q فقط برای تجهیزها
+    (نام/پلاک/یگان)؛ برای بقیه ماژول‌ها نادیده گرفته می‌شود.
+    """
+    page, page_size = _clamp_page(page, page_size)
+    table = _MODULE_TABLES[key]  # KeyError برای کلید نامعتبر
+    if key == "equipment":
+        return _list_vehicles_page(page, page_size, q)
+    with db.connect() as conn:
+        total = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        rows = conn.execute(
+            f"SELECT * FROM {table} ORDER BY rowid LIMIT ? OFFSET ?",
+            (page_size, (page - 1) * page_size)).fetchall()
+    return page, page_size, total, [_record(r) for r in rows]
+
+
+def vehicle_history(plate: str) -> dict | None:
+    """تاریخچه کامل یک پلاک — DTO برای مودال گاراژ و لودر کانتکس چت.
+
+    دیکشنری ساده برمی‌گرداند: تجهیز (با نام یگان + آمادگی/وضعیت آخرین
+    ارزیابی + مرحله فعلی) + بازدیدها + ارزیابی‌ها + خرابی‌ها +
+    درخواست‌ها + حکم‌کارهای همان پلاک. همه کوئری‌ها با ایندکس پلاک؛
+    هیچ جدول کاملی خوانده نمی‌شود. پلاک ناشناس → None.
+    """
+    plate = (plate or "").strip()
+    if not plate:
+        return None
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT e.*, u.name AS unit_name FROM equipment e "
+            "LEFT JOIN units u ON u.code = e.unit_code WHERE e.plate = ?",
+            (plate,)).fetchone()
+        if row is None:
+            return None
+        vehicle = _record(row)
+        latest = conn.execute(
+            "SELECT readiness, status FROM evaluations WHERE plate = ? "
+            "ORDER BY rowid DESC LIMIT 1", (plate,)).fetchone()
+        vehicle["readiness"] = latest["readiness"] if latest else None
+        vehicle["status"] = latest["status"] if latest else None
+        stage_key = _stage_map_for_plates(conn, [plate]).get(plate, "evaluation")
+        vehicle["stage_key"] = stage_key
+        vehicle["stage_name"] = _STAGE_NAMES[stage_key]
+        out: dict = {"vehicle": vehicle}
+        for key, table in [("inspections", "inspections"),
+                           ("evaluations", "evaluations"),
+                           ("faults", "faults"),
+                           ("requests", "repair_requests"),
+                           ("work_orders", "work_orders")]:
+            rows = conn.execute(
+                f"SELECT * FROM {table} WHERE plate = ? ORDER BY rowid",
+                (plate,)).fetchall()
+            out[key] = [_record(r) for r in rows]
+    return out
 
 
 # --- بازدید ---

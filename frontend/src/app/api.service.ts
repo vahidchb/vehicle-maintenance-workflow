@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpResponse } from '@angular/common/http';
+import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
 export interface ChatReply {
@@ -72,7 +72,22 @@ export interface ModulesResponse {
 export interface RecordsResponse {
   module: string;
   name: string;
+  // پیجینگ سمت سرور (راوند ۲۴): فقط همین صفحه + تعداد کل
+  total: number;
+  page: number;
+  page_size: number;
   records: Record<string, unknown>[];
+}
+
+// تاریخچه کامل یک پلاک — DTO از /api/vehicles/{plate}/history
+// (راوند ۲۴): تجهیز + همه سوابق همان پلاک، برای مودال گاراژ.
+export interface VehicleHistory {
+  vehicle: Record<string, unknown>;
+  inspections: Record<string, unknown>[];
+  evaluations: Record<string, unknown>[];
+  faults: Record<string, unknown>[];
+  requests: Record<string, unknown>[];
+  work_orders: Record<string, unknown>[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -112,7 +127,16 @@ export class ApiService {
     return this.http.get<ModulesResponse>(`${this.base}/modules`);
   }
 
-  getRecords(moduleKey: string): Observable<RecordsResponse> {
-    return this.http.get<RecordsResponse>(`${this.base}/records/${moduleKey}`);
+  // یک صفحه از رکوردهای ماژول (راوند ۲۴: پیجینگ سمت سرور)؛
+  // q فقط برای تجهیزها (نام/پلاک/یگان).
+  getRecords(moduleKey: string, page = 1, pageSize = 10, q?: string): Observable<RecordsResponse> {
+    let params = new HttpParams().set('page', page).set('page_size', pageSize);
+    if (q) params = params.set('q', q);
+    return this.http.get<RecordsResponse>(`${this.base}/records/${moduleKey}`, { params });
+  }
+
+  // تاریخچه کامل یک پلاک، برای مودال گاراژ
+  getVehicleHistory(plate: string): Observable<VehicleHistory> {
+    return this.http.get<VehicleHistory>(`${this.base}/vehicles/${encodeURIComponent(plate)}/history`);
   }
 }

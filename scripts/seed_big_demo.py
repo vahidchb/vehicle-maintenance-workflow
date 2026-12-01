@@ -24,15 +24,15 @@
 
 اجرا (از ریشه پروژه، با venv فعال):
     python scripts/seed_big_demo.py
-    python scripts/seed_big_demo.py --equipment 1000        # تست کوچک اول
-    python scripts/seed_big_demo.py --clean                  # پاک کردن دموی قبلی
+    python scripts/seed_big_demo.py --equipment 1000        # تست کوچک اول (چند ثانیه)
+    python scripts/seed_big_demo.py --clean                  # اجرای کامل؛ تست قبلی پاک می‌شود
     python scripts/seed_big_demo.py --db data/other.db      # فایل دیگر
 
 **هشدار مهم:**
 - پیش‌فرض، فایل `data/demo-big.db` ساخته می‌شود — **نه** دیتابیس واقعی
   (`data/maintenance.db`). دیتای واقعی‌ات دست نمی‌خورد.
 - برای اینکه بک‌اند با این دیتابیس بالا بیاید:
-  `set VEHICLE_DB_PATH=data\\demo-big.db` (در همان ترمینال) بعد
+  `$env:VEHICLE_DB_PATH = "data\\demo-big.db"` (پاورشل، در همان ترمینال) بعد
   `python -m uvicorn api:app --reload --port 8000`
 - اجرای کامل (۵۰۰ هزار تجهیز) حدود **۱۵ تا ۳۰ دقیقه** طول می‌کشد و
   فایل دیتابیس حدود **۲ تا ۴ گیگابایت** می‌شود؛ اول با

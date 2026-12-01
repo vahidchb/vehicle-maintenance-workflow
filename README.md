@@ -393,9 +393,9 @@ python -m unittest discover -s tests -v
 `--equipment 1000` تست کن. دیتای واقعی دست نمی‌خورد؛ برای استفاده:
 
 ```bash
-python scripts/seed_big_demo.py --equipment 1000   # تست کوچک
-python scripts/seed_big_demo.py                     # کامل
-set VEHICLE_DB_PATH=data\demo-big.db                # ویندوز، در همان ترمینال
+python scripts/seed_big_demo.py --equipment 1000   # تست کوچک (چند ثانیه)
+python scripts/seed_big_demo.py --clean             # کامل؛ تست قبلی پاک می‌شود
+$env:VEHICLE_DB_PATH = "data\demo-big.db"           # پاورشل، در همان ترمینال
 python -m uvicorn api:app --reload --port 8000
 ```
 

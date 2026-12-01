@@ -217,10 +217,15 @@ def confirm_repair_request(req: ConfirmRequest):
 
 @app.get("/api/modules")
 def modules():
-    """همه ماژول‌ها را با تعداد رکورد و مراحل workflow برگردان."""
+    """همه ماژول‌ها را با تعداد رکورد و مراحل workflow برگردان.
+
+    تعداد با COUNT(*) خوانده می‌شود، نه با خواندن لیست کامل — با
+    ۶ میلیون ارزیابی، len(list_fn()) جواب چند گیگابایتی می‌ساخت.
+    """
     return {
         "modules": [
-            {"key": m["key"], "name": m["name"], "count": len(m["list_fn"]())}
+            {"key": m["key"], "name": m["name"],
+             "count": store.count_module_records(m["key"])}
             for m in MODULES
         ],
         "stages": WORKFLOW_STAGES,
@@ -228,10 +233,28 @@ def modules():
 
 
 @app.get("/api/records/{module_key}")
-def records(module_key: str):
-    """رکوردهای یک ماژول را برای گرید برگردان."""
+def records(module_key: str, page: int = 1, page_size: int = 10, q: str = ""):
+    """رکوردهای یک ماژول را صفحه‌به‌صفحه برگردان (راوند ۲۴).
+
+    فقط همین صفحه از سرور می‌آید + تعداد کل؛ گرید و گاراژ دیگر کل
+    جدول را نمی‌خوانند. q فقط برای تجهیزها (نام/پلاک/یگان).
+    """
     module = _find_module(module_key)
-    return {"module": module["key"], "name": module["name"], "records": module["list_fn"]()}
+    page, page_size, total, recs = store.list_records_page(
+        module_key, page, page_size, q or None)
+    return {"module": module["key"], "name": module["name"],
+            "total": total, "page": page, "page_size": page_size,
+            "records": recs}
+
+
+@app.get("/api/vehicles/{plate}/history")
+def vehicle_history(plate: str):
+    """تاریخچه کامل یک پلاک — DTO برای مودال گاراژ و لودر کانتکس چت."""
+    history = store.vehicle_history(plate)
+    if history is None:
+        raise HTTPException(
+            status_code=404, detail=f"خودرویی با پلاک {plate} پیدا نشد.")
+    return history
 
 
 @app.get("/api/records/{module_key}/{tracking_id}")

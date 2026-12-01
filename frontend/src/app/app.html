@@ -166,7 +166,7 @@
         <div class="garage-showcase-overlay"></div>
         <div class="garage-showcase-text">
           <h1>گاراژ من</h1>
-          <p>{{ vehicles().length }} تجهیز ثبت شده — روی هر خودرو کلیک کن تا سوابقش را ببینی</p>
+          <p>{{ garageTotal() }} تجهیز ثبت شده — روی هر خودرو کلیک کن تا سوابقش را ببینی</p>
         </div>
         <button class="btn-primary garage-add" (click)="addEquipment()">＋ اضافه کردن تجهیز</button>
       </section>
@@ -175,15 +175,8 @@
         <p class="muted">در حال بارگذاری…</p>
       } @else if (garageError()) {
         <p class="error">{{ garageError() }}</p>
-      } @else if (vehicles().length === 0) {
-        <div class="empty-state">
-          <div class="empty-icon">🚗</div>
-          <p class="empty-title">گاراژ هنوز خالی است</p>
-          <p>اولین خودرو را با چت‌بات ثبت کن.</p>
-          <button class="btn-primary" (click)="addEquipment()">ثبت اولین تجهیز</button>
-        </div>
       } @else {
-        <!-- جستجوی گاراژ: نام خودرو، پلاک یا یگان (راوند ۱۸) + رفرش دستی -->
+        <!-- جستجوی گاراژ: نام خودرو، پلاک یا یگان (راوند ۱۸ + ۲۴: سمت سرور) + رفرش دستی -->
         <div class="garage-toolbar">
           <div class="garage-search">
             <svg class="garage-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
@@ -194,19 +187,34 @@
           </div>
           <button class="garage-refresh" type="button" (click)="loadGarage()" [disabled]="garageLoading()" title="به‌روزرسانی دستی اطلاعات گاراژ" aria-label="به‌روزرسانی گاراژ">↻</button>
         </div>
-        @if (filteredVehicles().length === 0) {
-          <div class="empty-state">
-            <div class="empty-icon">🔍</div>
-            <p class="empty-title">چیزی پیدا نشد</p>
-            <p>برای «{{ garageQuery() }}» خودرویی با این نام، پلاک یا یگان نیست.</p>
-            <button class="btn-primary" (click)="onGarageQuery('')">پاک کردن جستجو</button>
-          </div>
+        @if (garageTotal() === 0) {
+          @if (garageQuery()) {
+            <div class="empty-state">
+              <div class="empty-icon">🔍</div>
+              <p class="empty-title">چیزی پیدا نشد</p>
+              <p>برای «{{ garageQuery() }}» خودرویی با این نام، پلاک یا یگان نیست.</p>
+              <button class="btn-primary" (click)="onGarageQuery('')">پاک کردن جستجو</button>
+            </div>
+          } @else {
+            <div class="empty-state">
+              <div class="empty-icon">🚗</div>
+              <p class="empty-title">گاراژ هنوز خالی است</p>
+              <p>اولین خودرو را با چت‌بات ثبت کن.</p>
+              <button class="btn-primary" (click)="addEquipment()">ثبت اولین تجهیز</button>
+            </div>
+          }
         } @else {
           <div class="vehicle-grid">
             @for (v of pagedVehicles(); track v['tracking']) {
               <div class="vehicle-card" role="button" tabindex="0" (click)="openVehicle(v)" (keydown.enter)="openVehicle(v)">
                 <img class="vehicle-thumb" [src]="carImageFor(v['name'] + '')" (error)="onCarImageError($event)" [alt]="v['name']" />
-                <span class="vehicle-plate">{{ v['plate'] }}</span>
+                @let p = plateParts(v['plate']);
+                <span class="plate-box" [attr.aria-label]="'پلاک ' + v['plate']">
+                  <span class="plate-main">{{ p.main }}</span>
+                  @if (p.city) {
+                    <span class="plate-city">{{ p.city }}</span>
+                  }
+                </span>
                 <span class="vehicle-name">{{ v['name'] }}@if (v['kind']) { · {{ v['kind'] }} }</span>
                 @if (v['unit_name']) {
                   <span class="vehicle-unit">یگان {{ v['unit_name'] }}</span>
@@ -214,9 +222,19 @@
                 @if (v['readiness'] !== null && v['readiness'] !== undefined) {
                   <span [class]="'vehicle-status ' + readinessClass(v['status'])">آمادگی {{ v['readiness'] }}٪ · {{ v['status'] }}</span>
                 }
+                @if (v['open_requests'] || v['open_work_orders']) {
+                  <span class="vehicle-open">
+                    @if (v['open_requests']) {
+                      <span class="open-chip open-req">درخواست باز: {{ v['open_requests'] }}</span>
+                    }
+                    @if (v['open_work_orders']) {
+                      <span class="open-chip open-wo">حکم باز: {{ v['open_work_orders'] }}</span>
+                    }
+                  </span>
+                }
                 <span class="vehicle-meta">
                   <span class="tracking">{{ v['tracking'] }}</span>
-                  <span class="stage-badge">{{ stageForPlate(v['plate'] + '').name }}</span>
+                  <span class="stage-badge">{{ v['stage_name'] ?? 'ثبت ارزیابی' }}</span>
                 </span>
                 <span class="vehicle-actions">
                   <button type="button" class="vehicle-action" (click)="registerEvaluationFor(v['plate'] + ''); $event.stopPropagation()">ثبت ارزیابی</button>
@@ -224,9 +242,9 @@
               </div>
             }
           </div>
-          <!-- پیجینگ: فقط کارت‌های همین صفحه رندر می‌شوند -->
+          <!-- پیجینگ سمت سرور: فقط همین صفحه از سرور آمده است -->
           <div class="garage-pagination">
-            <span class="garage-count">{{ filteredVehicles().length }} تجهیز یافت شد · صفحه {{ currentGaragePage() }} از {{ garageTotalPages() }}</span>
+            <span class="garage-count">{{ garageTotal() }} تجهیز یافت شد · صفحه {{ currentGaragePage() }} از {{ garageTotalPages() }}</span>
             @if (garageTotalPages() > 1) {
               <div class="garage-pages">
                 <button type="button" (click)="prevGaragePage()" [disabled]="currentGaragePage() === 1">قبلی</button>
@@ -353,7 +371,7 @@
       <section class="card">
         <header class="grid-header">
           <h1>{{ gridModuleName() || '…' }}</h1>
-          <p class="subtitle">{{ gridRecords().length }} رکورد — روی هر ردیف کلیک کن تا جزئیاتش را ببینی</p>
+          <p class="subtitle">{{ gridTotal() }} رکورد — روی هر ردیف کلیک کن تا جزئیاتش را ببینی</p>
         </header>
 
         @if (gridLoading()) {
@@ -394,6 +412,19 @@
                 }
               </tbody>
             </table>
+          </div>
+          <!-- پیجینگ سمت سرور (راوند ۲۴): فقط همین صفحه از سرور آمده است -->
+          <div class="garage-pagination">
+            <span class="garage-count">صفحه {{ gridPage() }} از {{ gridTotalPages() }}</span>
+            @if (gridTotalPages() > 1) {
+              <div class="garage-pages">
+                <button type="button" (click)="setGridPage(gridPage() - 1)" [disabled]="gridPage() === 1">قبلی</button>
+                @for (p of gridPageNumbers(); track p) {
+                  <button type="button" (click)="setGridPage(p)" [class.active]="p === gridPage()">{{ p }}</button>
+                }
+                <button type="button" (click)="setGridPage(gridPage() + 1)" [disabled]="gridPage() === gridTotalPages()">بعدی</button>
+              </div>
+            }
           </div>
         }
 
@@ -455,8 +486,13 @@
           <h2>{{ selectedVehicle()!['name'] }} — {{ selectedVehicle()!['plate'] }}</h2>
           <button class="close" (click)="closeVehicle()">✕</button>
         </div>
-        <p class="modal-sub">شماره رهگیری {{ selectedVehicle()!['tracking'] }} · یگان: {{ selectedVehicle()!['unit_name'] || 'ثبت نشده' }} · مرحله فعلی: {{ stageForPlate(selectedVehicle()!['plate'] + '').name }}@if (selectedVehicle()!['readiness'] !== null && selectedVehicle()!['readiness'] !== undefined) { · آمادگی: {{ selectedVehicle()!['readiness'] }}٪ · {{ selectedVehicle()!['status'] }} }</p>
+        <p class="modal-sub">شماره رهگیری {{ selectedVehicle()!['tracking'] }} · یگان: {{ selectedVehicle()!['unit_name'] || 'ثبت نشده' }} · مرحله فعلی: {{ selectedVehicle()!['stage_name'] ?? 'ثبت ارزیابی' }}@if (selectedVehicle()!['readiness'] !== null && selectedVehicle()!['readiness'] !== undefined) { · آمادگی: {{ selectedVehicle()!['readiness'] }}٪ · {{ selectedVehicle()!['status'] }} }</p>
         <img class="vehicle-modal-img" [src]="carImageFor(selectedVehicle()!['name'] + '')" (error)="onCarImageError($event)" [alt]="selectedVehicle()!['name']" />
+        @if (vehicleHistoryLoading()) {
+          <p class="muted">در حال گرفتن سوابق خودرو…</p>
+        } @else if (vehicleHistoryError()) {
+          <p class="error">{{ vehicleHistoryError() }}</p>
+        } @else {
         @for (group of vehicleGroups(); track group.key) {
           <div class="record-group">
             <h3>{{ group.label }} ({{ group.items.length }})</h3>
@@ -471,6 +507,7 @@
               }
             }
           </div>
+        }
         }
         <div class="modal-actions">
           <button class="btn-confirm" (click)="registerEvaluationFor(selectedVehicle()!['plate'] + '')">ثبت ارزیابی</button>

@@ -1,23 +1,14 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { forkJoin } from 'rxjs';
-import { ApiService, ModuleInfo, PendingConfirmation, ReportSpec, StageInfo } from './api.service';
+import { ApiService, ModuleInfo, PendingConfirmation, ReportSpec, StageInfo, VehicleHistory } from './api.service';
 import { CarViewerComponent } from './car-viewer';
 
-// نرمال‌سازی متن جستجو: ارقام فارسی/عربی → لاتین، ي/ك عربی → ی/ک
-function normalizeSearch(text: string): string {
-  return (text ?? '')
-    .replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d).toString())
-    .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d).toString())
-    .replace(/ي/g, 'ی')
-    .replace(/ك/g, 'ک')
-    .trim()
-    .toLowerCase();
-}
+// هر صفحه گاراژ چند کارت نشان می‌دهد — فقط همین صفحه از سرور می‌آید
+// (راوند ۲۴: پیجینگ سمت سرور)؛ با زیاد شدن خودروها لود صفحه سبک می‌ماند.
+const GARAGE_PAGE_SIZE = 10;
 
-// هر صفحه گاراژ چند کارت نشان می‌دهد — فقط کارت‌های همین صفحه رندر می‌شوند،
-// پس با زیاد شدن خودروها لود صفحه سبک می‌ماند (راوند ۱۸).
-const GARAGE_PAGE_SIZE = 6;
+// هر صفحه گرید چند ردیف نشان می‌دهد (راوند ۲۴: پیجینگ سمت سرور).
+const GRID_PAGE_SIZE = 10;
 
 // ساعت ثبت پیام — لحظه ساخت پیام، به‌صورت ISO؛ نمایشش با messageTime است.
 const nowIso = () => new Date().toISOString();
@@ -276,30 +267,27 @@ export class App {
   // جلسه چتی که تاییدیه از آن آمده (چت اصلی یا سرچ مقاله)
   confirmationSessionId: string | null = null;
 
-  // --- گاراژ: همه رکوردها، با کلید ماژول (برای کارت‌ها، مرحله فعلی و مودال خودرو) ---
-  garageRecords = signal<Record<string, Record<string, unknown>[]>>({});
+  // --- گاراژ: فقط صفحه فعلی تجهیزها از سرور (راوند ۲۴) ---
+  // قبلاً loadGarage با forkJoin هر شش جدول را کامل می‌خواند؛ با ۵۰۰ هزار
+  // تجهیز صفحه هیچ‌وقت لود نمی‌شد. حالا فقط همین صفحه + تعداد کل می‌آید؛
+  // سوابق یک خودرو موقع باز شدن مودالش با history گرفته می‌شود.
+  garageVehicles = signal<Record<string, unknown>[]>([]);
+  garageTotal = signal(0);
   garageLoading = signal(false);
   garageError = signal('');
-  // جستجو و پیجینگ گاراژ (راوند ۱۸): متن جستجو و شماره صفحه
+  // جستجو و پیجینگ گاراژ (راوند ۱۸ + ۲۴): جستجو سمت سرور است (q) و
+  // با هر تغییر، به صفحه اول برمی‌گردیم.
   garageQuery = signal('');
   garagePage = signal(1);
-  // تجهیزهای بعد از فیلتر جستجو (نام، پلاک یا یگان)
-  filteredVehicles = computed(() => {
-    const q = normalizeSearch(this.garageQuery());
-    const all = this.vehicles();
-    if (!q) return all;
-    return all.filter((v) =>
-      normalizeSearch(String(v['name'] ?? '')).includes(q) ||
-      normalizeSearch(String(v['plate'] ?? '')).includes(q) ||
-      normalizeSearch(String(v['unit_name'] ?? '')).includes(q));
-  });
-  // چند صفحه می‌شود (دست‌کم ۱) و کارت‌های صفحه فعلی
+  // تاریخچه خودروی انتخاب‌شده، برای مودال گاراژ
+  vehicleHistory = signal<VehicleHistory | null>(null);
+  vehicleHistoryLoading = signal(false);
+  vehicleHistoryError = signal('');
+  // چند صفحه می‌شود (دست‌کم ۱) — از تعداد کل سرور، نه از لیست کلاینت
   garageTotalPages = computed(() =>
-    Math.max(1, Math.ceil(this.filteredVehicles().length / GARAGE_PAGE_SIZE)));
-  pagedVehicles = computed(() => {
-    const start = (this.currentGaragePage() - 1) * GARAGE_PAGE_SIZE;
-    return this.filteredVehicles().slice(start, start + GARAGE_PAGE_SIZE);
-  });
+    Math.max(1, Math.ceil(this.garageTotal() / GARAGE_PAGE_SIZE)));
+  // کارت‌های صفحه فعلی — همین‌ها از سرور آمده‌اند، slice لازم نیست
+  pagedVehicles = computed(() => this.garageVehicles());
   // خودروی انتخاب‌شده در گاراژ؛ وقتی set است، مودالش باز است
   selectedVehicle = signal<Record<string, unknown> | null>(null);
 
@@ -309,6 +297,10 @@ export class App {
   gridRecords = signal<Record<string, unknown>[]>([]);
   gridLoading = signal(false);
   gridError = signal('');
+  gridPage = signal(1);
+  gridTotal = signal(0);
+  gridTotalPages = computed(() =>
+    Math.max(1, Math.ceil(this.gridTotal() / GRID_PAGE_SIZE)));
   selectedRecord = signal<Record<string, unknown> | null>(null);
 
   // --- نمودار ماژول‌ها (+ آمار صفحه خانه) ---
@@ -579,40 +571,37 @@ export class App {
     this.loadGarage();
   }
 
-  // همه رکوردها را یکجا بگیر؛ داده کوچک و در حافظه است، فیلتر با پلاک سمت کلاینت است
+  // فقط همین صفحه تجهیزها را از سرور بگیر (راوند ۲۴)؛ جستجو هم سمت سرور است.
+  // شماره درخواست: موقع تایپ سریع در جستجو، جواب قدیمی‌تر نباید جواب
+  // تازه‌تر را بازنویسی کند — فقط آخرین درخواست اعمال می‌شود.
+  private garageRequestId = 0;
+
   loadGarage() {
     this.garageLoading.set(true);
     this.garageError.set('');
-    forkJoin({
-      equipment: this.api.getRecords('equipment'),
-      inspections: this.api.getRecords('inspections'),
-      evaluations: this.api.getRecords('evaluations'),
-      faults: this.api.getRecords('faults'),
-      requests: this.api.getRecords('requests'),
-      work_orders: this.api.getRecords('work_orders'),
-    }).subscribe({
+    const reqId = ++this.garageRequestId;
+    const page = this.currentGaragePage();
+    const q = this.garageQuery().trim() || undefined;
+    this.api.getRecords('equipment', page, GARAGE_PAGE_SIZE, q).subscribe({
       next: (res) => {
-        const all: Record<string, Record<string, unknown>[]> = {};
-        for (const [key, value] of Object.entries(res)) all[key] = value.records;
-        this.garageRecords.set(all);
+        if (reqId !== this.garageRequestId) return;
+        this.garageTotal.set(res.total);
+        this.garageVehicles.set(res.records);
         this.garageLoading.set(false);
       },
       error: () => {
+        if (reqId !== this.garageRequestId) return;
         this.garageError.set('خطا: اول API پایتون را اجرا کن.');
         this.garageLoading.set(false);
       },
     });
   }
 
-  // لیست تجهیزها برای کارت‌های گاراژ
-  vehicles(): Record<string, unknown>[] {
-    return this.garageRecords()['equipment'] ?? [];
-  }
-
-  // جستجوی گاراژ: متن تازه → صفحه اول
+  // جستجوی گاراژ: متن تازه → صفحه اول + لود دوباره از سرور
   onGarageQuery(value: string): void {
     this.garageQuery.set(value ?? '');
     this.garagePage.set(1);
+    this.loadGarage();
   }
 
   // شماره صفحه فعلی، محدود به بازه معتبر (بعد از فیلتر ممکن است صفحه عوض شده باشد)
@@ -621,7 +610,10 @@ export class App {
   }
 
   setGaragePage(page: number): void {
-    this.garagePage.set(Math.min(Math.max(1, page), this.garageTotalPages()));
+    const clamped = Math.min(Math.max(1, page), this.garageTotalPages());
+    if (clamped === this.garagePage()) return;
+    this.garagePage.set(clamped);
+    this.loadGarage();
   }
 
   prevGaragePage(): void {
@@ -667,26 +659,19 @@ export class App {
     }
   }
 
-  // رکوردهای یک ماژول برای یک پلاک مشخص
-  private recordsForPlate(moduleKey: string, plate: string): Record<string, unknown>[] {
-    return (this.garageRecords()[moduleKey] ?? []).filter((r) => r['plate'] === plate);
-  }
-
-  // مرحله فعلی یک خودرو — همان منطق current_stage در workflow.py، سمت کلاینت
-  // راوند ۱۶: بازدید جدا حذف شد؛ ارزیابی مستقیم بعد از تجهیز می‌آید.
-  stageForPlate(plate: string): { key: string; name: string } {
-    const evaluations = this.recordsForPlate('evaluations', plate);
-    if (evaluations.length === 0) return { key: 'evaluation', name: 'ثبت ارزیابی' };
-    const faults = this.recordsForPlate('faults', plate);
-    const requests = this.recordsForPlate('requests', plate);
-    if (faults.length === 0 && requests.length === 0) return { key: 'evaluation', name: 'ثبت ارزیابی' };
-    if (faults.length > 0 && requests.length === 0) return { key: 'fault', name: 'ثبت خرابی' };
-    const latest = requests[requests.length - 1];
-    if (latest['status'] !== 'تایید شده') return { key: 'repair_request', name: 'ثبت درخواست تعمیراتی' };
-    const orders = this.recordsForPlate('work_orders', plate);
-    if (orders.length === 0) return { key: 'approval', name: 'تایید درخواست' };
-    if (orders[orders.length - 1]['status'] === 'بسته شده') return { key: 'evaluation', name: 'ثبت ارزیابی' };
-    return { key: 'work_order', name: 'ثبت حکم کار' };
+  // رکوردهای یک ماژول برای یک پلاک مشخص — از تاریخچه‌ای که موقع باز
+  // شدن مودال از سرور گرفته شده (راوند ۲۴)، نه از لیست از پیش لودشده.
+  private recordsForPlate(moduleKey: string): Record<string, unknown>[] {
+    const history = this.vehicleHistory();
+    if (!history) return [];
+    const map: Record<string, Record<string, unknown>[]> = {
+      inspections: history.inspections,
+      evaluations: history.evaluations,
+      faults: history.faults,
+      requests: history.requests,
+      work_orders: history.work_orders,
+    };
+    return map[moduleKey] ?? [];
   }
 
   // کلاس رنگی بج آمادگی روی کارت گاراژ — از وضعیت آخرین ارزیابی خودرو
@@ -697,23 +682,64 @@ export class App {
     return 'st-operational';
   }
 
+  // ارقام لاتین را به فارسی برگردان (برای باکس پلاک رسمی).
+  faDigits(value: string): string {
+    return value.replace(/[0-9]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+  }
+
+  // پلاک را به قالب رسمی ایران تجزیه کن: «12ب345-11» → بخش اصلی
+  // «۱۲ ب ۳۴۵» + کد شهر «۱۱». پلاک‌های کوتاه/غیراستاندارد (مثل
+  // «123») همان متن خام برمی‌گردند — هیچ پلاکی گم نمی‌شود.
+  plateParts(plate: unknown): { main: string; city: string | null } {
+    const stored = String(plate ?? '').trim();
+    // ارقام فارسی/عربی ذخیره‌شده را اول لاتین کن تا الگو بخورد.
+    const raw = stored
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+    const m = raw.match(/^(\d{2,3})\s*(.+?)\s*(\d{3})\s*-\s*(\d{2})$/);
+    if (!m) return { main: stored, city: null };
+    return {
+      main: `${this.faDigits(m[1])} ${m[2]} ${this.faDigits(m[3])}`,
+      city: this.faDigits(m[4]),
+    };
+  }
+
   openVehicle(vehicle: Record<string, unknown>) {
     this.selectedVehicle.set(vehicle);
+    // سوابق همین خودرو را از سرور بگیر (DTO تاریخچه)؛ مودال تا وقتی
+    // نرسیده، حالت بارگذاری نشان می‌دهد. اگر کاربر زود خودروی دیگری
+    // را باز کرد، جواب قبلی اعمال نمی‌شود (پلاک را چک می‌کنیم).
+    const plate = String(vehicle['plate'] ?? '');
+    this.vehicleHistory.set(null);
+    this.vehicleHistoryError.set('');
+    this.vehicleHistoryLoading.set(true);
+    this.api.getVehicleHistory(plate).subscribe({
+      next: (res) => {
+        if (this.selectedVehicle()?.['plate'] !== plate) return;
+        this.vehicleHistory.set(res);
+        this.vehicleHistoryLoading.set(false);
+      },
+      error: () => {
+        if (this.selectedVehicle()?.['plate'] !== plate) return;
+        this.vehicleHistoryError.set('نتوانستم سوابق خودرو را بگیرم؛ API پایتون را چک کن.');
+        this.vehicleHistoryLoading.set(false);
+      },
+    });
   }
 
   closeVehicle() {
     this.selectedVehicle.set(null);
+    this.vehicleHistory.set(null);
   }
 
   // گروه‌های سوابق خودروی انتخاب‌شده، برای مودال گاراژ
   vehicleGroups(): VehicleRecordGroup[] {
     const vehicle = this.selectedVehicle();
     if (!vehicle) return [];
-    const plate = String(vehicle['plate'] ?? '');
     return VEHICLE_GROUPS.map((group) => ({
       key: group.key,
       label: group.label,
-      items: this.recordsForPlate(group.key, plate).map((r) => ({
+      items: this.recordsForPlate(group.key).map((r) => ({
         tracking: String(r['tracking'] ?? ''),
         line: group.line(r),
       })),
@@ -808,11 +834,19 @@ export class App {
     this.gridRecords.set([]);
     this.selectedRecord.set(null);
     this.gridError.set('');
-    this.gridLoading.set(true);
+    this.gridPage.set(1);
     this.view.set('grid');
-    this.api.getRecords(moduleKey).subscribe({
+    this.loadGridPage();
+  }
+
+  // فقط همین صفحه گرید را از سرور بگیر (راوند ۲۴)
+  loadGridPage() {
+    this.gridLoading.set(true);
+    this.gridError.set('');
+    this.api.getRecords(this.gridModuleKey(), this.gridPage(), GRID_PAGE_SIZE).subscribe({
       next: (res) => {
         this.gridModuleName.set(res.name);
+        this.gridTotal.set(res.total);
         this.gridRecords.set(res.records);
         this.gridLoading.set(false);
       },
@@ -821,6 +855,24 @@ export class App {
         this.gridLoading.set(false);
       },
     });
+  }
+
+  setGridPage(page: number): void {
+    const clamped = Math.min(Math.max(1, page), this.gridTotalPages());
+    if (clamped === this.gridPage()) return;
+    this.gridPage.set(clamped);
+    this.loadGridPage();
+  }
+
+  // شماره صفحه‌های دکمه‌های پیجینگ گرید — پنجره ۵ تایی دور صفحه فعلی
+  gridPageNumbers(): number[] {
+    const total = this.gridTotalPages();
+    const current = this.gridPage();
+    const start = Math.max(1, Math.min(current - 2, total - 4));
+    const end = Math.min(total, start + 4);
+    const pages: number[] = [];
+    for (let p = start; p <= end; p++) pages.push(p);
+    return pages;
   }
 
   openModules() {

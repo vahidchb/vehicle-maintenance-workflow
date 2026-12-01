@@ -22,17 +22,29 @@
 - شروع پیام: system_prompt_for_plate() بلوک خودروی فعال را به
   SYSTEM_PROMPT اضافه می‌کند (فقط برای همین دور؛ در تاریخچه سشن
   ذخیره نمی‌شود، چون پیام system در save_turn کنار گذاشته می‌شود).
+  بلاک دو بخش است: خلاصه (مرحله + موارد باز) و بعدش تاریخچه کامل
+  همان پلاک (راوند ۲۵) — هر رکورد یک خط، با سقف ردیف/توکن.
 - آخر دور: chat_one_turn() و تایید مودال، refresh_vehicle_context()
   را برای پلاک فعال صدا می‌زنند.
 - پلاک ناشناس (هنوز ثبت نشده) ردیفی نمی‌گیرد و بلوکی ندارد.
 """
 import json
+import re
 from datetime import datetime, timezone
 
 from . import db, store, workflow
+from .memory import count_tokens
 
 # سربرگ بلوک خودرو در system prompt.
 BLOCK_HEADER = "[اطلاعات خودروی فعال]"
+
+# سقف بودجه بلاک تاریخچه (راوند ۲۵): اگر ردیف‌ها یا توکن‌ها از سقف
+# رد شدند، قدیمی‌ترین‌ها حذف می‌شوند و آخر بلوک گفته می‌شود چند ردیف
+# قدیمی‌تر نمایش داده نشد. داده وحید نهایت ~۱۰ ارزیابی در هر پلاک
+# دارد، پس «کامل» واقعاً کامل است؛ سقف فقط برای پلاک‌های بیمارگونه است.
+HISTORY_MAX_ROWS = 100
+HISTORY_MAX_TOKENS = 4000
+HISTORY_HEADER = "[تاریخچه کامل خودروی فعال]"
 
 
 def _load_open_items(raw) -> list[dict]:
@@ -244,13 +256,139 @@ def build_vehicle_block(plate: str) -> str:
     return "\n".join(lines)
 
 
+def _short(text, limit: int = 60) -> str:
+    """شرح را کوتاه کن تا هر رکورد یک خط بماند."""
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def _evaluation_note(ev: dict) -> str:
+    """یادداشت ارزیابی را برگردان — بدون متن‌های خودکار تکراری.
+
+    خلاصه‌های خودکار («ارزیابی <تاریخ>؛ N خرابی»، «ارزیابی بدون خرابی»)
+    چیزی جز شمارش خرابی‌ها نمی‌گویند و خرابی‌ها همین پایین فهرست
+    شده‌اند؛ پس حذف می‌شوند. خلاصه سیستمی فقط لینک حکم کارش را نگه
+    می‌دارد («سیستمی (WO-...)»). یادداشت کاربر و خلاصه‌های دستی می‌مانند.
+    """
+    note = _short(ev.get("note"), 40)
+    if note:
+        return note
+    summary = str(ev.get("summary") or "")
+    system = re.search(r"ارزیابی سیستمی پس از بسته شدن حکم کار (WO-\S+)", summary)
+    if system:
+        return f"سیستمی ({system.group(1)})"
+    if re.match(r"^ارزیابی \d{4}/\d{2}/\d{2}؛ \d+ خرابی$", summary):
+        return ""
+    if summary.strip() == "ارزیابی بدون خرابی":
+        return ""
+    return _short(summary, 40)
+
+
+def _evaluation_line(ev: dict) -> str:
+    note = _evaluation_note(ev)
+    line = (f"{ev.get('tracking', '')} | {ev.get('date', '')} | "
+            f"{ev.get('subsystem', '')} | آمادگی {ev.get('readiness')}٪ | "
+            f"{ev.get('status', '')}")
+    return line + (f" | {note}" if note else "")
+
+
+def _fault_line(fault: dict) -> str:
+    line = (f"{fault.get('tracking', '')} | {fault.get('evaluation_id', '')} | "
+            f"{fault.get('subsystem', '')} | {_short(fault.get('description'))} | "
+            f"{fault.get('severity', '')} | تاثیر {fault.get('impact')} | "
+            f"{fault.get('status', '')}")
+    return line
+
+
+def _request_line(req: dict) -> str:
+    line = (f"{req.get('tracking', '')} | {req.get('evaluation_id', '')} | "
+            f"{req.get('status', '')} | {req.get('date', '')}")
+    description = _short(req.get("description"))
+    return line + (f" | {description}" if description else "")
+
+
+def _work_order_line(wo: dict) -> str:
+    dates = str(wo.get("date", "") or "")
+    if wo.get("end_date"):
+        dates += f" تا {wo['end_date']}"
+    return (f"{wo.get('tracking', '')} | {wo.get('request_id', '')} | "
+            f"{wo.get('shop', '')} | {wo.get('status', '')} | {dates}")
+
+
+def _inspection_line(insp: dict) -> str:
+    line = f"{insp.get('tracking', '')} | {insp.get('subsystem', '')}"
+    note = _short(insp.get("note"))
+    return line + (f" | {note}" if note else "")
+
+
+def build_plate_history_block(plate: str, max_rows: int = HISTORY_MAX_ROWS,
+                              max_tokens: int = HISTORY_MAX_TOKENS) -> str:
+    """بلوک فشرده تاریخچه کامل یک پلاک؛ اگر پلاک ناشناس بود، رشته خالی.
+
+    سربرگ تعدادهای کل تاریخچه را دارد و بعد هر بخش (ارزیابی‌ها،
+    خرابی‌ها، درخواست‌ها، حکم‌کارها، بازدیدها) با یک خط برای هر رکورد
+    و فقط فیلدهای کلیدی می‌آید — بدون extra_data. اگر ردیف‌ها یا
+    توکن‌ها از سقف رد شدند، قدیمی‌ترین‌ها حذف می‌شوند و آخر بلوک
+    گفته می‌شود چند ردیف قدیمی‌تر نمایش داده نشد.
+    """
+    history = store.vehicle_history(plate)
+    if history is None:
+        return ""
+    plate = history["vehicle"]["plate"]
+    sections = [
+        ("ارزیابی‌ها:", [_evaluation_line(r) for r in history.get("evaluations", [])]),
+        ("خرابی‌ها:", [_fault_line(r) for r in history.get("faults", [])]),
+        ("درخواست‌ها:", [_request_line(r) for r in history.get("requests", [])]),
+        ("حکم‌کارها:", [_work_order_line(r) for r in history.get("work_orders", [])]),
+        ("بازدیدها:", [_inspection_line(r) for r in history.get("inspections", [])]),
+    ]
+    total_rows = sum(len(lines) for _, lines in sections)
+    # خط‌ها به ترتیب نمایش (قدیمی به جدید در هر بخش)؛ برای سقف،
+    # قدیمی‌ترین‌ها از اول حذف می‌شوند تا جدیدترین‌ها بمانند.
+    flat: list[tuple[str, str]] = [(title, line) for title, lines in sections for line in lines]
+    dropped = 0
+    if len(flat) > max_rows:
+        dropped = len(flat) - max_rows
+        flat = flat[dropped:]
+    header = (f"{HISTORY_HEADER}\nتاریخچه کامل پلاک {plate} — "
+              f"{len(history.get('evaluations', []))} ارزیابی، "
+              f"{len(history.get('faults', []))} خرابی، "
+              f"{len(history.get('requests', []))} درخواست، "
+              f"{len(history.get('work_orders', []))} حکم کار")
+    while flat and count_tokens(_render_history(header, flat, dropped)) > max_tokens:
+        # هر بار یک‌چهارم خط‌های باقی‌مانده (دست‌کم یکی) را از اول بردار.
+        chunk = max(1, len(flat) // 4)
+        dropped += chunk
+        flat = flat[chunk:]
+    return _render_history(header, flat, dropped)
+
+
+def _render_history(header: str, flat: list[tuple[str, str]], dropped: int) -> str:
+    """خط‌های (عنوان بخش، خط) را با سربرگ بخش‌ها به متن بلوک تبدیل کن."""
+    lines = [header]
+    current_title = None
+    for title, line in flat:
+        if title != current_title:
+            lines.append(title)
+            current_title = title
+        lines.append(f"- {line}")
+    if dropped:
+        lines.append(f"… و {dropped} ردیف قدیمی‌تر نمایش داده نشد.")
+    return "\n".join(lines)
+
+
 def system_prompt_for_plate(base_prompt: str, plate: str | None) -> str:
     """پرامپت سراسری + بلوک خودروی فعال (فقط برای همین دور).
 
     اگر پلاک نبود یا ردیف کانتکس نداشت، همان پرامپت سراسری برمی‌گردد؛
     پس برای بحث‌های غیرخودرویی هیچ توکن اضافه‌ای فرستاده نمی‌شود.
+    تاریخچه کامل فقط برای همان پلاکی می‌آید که بلاک خلاصه برایش
+    ساخته شده (راوند ۲۵) و بعد از بلاک خلاصه قرار می‌گیرد.
     """
     block = build_vehicle_block(plate or "")
     if not block:
         return base_prompt
+    history = build_plate_history_block(plate or "")
+    if history:
+        return f"{base_prompt}\n\n{block}\n\n{history}\n"
     return f"{base_prompt}\n\n{block}\n"
