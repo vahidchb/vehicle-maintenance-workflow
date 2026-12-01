@@ -40,13 +40,22 @@ def summarize_text(text: str) -> str:
     این همان یک فراخوانی به مدل است که compaction هم از آن استفاده می‌کند؛
     حافظه سشن (session_memory) هم خلاصه غلتانش را با همین تابع می‌سازد،
     پس فراخوانی اضافه‌ای به مدل اضافه نمی‌شود.
+
+    اگر مدل در دسترس نباشد (نام مدل اشتباه، قطعی شبکه، ...)، خلاصه‌سازی
+    را عقب بینداز: خود متن را کوتاه‌شده برگردان تا چیزی گم نشود و
+    ذخیره نوبت (save_turn) با خطای مدل نابود نشود.
     """
-    return ask_text(
-        [
-            {"role": "system", "content": "مکالمه زیر را در 5 خط خلاصه کن؛ نکات مهم را نگه دار."},
-            {"role": "user", "content": text},
-        ]
-    )
+    try:
+        result = ask_text(
+            [
+                {"role": "system", "content": "مکالمه زیر را در 5 خط خلاصه کن؛ نکات مهم را نگه دار."},
+                {"role": "user", "content": text},
+            ]
+        )
+    except Exception as exc:
+        print(f"[summarize] خلاصه‌سازی با مدل شکست، متن خام نگه داشته شد: {exc}")
+        return text[:2000]
+    return result or text[:2000]
 
 
 def summarize_messages(messages: list[dict]) -> str:
