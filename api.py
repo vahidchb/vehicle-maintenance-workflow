@@ -6,15 +6,20 @@
 بعد Angular از http://localhost:8000/api/chat صدا می‌زند.
 گریدها و نمودار ماژول‌ها هم از /api/modules و /api/records می‌خوانند.
 """
+import io
 import uuid
 from contextlib import asynccontextmanager
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from maintenance import config, session_memory, store, tool_select, vehicle_context
+from maintenance import (config, pdf_report, report_builder, session_memory,
+                         store, tool_select, vehicle_context)
 from maintenance.chat import SYSTEM_PROMPT, chat_one_turn
+from maintenance.dates import today_shamsi
 from maintenance.memory import count_messages_tokens
 from maintenance.seed import seed_demo_data
 from maintenance.workflow import WORKFLOW_STAGES, confirm_repair_request_step
@@ -79,6 +84,23 @@ class ChatResponse(BaseModel):
     used_tool: bool
     # اگر در این دور درخواست تعمیراتی آماده شده باشد، پنجره تایید با این اطلاعات باز می‌شود
     pending_confirmation: dict | None = None
+    # اگر در این دور گزارش‌ساز اجرا شد، spec آن — فرانت‌اند از رویش
+    # دکمه «دانلود PDF گزارش» را زیر پیام نشان می‌دهد
+    report: dict | None = None
+
+
+class ReportFilter(BaseModel):
+    field: str
+    op: str
+    value: str | float | int | None = None
+
+
+class ReportSpec(BaseModel):
+    entity: str
+    filters: list[ReportFilter] = []
+    sort_by: str | None = None
+    sort_dir: str = "asc"
+    limit: int = 50
 
 
 class ConfirmRequest(BaseModel):
@@ -135,7 +157,33 @@ def chat(req: ChatRequest):
         max_tokens=config.MAX_TOKENS,
         used_tool=used_tool,
         pending_confirmation=result["pending_confirmation"],
+        report=result.get("report"),
     )
+
+
+@app.post("/api/reports/pdf")
+def download_report_pdf(spec: ReportSpec):
+    """همان گزارش‌ساز را به PDF فارسی تبدیل کن و برای دانلود برگردان.
+
+    بدنه همان spec گزارش است (entity + filters + sort + limit)؛
+    گزارش دوباره از دیتابیس ساخته می‌شود، پس نیازی به نگه‌داشتن
+    گزارش‌های قبلی روی سرور نیست.
+    """
+    try:
+        result = report_builder.build_report(spec.model_dump())
+    except report_builder.ReportError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    try:
+        pdf_bytes = pdf_report.make_pdf(result)
+    except pdf_report.FontMissingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    filename = f"گزارش-{result['title']}-{today_shamsi()}.pdf"
+    return StreamingResponse(
+        io.BytesIO(pdf_bytes),
+        media_type="application/pdf",
+        headers={"Content-Disposition":
+                 "attachment; filename=\"report.pdf\"; "
+                 f"filename*=UTF-8''{quote(filename)}"})
 
 
 @app.post("/api/confirm-repair-request", response_model=ConfirmResponse)

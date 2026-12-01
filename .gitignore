@@ -8,3 +8,5 @@ frontend/dist/
 # فایل دیتابیس SQLite — داده محلی هر کسی، روی گیت نمی‌رود
 data/*.db
 data/*.db-journal
+# فونت‌های PDF (با scripts/download_fonts.py دانلود می‌شوند) — باینری‌اند، روی گیت نمی‌روند
+data/fonts/

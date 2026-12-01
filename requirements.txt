@@ -6,3 +6,6 @@ tiktoken
 fastapi
 uvicorn
 jdatetime
+reportlab
+arabic-reshaper
+python-bidi

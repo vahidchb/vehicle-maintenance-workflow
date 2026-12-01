@@ -90,6 +90,7 @@ vehicle-maintenance-workflow/
 python -m venv .venv
 source .venv/bin/activate   # ویندوز: .venv\Scripts\activate
 pip install -r requirements.txt
+python scripts/download_fonts.py   # فونت وزیرمتن برای PDF گزارش‌ساز (یک بار)
 
 # 2) تنظیم کلیدها
 cp .env.example .env
@@ -225,6 +226,22 @@ LEFT JOIN repair_requests r ON r.fault_id = f.tracking;
 که با گاردریل اجرا می‌شود: فقط خواندنی (اتصال `mode=ro`)، فقط یک کوئری،
 بدون `INSERT`/`UPDATE`/`DELETE`/`DROP`، سقف ۵۰ ردیف و تایم‌اوت ۵ ثانیه.
 SQL گزارش‌ها در `maintenance/reports.py` است، نه در `tools.py`.
+
+**گزارش‌ساز (`build_report`):** وقتی کاربر لیست چیزی را با شرط خواست
+(مثلا «تجهیزهای یگان اصفهان با آمادگی زیر ۵۰٪» یا «حکم کارهای تعمیرگاه
+شهید همت با جمع هزینه بالای ۵ میلیون»)، مدل ابزار `build_report` را صدا
+می‌زند: یک نما از پنج نما (تجهیزها، ارزیابی‌ها، خرابی‌ها، درخواست‌ها،
+حکم کارها) + فیلترها (با AND ترکیب می‌شوند) + مرتب‌سازی. SQL در
+`maintenance/report_builder.py` است و فقط از فهرست سفید می‌آید — مدل
+SQL نمی‌نویسد، پس تزریق ممکن نیست. زیر هر جواب گزارش‌ساز، دکمه
+«دانلود PDF گزارش» هست که همان لیست را به‌صورت PDF فارسی (راست‌به‌چپ،
+فونت وزیرمتن) دانلود می‌کند — از `POST /api/reports/pdf`.
+فونت PDF در ریپو نیست (باینری است)؛ یک بار اجرا کن:
+```bash
+python scripts/download_fonts.py
+```
+بدون فونت، دانلود PDF با خطای فارسی رد می‌شود. وابستگی‌های PDF در
+`requirements.txt` هستند: `reportlab` ،`arabic-reshaper` ،`python-bidi`.
 
 ## حافظه سشن (دو لایه)
 
@@ -374,6 +391,7 @@ python -m unittest discover -s tests -v
 | **Token management** | `maintenance/memory.py` | توکن‌های مکالمه را می‌شمارد تا از حد نگذرد. |
 | **Compaction** | `maintenance/memory.py` | وقتی توکن زیاد شد، پیام‌های قدیمی را خلاصه می‌کند. |
 | **گزارش‌گیری** | `maintenance/reports.py` + ابزار `run_report` | گزارش از دیتابیس می‌گیرد؛ داده‌ها در context نمی‌آیند، فقط نتیجه گزارش برمی‌گردد. |
+| **گزارش‌ساز و PDF** | `maintenance/report_builder.py` + `maintenance/pdf_report.py` + ابزار `build_report` + `POST /api/reports/pdf` | لیست فیلتردار از پنج نما (تجهیزها، ارزیابی‌ها، خرابی‌ها، درخواست‌ها، حکم کارها) + دانلود PDF فارسی؛ فونت با `scripts/download_fonts.py` می‌آید. |
 | **Eval با LangSmith** | `evals/langsmith_eval.py` | سوال‌های تست را می‌پرسد، امتیاز می‌دهد و در LangSmith ثبت می‌کند. |
 
 اجرای eval:

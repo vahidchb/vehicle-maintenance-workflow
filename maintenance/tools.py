@@ -9,7 +9,7 @@
 و قطعه حکم کار و بستن حکم کار اضافه شدند.
 """
 import json
-from . import config, reports, store, workflow
+from . import config, report_builder, reports, store, workflow
 
 # معرفی ابزارها به مدل، با فرمت OpenAI function calling
 # extra (در ابزارهای ثبت): دیتای اضافی که کاربر گفته ولی فیلد ندارد؛
@@ -422,6 +422,24 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "build_report",
+            "description": "گزارش‌ساز: لیست فیلتردار از یک نما بگیر — وقتی کاربر لیست چیزی را با شرط خواست (مثلا تجهیزهای یگان اصفهان با آمادگی زیر ۵۰٪، یا حکم کارهای یک تعمیرگاه با جمع هزینه بالای فلان). فیلترها با AND ترکیب می‌شوند؛ تاریخ شمسی YYYY/MM/DD و آمادگی و هزینه عدد هستند. نما و فیلدهایش: equipment (تجهیزها: plate پلاک، name نام خودرو، unit یگان، readiness آمادگی ٪، status وضعیت، eval_date تاریخ ارزیابی، open_faults خرابی باز)، evaluations (ارزیابی‌ها: tracking شماره، plate، vehicle خودرو، date تاریخ، subsystem زیرمجموعه، readiness، status، created_by ثبت‌کننده، faults تعداد خرابی)، faults (خرابی‌ها: tracking، plate، vehicle، description شرح خرابی، subsystem، severity دسته، impact تاثیر، status، eval_date)، requests (درخواست‌ها: tracking شماره درخواست، plate، vehicle، date تاریخ، created_by، status، faults خرابی‌ها، evaluation_id)، work_orders (حکم کارها: tracking شماره حکم کار، request_id درخواست، plate، vehicle، garage تعمیرگاه، date تاریخ صدور، end_date تاریخ پایان، status، total_cost جمع هزینه). عملگرها: eq مساوی، ne غیر از، lt کمتر از، le حداکثر، gt بیشتر از، ge حداقل، contains شامل، starts_with شروع با.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "entity": {"type": "string", "description": "نام نما: equipment ،evaluations ،faults ،requests ،work_orders"},
+                    "filters": {"type": "array", "description": "فیلترها، هر کدام {field, op, value}؛ خالی یعنی همه ردیف‌ها", "items": {"type": "object", "properties": {"field": {"type": "string"}, "op": {"type": "string"}, "value": {}}, "required": ["field", "op", "value"]}},
+                    "sort_by": {"type": "string", "description": "فیلد مرتب‌سازی (یکی از فیلدهای همان نما)؛ خالی یعنی ترتیب ثبت"},
+                    "sort_dir": {"type": "string", "description": "asc صعودی یا desc نزولی (پیش‌فرض asc)"},
+                    "limit": {"type": "integer", "description": "سقف ردیف (پیش‌فرض 50، حداکثر 200)"},
+                },
+                "required": ["entity"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "search_articles",
             "description": "در وب مقاله پیدا کن. وقتی کاربر درباره یک قطعه یا جزء خودرو سوال دارد از این استفاده کن. اگر کاربر خرابی‌های یک خودرو را نمی‌داند و می‌خواهد اول ببیند تا انتخاب کند، اجزای زیرمجموعه و خرابی‌های احتمالی‌اش را با این سرچ کن، مرتب نشان بده و بگذار انتخاب کند.",
             "parameters": {
@@ -675,6 +693,19 @@ def run_report(report: str = "", plate: str = "", work_order: str = "", sql: str
     return f"نام گزارش یا کوئری را بده. گزارش‌های آماده: {names}"
 
 
+def build_report(entity: str = "", filters=None, sort_by: str = "",
+                 sort_dir: str = "asc", limit: int = 50) -> str:
+    """گزارش فیلتردار بساز (گزارش‌ساز)؛ خطا با پیشوند ERROR_PREFIX برمی‌گردد
+    تا chat.py بفهمد گزارش ساخته نشده و دکمه PDF را نشان ندهد."""
+    try:
+        result = report_builder.build_report({
+            "entity": entity, "filters": filters,
+            "sort_by": sort_by, "sort_dir": sort_dir, "limit": limit})
+    except report_builder.ReportError as exc:
+        return f"{report_builder.ERROR_PREFIX} {exc}"
+    return report_builder.format_report_text(result)
+
+
 # --- ابزارهای جستجو در حافظه ---
 def search_vehicle(query: str) -> str:
     """خودرو را با پلاک یا نام پیدا کن و مرحله فعلی‌اش را هم بگو.
@@ -830,6 +861,8 @@ def run_tool(name: str, arguments: str) -> str:
         return add_mechanic_to_garage(args.get("garage", ""), args.get("personnel", ""))
     if name == "run_report":
         return run_report(report=args.get("report", ""), plate=args.get("plate", ""), work_order=args.get("work_order", ""), sql=args.get("sql", ""))
+    if name == "build_report":
+        return build_report(entity=args.get("entity", ""), filters=args.get("filters"), sort_by=args.get("sort_by", ""), sort_dir=args.get("sort_dir", "asc"), limit=args.get("limit", 50))
     if name == "search_repair_request":
         return search_repair_request(args.get("query", ""))
     if name == "search_evaluation":

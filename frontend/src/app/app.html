@@ -272,6 +272,9 @@
                 <span class="tool">🔧 از ابزار workflow استفاده شد</span>
               }
               <span class="message-time">{{ messageTime(msg.ts) }}</span>
+              @if (msg.report) {
+                <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReport(msg.report)">⬇ دانلود PDF گزارش</button>
+              }
             </div>
           }
           @if (loading()) {
@@ -314,6 +317,9 @@
                 <span class="tool">🔧 از ابزار سرچ مقاله استفاده شد</span>
               }
               <span class="message-time">{{ messageTime(msg.ts) }}</span>
+              @if (msg.report) {
+                <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReport(msg.report)">⬇ دانلود PDF گزارش</button>
+              }
             </div>
           }
           @if (articleLoading()) {

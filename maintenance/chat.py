@@ -9,7 +9,10 @@
 3. نتیجه ابزار (با شماره رهگیری) را برگردان به مدل.
 4. جواب نهایی را نشان بده و حافظه جدید را ذخیره کن.
 """
-from . import config, session_memory, store, tool_select, vehicle_context, workflow
+import json
+
+from . import (config, report_builder, session_memory, store, tool_select,
+               vehicle_context, workflow)
 from .llm import ask
 from .memory import count_messages_tokens
 from .tools import run_tool
@@ -90,7 +93,8 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 {"سطح روغن": "کم"} — کلید و مقدار هر دو رشته کوتاه باشند؛ چیزهایی که
 فیلد دارند (پلاک، زیرمجموعه و...) را در extra نگذار.
 
-گزارش‌گیری: وقتی کاربر گزارش یا آمار خواست، ابزار run_report را صدا بزن.
+گزارش‌گیری: وقتی کاربر لیست چیزی را با شرط خواست (مثلا «تجهیزهای یگان اصفهان با آمادگی زیر ۵۰٪» یا «حکم کارهای تعمیرگاه شهید همت با جمع هزینه بالای ۵ میلیون»)، ابزار build_report را صدا بزن: نما را بده (equipment تجهیزها، evaluations ارزیابی‌ها، faults خرابی‌ها، requests درخواست‌ها، work_orders حکم کارها) و فیلترها را با field و op و value — همه فیلترها با AND ترکیب می‌شوند؛ تاریخ شمسی «YYYY/MM/DD» و آمادگی و هزینه عدد هستند. بعد از اینکه لیست را نشان دادی، به کاربر بگو دکمه «دانلود PDF گزارش» زیر پیام هست تا همان لیست را به‌صورت PDF بگیرد.
+وقتی گزارش یا آمار کلی خواست (بدون فیلتر خاص)، ابزار run_report را صدا بزن.
 اول گزارش آماده را امتحان کن:
 - pending_approvals: درخواست‌های در انتظار تایید
 - faults_by_vehicle: خرابی‌ها با وضعیت درخواست و حکم کار (plate اختیاری)
@@ -313,7 +317,8 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
 
     برمی‌گرداند: {"reply": جواب نهایی،
                   "pending_confirmation": تاییدیه در انتظار یا None،
-                  "active_plate": پلاک خودروی فعلی بعد از این دور}
+                  "active_plate": پلاک خودروی فعلی بعد از این دور،
+                  "report": spec گزارش‌ساز این دور یا None (برای دکمه PDF)}
     اگر در این دور، درخواست تعمیراتی آماده شده باشد، pending_confirmation پر است
     تا رابط کاربری پنجره تایید را نشان بدهد.
 
@@ -361,6 +366,7 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
     # برای ثبت چند خرابی یک ارزیابی، که batch معتبر همین workflow است.
     read_only = {
         "search_vehicle", "search_articles", "read_article", "run_report",
+        "build_report",
         "search_fault_bank", "search_repair_request", "search_evaluation",
         "search_work_order", "search_unit", "search_garage", "search_personnel",
     }
@@ -370,7 +376,6 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
     elif len(mutations) > 1:
         # batch خرابی فقط برای یک ارزیابی مجاز است تا همه خرابی‌ها
         # داخل یک درخواست/تاییدیه واحد گروه‌بندی شوند.
-        import json
         evaluation_ids = []
         for call in msg.tool_calls:
             if call.function.name == "register_fault":
@@ -421,6 +426,27 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
     _auto_create_confirmations(known_faults, known_evaluations)
     _refresh_active_plate(active_plate)
     reply = "\n\n".join(result for result in results if result)
+    # اگر این دور گزارش‌ساز اجرا شد و موفق بود، spec آن را برگردان تا
+    # API آن را به فرانت‌اند بدهد و دکمه «دانلود PDF» زیر پیام بیاید.
+    # spec از روی آرگومان‌های خود فراخوانی خوانده می‌شود، نه از متن جواب.
+    report_spec = None
+    for call, result in zip(msg.tool_calls, results):
+        if call.function.name != "build_report":
+            continue
+        if call.function.name in blocked:
+            continue
+        if result.startswith(report_builder.ERROR_PREFIX):
+            continue
+        try:
+            report_spec = report_builder.normalize_spec(
+                json.loads(call.function.arguments or "{}"))
+        except (ValueError, TypeError):
+            # آرگومان‌های گزارش‌ساز نامعتبرند (ReportError زیرمجموعه
+            # ValueError است) — دکمه PDF نمی‌آید. عمدا باریک است: یک
+            # باگ واقعی (مثلا UnboundLocalError) نباید اینجا قایم شود.
+            report_spec = None
+        break
     return {"reply": reply,
             "pending_confirmation": _new_confirmation(seen_ids),
-            "active_plate": active_plate or ""}
+            "active_plate": active_plate or "",
+            "report": report_spec}

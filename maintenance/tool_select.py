@@ -41,6 +41,7 @@ CORE_TOOLS = [
     "search_articles",
     "read_article",
     "run_report",
+    "build_report",
     "search_fault_bank",
     "register_unit",
 ]

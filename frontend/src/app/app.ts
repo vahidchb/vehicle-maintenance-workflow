@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
-import { ApiService, ModuleInfo, PendingConfirmation, StageInfo } from './api.service';
+import { ApiService, ModuleInfo, PendingConfirmation, ReportSpec, StageInfo } from './api.service';
 import { CarViewerComponent } from './car-viewer';
 
 // نرمال‌سازی متن جستجو: ارقام فارسی/عربی → لاتین، ي/ك عربی → ی/ک
@@ -28,6 +28,8 @@ interface ChatMessage {
   usedTool?: boolean;
   // ساعت ثبت پیام (ISO) — زیر هر پیام در چت نمایش داده می‌شود
   ts: string;
+  // اگر این پیام جواب گزارش‌ساز است، spec گزارش — دکمه دانلود PDF زیر پیام می‌آید
+  report?: ReportSpec;
 }
 
 // یک گروه از سوابق یک خودرو، برای مودال گاراژ
@@ -249,6 +251,7 @@ export class App {
   ]);
   input = signal('');
   loading = signal(false);
+  reportDownloading = signal(false);
   tokens = signal(0);
   maxTokens = signal(4000);
   sessionId: string | null = null;
@@ -425,7 +428,7 @@ export class App {
         this.maxTokens.set(res.max_tokens);
         this.messages.update((list) => [
           ...list,
-          { role: 'bot', text: res.reply, usedTool: res.used_tool, ts: nowIso() },
+          { role: 'bot', text: res.reply, usedTool: res.used_tool, ts: nowIso(), report: res.report ?? undefined },
         ]);
         // اگر درخواست تعمیراتی آماده شده باشد، مودال تایید را باز کن
         if (res.pending_confirmation) {
@@ -461,7 +464,7 @@ export class App {
         this.articleMaxTokens.set(res.max_tokens);
         this.articleMessages.update((list) => [
           ...list,
-          { role: 'bot', text: res.reply, usedTool: res.used_tool, ts: nowIso() },
+          { role: 'bot', text: res.reply, usedTool: res.used_tool, ts: nowIso(), report: res.report ?? undefined },
         ]);
         // مودال تایید مثل چت اصلی کار می‌کند
         if (res.pending_confirmation) {
@@ -478,6 +481,60 @@ export class App {
         this.articleLoading.set(false);
       },
     });
+  }
+
+  // دانلود PDF همان گزارشی که بات نشان داده (دکمه زیر پیام).
+  // نام فایل را از هدر Content-Disposition سرور می‌خواند.
+  downloadReport(spec: ReportSpec | undefined) {
+    if (!spec || this.reportDownloading()) return;
+    this.reportDownloading.set(true);
+    this.api.downloadReportPdf(spec).subscribe({
+      next: (res) => {
+        const blob = res.body ?? new Blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = this.reportFileName(res.headers.get('Content-Disposition')) || 'report.pdf';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        this.reportDownloading.set(false);
+      },
+      error: (err) => {
+        // خطای ۴۰۰ بدنه‌اش JSON است ولی چون جواب blob خواسته شده،
+        // خطا هم به‌صورت Blob می‌رسد — اول متنش را بخوان.
+        const fail = (detail: string) => {
+          this.messages.update((list) => [...list, { role: 'bot', text: `خطا در ساخت PDF: ${detail}`, ts: nowIso() }]);
+          this.reportDownloading.set(false);
+        };
+        if (err?.error instanceof Blob) {
+          err.error.text().then((text: string) => {
+            try {
+              fail(JSON.parse(text).detail || text);
+            } catch {
+              fail(text || 'ساخت PDF ناموفق بود.');
+            }
+          });
+        } else {
+          fail(err?.error?.detail || 'ساخت PDF ناموفق بود.');
+        }
+      },
+    });
+  }
+
+  private reportFileName(header: string | null): string | null {
+    if (!header) return null;
+    const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(header);
+    if (utf8) {
+      try {
+        return decodeURIComponent(utf8[1]);
+      } catch {
+        return utf8[1];
+      }
+    }
+    const plain = /filename="([^"]+)"/i.exec(header);
+    return plain ? plain[1] : null;
   }
 
   // --- ناوبری تب‌ها ---

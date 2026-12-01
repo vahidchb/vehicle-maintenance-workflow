@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
 export interface ChatReply {
@@ -10,6 +10,24 @@ export interface ChatReply {
   used_tool: boolean;
   // اگر در این دور درخواست تعمیراتی آماده شده باشد، با این اطلاعات مودال تایید باز می‌شود
   pending_confirmation: PendingConfirmation | null;
+  // اگر در این دور گزارش‌ساز اجرا شد، spec آن — دکمه دانلود PDF زیر پیام می‌آید
+  report: ReportSpec | null;
+}
+
+// spec گزارش‌ساز — همان چیزی که ابزار build_report گرفت؛ دکمه دانلود PDF
+// همین را به /api/reports/pdf می‌فرستد تا همان لیست به PDF تبدیل شود
+export interface ReportFilter {
+  field: string;
+  op: string;
+  value: string | number | null;
+}
+
+export interface ReportSpec {
+  entity: string;
+  filters: ReportFilter[];
+  sort_by: string | null;
+  sort_dir: string;
+  limit: number;
 }
 
 // تاییدیه در انتظار درخواست تعمیراتی — همان چیزی که مودال نشان می‌دهد
@@ -67,6 +85,16 @@ export class ApiService {
     return this.http.post<ChatReply>(`${this.base}/chat`, {
       message,
       session_id: sessionId,
+    });
+  }
+
+  // همان گزارش چت را به PDF فارسی تبدیل کن و فایلش را برگردان.
+  // جواب ۴۰۰ (مثلا فونت نیست) بدنه‌اش JSON است ولی چون responseType
+  // برابر blob است، خطا هم به‌صورت Blob می‌رسد — app.ts آن را می‌خواند.
+  downloadReportPdf(spec: ReportSpec): Observable<HttpResponse<Blob>> {
+    return this.http.post(`${this.base}/reports/pdf`, spec, {
+      observe: 'response',
+      responseType: 'blob',
     });
   }
 
