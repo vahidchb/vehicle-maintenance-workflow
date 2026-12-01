@@ -325,7 +325,18 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
     seen_ids = {p["confirmation_id"] for p in store.list_pending_confirmations()}
 
     tools = tool_select.select_tools(messages, active_plate)
-    response = ask(messages, tools=tools)
+    try:
+        response = ask(messages, tools=tools)
+    except Exception as exc:
+        # تماس با مدل شکست (مثلا ۴۰۵ از LLM_BASE_URL اشتباه) — به‌جای
+        # خطای ۵۰۰ سرور، یک جواب فارسی بده تا کاربر بداند .env را چک کند.
+        detail = str(exc)[:200]
+        return {"reply": ("نتوانستم با سرویس هوش مصنوعی تماس بگیرم. "
+                          f"(خطا: {detail}) اگر این خطا تکرار شد، "
+                          "LLM_BASE_URL و LLM_MODEL را در فایل .env بررسی کن "
+                          "و بک‌اند را ری‌استارت کن."),
+                "pending_confirmation": None,
+                "active_plate": active_plate or ""}
     msg = response.choices[0].message
     messages.append(msg.model_dump(exclude_none=True))
 
