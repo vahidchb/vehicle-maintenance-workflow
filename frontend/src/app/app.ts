@@ -30,6 +30,10 @@ interface ChatMessage {
   ts: string;
   // اگر این پیام جواب گزارش‌ساز است، spec گزارش — دکمه دانلود PDF زیر پیام می‌آید
   report?: ReportSpec;
+  // خطای آخرین تلاش دانلود PDF همین پیام — زیر همان دکمه نشان داده
+  // می‌شود و دانلود موفق بعدی پاکش می‌کند (پیام جدا در چت برای همیشه
+  // می‌ماند و بعد از دانلود موفق هم «ناموفق» دیده می‌شد).
+  reportError?: string;
 }
 
 // یک گروه از سوابق یک خودرو، برای مودال گاراژ
@@ -485,8 +489,18 @@ export class App {
 
   // دانلود PDF همان گزارشی که بات نشان داده (دکمه زیر پیام).
   // نام فایل را از هدر Content-Disposition سرور می‌خواند.
-  downloadReport(spec: ReportSpec | undefined) {
+  downloadReport(msg: ChatMessage) {
+    const spec = msg.report;
     if (!spec || this.reportDownloading()) return;
+    // همان پیام در کدام لیست است؟ (چت اصلی یا سرچ مقاله — خطا باید
+    // زیر همان دکمه بیاید، نه در چت دیگر.)
+    const inMain = this.messages().includes(msg);
+    const setReportError = (text: string | undefined) => {
+      const update = (list: ChatMessage[]) =>
+        list.map((m) => (m === msg ? { ...m, reportError: text } : m));
+      if (inMain) this.messages.update(update);
+      else this.articleMessages.update(update);
+    };
     this.reportDownloading.set(true);
     this.api.downloadReportPdf(spec).subscribe({
       next: (res) => {
@@ -498,14 +512,17 @@ export class App {
         document.body.appendChild(a);
         a.click();
         a.remove();
-        URL.revokeObjectURL(url);
+        // revoke را فوری صدا نزن: دانلود blob ناهمگام است و revoke فوری
+        // می‌تواند دانلود (مخصوصا PDFهای بزرگ واترمارک‌دار) را خراب کند.
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setReportError(undefined);
         this.reportDownloading.set(false);
       },
       error: (err) => {
         // خطای ۴۰۰ بدنه‌اش JSON است ولی چون جواب blob خواسته شده،
         // خطا هم به‌صورت Blob می‌رسد — اول متنش را بخوان.
         const fail = (detail: string) => {
-          this.messages.update((list) => [...list, { role: 'bot', text: `خطا در ساخت PDF: ${detail}`, ts: nowIso() }]);
+          setReportError(detail);
           this.reportDownloading.set(false);
         };
         if (err?.error instanceof Blob) {
@@ -516,6 +533,10 @@ export class App {
               fail(text || 'ساخت PDF ناموفق بود.');
             }
           });
+        } else if (err?.status === 0) {
+          // درخواست اصلا به بک‌اند نرسیده (بک‌اند خاموش یا در حال
+          // ری‌استارت است) — نه اینکه ساخت PDF خراب شده باشد.
+          fail('سرور در دسترس نیست (بک‌اند خاموش یا در حال ری‌استارت است) — دوباره تلاش کن.');
         } else {
           fail(err?.error?.detail || 'ساخت PDF ناموفق بود.');
         }

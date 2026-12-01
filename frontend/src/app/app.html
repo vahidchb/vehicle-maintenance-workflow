@@ -273,7 +273,10 @@
               }
               <span class="message-time">{{ messageTime(msg.ts) }}</span>
               @if (msg.report) {
-                <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReport(msg.report)">⬇ دانلود PDF گزارش</button>
+                <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReport(msg)">⬇ دانلود PDF گزارش</button>
+                @if (msg.reportError) {
+                  <div class="report-error">⚠ {{ msg.reportError }}</div>
+                }
               }
             </div>
           }
@@ -318,7 +321,10 @@
               }
               <span class="message-time">{{ messageTime(msg.ts) }}</span>
               @if (msg.report) {
-                <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReport(msg.report)">⬇ دانلود PDF گزارش</button>
+                <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReport(msg)">⬇ دانلود PDF گزارش</button>
+                @if (msg.reportError) {
+                  <div class="report-error">⚠ {{ msg.reportError }}</div>
+                }
               }
             </div>
           }
