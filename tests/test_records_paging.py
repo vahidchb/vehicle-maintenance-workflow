@@ -52,14 +52,14 @@ class RecordsPagingTest(unittest.TestCase):
         return res
 
     def test_01_page_one_has_ten_and_total(self):
-        """صفحه ۱ تجهیزها: ۱۰ رکورد + total کل ۲۶."""
+        """صفحه ۱ تجهیزها: ۱۲ رکورد + total کل ۲۶."""
         res = self._get("/api/records/equipment?page=1")
         self.assertEqual(res.status_code, 200)
         body = res.json()
         self.assertEqual(body["page"], 1)
-        self.assertEqual(body["page_size"], 10)
+        self.assertEqual(body["page_size"], 12)
         self.assertEqual(body["total"], 26)
-        self.assertEqual(len(body["records"]), 10)
+        self.assertEqual(len(body["records"]), 12)
         # هر ردیف DTO کامل است: آمادگی/وضعیت + مرحله بعدی
         for rec in body["records"]:
             self.assertIn("stage_key", rec)
@@ -75,9 +75,9 @@ class RecordsPagingTest(unittest.TestCase):
         t1 = {r["tracking"] for r in p1["records"]}
         t2 = {r["tracking"] for r in p2["records"]}
         t3 = {r["tracking"] for r in p3["records"]}
-        self.assertEqual(len(p1["records"]), 10)
-        self.assertEqual(len(p2["records"]), 10)
-        self.assertEqual(len(p3["records"]), 6)
+        self.assertEqual(len(p1["records"]), 12)
+        self.assertEqual(len(p2["records"]), 12)
+        self.assertEqual(len(p3["records"]), 2)
         self.assertFalse(t1 & t2)
         self.assertFalse(t1 & t3)
         self.assertFalse(t2 & t3)

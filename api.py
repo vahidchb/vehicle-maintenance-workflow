@@ -233,7 +233,7 @@ def modules():
 
 
 @app.get("/api/records/{module_key}")
-def records(module_key: str, page: int = 1, page_size: int = 10, q: str = ""):
+def records(module_key: str, page: int = 1, page_size: int = 12, q: str = ""):
     """رکوردهای یک ماژول را صفحه‌به‌صفحه برگردان (راوند ۲۴).
 
     فقط همین صفحه از سرور می‌آید + تعداد کل؛ گرید و گاراژ دیگر کل

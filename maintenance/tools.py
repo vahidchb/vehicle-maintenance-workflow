@@ -51,6 +51,21 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "update_equipment_plate",
+            "description": "پلاک یک تجهیز ثبت‌شده را به قالب رسمی ایران عوض کن (مثلا پلاک بدفرم «123» را به «12ب345-11» تبدیل کن). پلاک واقعی را فقط کاربر می‌داند؛ اگر پلاک تازه را نگفت، اول ازش بپرس و هرگز حدس نزن. پلاک تازه باید رسمی و یکتا باشد.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "old_plate": {"type": "string", "description": "پلاک فعلی خودرو، مثلا '123'"},
+                    "new_plate": {"type": "string", "description": "پلاک تازه به قالب رسمی، مثلا '12ب345-11'"},
+                },
+                "required": ["old_plate", "new_plate"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "search_vehicle",
             "description": ("یک خودرو را با پلاک یا نام جستجو کن؛ مرحله فعلی workflow آن را هم نشان می‌دهد. "
                             "اگر پلاک کامل را بدهی فقط همان خودرو برمی‌گردد."),
@@ -511,6 +526,11 @@ def set_equipment_unit(plate: str, unit: str) -> str:
     return workflow.set_equipment_unit_step(plate, unit)["message"]
 
 
+def update_equipment_plate(old_plate: str, new_plate: str) -> str:
+    """پلاک یک تجهیز را در همه جدول‌ها به قالب رسمی عوض کن."""
+    return store.update_equipment_plate(old_plate, new_plate)["message"]
+
+
 def register_evaluation(plate: str, subsystem: str, summary: str, note: str = "",
                         date: str | None = None, extra: dict | None = None) -> str:
     """قدم 2 workflow: ارزیابی ثبت کن (همان بازدید)."""
@@ -821,6 +841,8 @@ def run_tool(name: str, arguments: str) -> str:
         return register_equipment(args.get("plate", ""), args.get("name", ""), args.get("kind", ""), args.get("unit", ""), args.get("extra"))
     if name == "set_equipment_unit":
         return set_equipment_unit(args.get("plate", ""), args.get("unit", ""))
+    if name == "update_equipment_plate":
+        return update_equipment_plate(args.get("old_plate", ""), args.get("new_plate", ""))
     if name == "search_vehicle":
         return search_vehicle(args.get("query", ""))
     if name == "register_evaluation":

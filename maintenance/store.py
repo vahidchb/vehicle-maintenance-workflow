@@ -19,6 +19,7 @@ import math
 import re
 
 from . import dates, db
+from .plates import is_official_plate, normalize_plate
 
 # برای راحتی: init_db و مسیر دیتابیس از همین‌جا هم در دسترس‌اند.
 init_db = db.init_db
@@ -199,6 +200,10 @@ def add_vehicle(plate: str, name: str, kind: str = "", unit: str = "",
     extra: دیتای اضافی که کاربر گفته ولی فیلد ندارد،
     مثلا {"رنگ": "سفید"} — به‌صورت JSON ذخیره می‌شود.
     """
+    # پلاک همیشه به شکل کانونی ذخیره می‌شود (ارقام فارسی، فاصله و
+    # خط‌تیره جامانده درست می‌شوند)؛ «123» درست‌نشدنی است و همان‌طور
+    # می‌ماند تا کاربر با update_equipment_plate درستش کند.
+    plate = normalize_plate(plate)
     with db.lock:
         unit_code = ""
         unit_name = ""
@@ -250,14 +255,74 @@ def set_vehicle_unit(plate: str, unit: str) -> dict | None:
     return get_vehicle(plate)
 
 
+def update_equipment_plate(old_plate: str, new_plate: str) -> dict:
+    """پلاک یک تجهیز را در همه جدول‌ها عوض کن (راوند ۲۷).
+
+    پلاک واقعی بدفرم («123») را فقط کاربر می‌داند؛ این تابع پلاک
+    تازه‌ای را که کاربر در چت می‌گوید، در یک تراکنش جای پلاک قدیمی
+    می‌گذارد: equipment، evaluations، faults، repair_requests،
+    work_orders، inspections، pending_confirmations، vehicle_context
+    (پلاک آنجا کلید اصلی است) و active_plate در session_memory.
+    بعد کانتکس خودرو برای پلاک تازه refresh می‌شود تا تاریخچه چت هم
+    با پلاک تازه کار کند.
+    """
+    old = normalize_plate(old_plate)
+    new = normalize_plate(new_plate)
+    with db.lock:
+        existing = get_vehicle(old)
+        if not old or existing is None:
+            return {"ok": False, "tracking": None,
+                    "message": f"خودرویی با پلاک «{old}» پیدا نشد."}
+        if old == new:
+            return {"ok": True, "tracking": existing["tracking"],
+                    "message": f"پلاک همین «{new}» است؛ تغییری نکرد."}
+        if not is_official_plate(new):
+            return {"ok": False, "tracking": None,
+                    "message": f"پلاک تازه «{new}» به قالب رسمی نیست؛ قالب رسمی «12ب345-11» است (دو رقم، حرف، سه رقم، خط‌تیره، دو رقم کد شهر)."}
+        if get_vehicle(new) is not None:
+            return {"ok": False, "tracking": None,
+                    "message": f"پلاک «{new}» قبلاً برای خودروی دیگری ثبت شده است."}
+        with db.connect() as conn:
+            for table in ("equipment", "evaluations", "faults",
+                          "repair_requests", "work_orders", "inspections",
+                          "pending_confirmations", "vehicle_context"):
+                conn.execute(
+                    f"UPDATE {table} SET plate = ? WHERE plate = ?",
+                    (new, old))
+            conn.execute(
+                "UPDATE session_memory SET active_plate = ?"
+                " WHERE active_plate = ?",
+                (new, old))
+    # ایمپورت محلی: vehicle_context خودش store را ایمپورت می‌کند.
+    from . import vehicle_context
+    vehicle_context.refresh_vehicle_context(new)
+    return {"ok": True, "tracking": existing["tracking"],
+            "message": f"پلاک {old} به {new} تغییر کرد."}
+
+
 def get_vehicle(plate: str) -> dict | None:
-    """خودرو را با پلاک پیدا کن (نام یگان و آمادگی فعلی هم همراهش است)."""
+    """خودرو را با پلاک پیدا کن (نام یگان و آمادگی فعلی هم همراهش است).
+
+    پلاک ورودی اول نرمال می‌شود — جستجو با ارقام فارسی یا بدون
+    خط‌تیره هم همان خودروی رسمی را پیدا می‌کند. اگر با شکل نرمال
+    پیدا نشد، شکل خامِ تایپ‌شده هم امتحان می‌شود تا پلاکی که قبل
+    از راوند ۲۷ بی‌خط ثبت شده بود (مثل «12ب34511») گم نشود.
+    """
+    candidates = [normalize_plate(plate)]
+    raw = (plate or "").strip()
+    for cand in (raw, candidates[0].replace("-", "")):
+        if cand and cand not in candidates:
+            candidates.append(cand)
+    row = None
     with db.connect() as conn:
-        row = conn.execute(
-            "SELECT e.*, u.name AS unit_name FROM equipment e "
-            "LEFT JOIN units u ON u.code = e.unit_code WHERE e.plate = ?",
-            (plate.strip(),),
-        ).fetchone()
+        for cand in candidates:
+            row = conn.execute(
+                "SELECT e.*, u.name AS unit_name FROM equipment e "
+                "LEFT JOIN units u ON u.code = e.unit_code WHERE e.plate = ?",
+                (cand,),
+            ).fetchone()
+            if row is not None:
+                break
     if row is None:
         return None
     record = _record(row)
@@ -321,7 +386,7 @@ def count_module_records(key: str) -> int:
 # قبلاً گرید و گاراژ برای نمایش، کل جدول را می‌خواندند (list_fn بدون
 # LIMIT)؛ با ۵۰۰ هزار تجهیز و ۶ میلیون ارزیابی، صفحه گاراژ هیچ‌وقت
 # لود نمی‌شد. حالا فقط همین صفحه + تعداد کل خوانده می‌شود.
-_PAGE_SIZE_DEFAULT = 10
+_PAGE_SIZE_DEFAULT = 12
 _PAGE_SIZE_MAX = 100
 
 # نام مرحله بعدی هر خودرو، برای بج کارت گاراژ — همان کلید/نام‌های
@@ -377,7 +442,7 @@ def _equipment_search_where(q: str | None) -> tuple[str, list]:
 
 
 def _clamp_page(page, page_size) -> tuple[int, int]:
-    """شماره صفحه و اندازه صفحه را به بازه معتبر ببر (پیش‌فرض ۱۰، سقف ۱۰۰)."""
+    """شماره صفحه و اندازه صفحه را به بازه معتبر ببر (پیش‌فرض ۱۲، سقف ۱۰۰)."""
     try:
         page = int(page)
     except (TypeError, ValueError):
@@ -481,7 +546,11 @@ def _list_vehicles_page(page: int, page_size: int, q: str | None):
             "(SELECT ev.status FROM evaluations ev WHERE ev.plate = e.plate "
             "  ORDER BY ev.rowid DESC LIMIT 1) AS status "
             "FROM equipment e LEFT JOIN units u ON u.code = e.unit_code "
-            + where + " ORDER BY e.rowid LIMIT ? OFFSET ?",
+            # راوند ۲۷: پلاک رسمی اول، بدفرم آخر — GLOB روی شکل ذخیره‌شده
+            # قضاوت می‌کند (ارقام فارسی یا بی‌خط = بدفرم)؛ در هر گروه
+            # ترتیب ثبت حفظ می‌شود. با q هم همین ترتیب می‌ماند.
+            + where + " ORDER BY (e.plate GLOB '[0-9]*[0-9][0-9][0-9]-[0-9][0-9]') DESC,"
+            " e.rowid LIMIT ? OFFSET ?",
             params + [page_size, (page - 1) * page_size]).fetchall()
         records = [_record(r) for r in rows]
         stage_map = _stage_map_for_plates(conn, [r["plate"] for r in records])
@@ -497,7 +566,7 @@ def _list_vehicles_page(page: int, page_size: int, q: str | None):
     return page, page_size, total, records
 
 
-def list_records_page(key: str, page: int = 1, page_size: int = 10,
+def list_records_page(key: str, page: int = 1, page_size: int = 12,
                       q: str | None = None):
     """یک صفحه از رکوردهای یک ماژول + تعداد کل (راوند ۲۴).
 

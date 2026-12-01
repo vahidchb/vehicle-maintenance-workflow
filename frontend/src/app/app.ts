@@ -5,10 +5,11 @@ import { CarViewerComponent } from './car-viewer';
 
 // هر صفحه گاراژ چند کارت نشان می‌دهد — فقط همین صفحه از سرور می‌آید
 // (راوند ۲۴: پیجینگ سمت سرور)؛ با زیاد شدن خودروها لود صفحه سبک می‌ماند.
-const GARAGE_PAGE_SIZE = 10;
+// راوند ۲۷: ۱۲ تا تا ردیف آخر صفحه هم پر شود.
+const GARAGE_PAGE_SIZE = 12;
 
 // هر صفحه گرید چند ردیف نشان می‌دهد (راوند ۲۴: پیجینگ سمت سرور).
-const GRID_PAGE_SIZE = 10;
+const GRID_PAGE_SIZE = 12;
 
 // ساعت ثبت پیام — لحظه ساخت پیام، به‌صورت ISO؛ نمایشش با messageTime است.
 const nowIso = () => new Date().toISOString();
@@ -761,10 +762,6 @@ export class App {
   // ارزیابی همان بازدید است؛ یک دکمه برای ثبت ارزیابی، با پیام آماده در چت‌بات
   registerEvaluationFor(plate: string) {
     this.askChat(`برای خودروی با پلاک ${plate} ارزیابی ثبت کن`);
-  }
-
-  registerFaultFor(plate: string) {
-    this.askChat(`برای خودروی با پلاک ${plate} خرابی ثبت کن: [شرح خرابی را اینجا بنویس]`);
   }
 
   // تایید یا رد درخواست تعمیراتی از مودال؛ نتیجه به‌صورت پیام چت اضافه می‌شود
