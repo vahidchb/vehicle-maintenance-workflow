@@ -529,27 +529,28 @@ def init_db() -> Path:
 
 @contextmanager
 def connect():
-    """یک اتصال تازه به دیتابیس بده؛ موقع خروج commit کن و ببند.
+    """یک اتصال تازه بده؛ همه عمر اتصال زیر قفل سراسری است.
 
-    اگر جدول‌ها هنوز ساخته نشده‌اند، همین‌جا ساخته می‌شوند؛
-    پس لازم نیست جایی حتماً قبلش init_db صدا زده شود.
-    روی هر اتصال، کلیدهای خارجی روشن می‌شوند.
+    قفل در این لایه اعمال می‌شود تا خواندن‌ها و نوشتن‌ها همگی از
+    نخ‌های مختلف به‌صورت سریالی وارد SQLite شوند. RLock اجازه می‌دهد
+    توابع store در یک عملیات بزرگ‌تر دوباره connect را صدا بزنند.
     """
-    path = _db_path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), timeout=10)
-    conn.row_factory = sqlite3.Row  # ردیف‌ها مثل دیکشنری رفتار می‌کنند
-    conn.execute("PRAGMA foreign_keys = ON")
-    try:
-        if str(path) not in _initialized:
-            conn.executescript(SCHEMA)
-            migrate(conn)
+    with lock:
+        path = _db_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(path), timeout=10)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        try:
+            if str(path) not in _initialized:
+                conn.executescript(SCHEMA)
+                migrate(conn)
+                conn.commit()
+                _initialized.add(str(path))
+            yield conn
             conn.commit()
-            _initialized.add(str(path))
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()

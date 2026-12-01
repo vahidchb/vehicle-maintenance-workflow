@@ -60,6 +60,7 @@ SEARCH_TOOLS = [
 SETUP_TOOLS = [
     "register_garage",
     "register_personnel",
+    "add_mechanic_to_garage",
 ]
 
 # ابزار قدم بعدی، بر اساس مرحله فعلی خودرو (کلید current_stage).
@@ -178,7 +179,8 @@ def stage_tools(plate: str) -> list[str]:
     return tools
 
 
-def select_tools(messages: list[dict], active_plate: str | None = None) -> list[dict]:
+def select_tools(messages: list[dict], active_plate: str | None = None,
+                 respect_switch: bool = True) -> list[dict]:
     """زیرمجموعه ابزارهای یک فراخوانی به مدل را برگردان.
 
     messages: مکالمه تا این لحظه (پلاک از آخرین پیام کاربر خوانده می‌شود).
@@ -188,7 +190,7 @@ def select_tools(messages: list[dict], active_plate: str | None = None) -> list[
     مکالمه)؛ وگرنه پلاک سشن؛ اگر هیچ پلاکی نبود، فقط core + جستجوها.
     اگر TOOL_SELECTION=off باشد، همه ابزارها برگردانده می‌شوند.
     """
-    if str(config.TOOL_SELECTION).strip().lower() in ("off", "0", "false", "no"):
+    if respect_switch and str(config.TOOL_SELECTION).strip().lower() in ("off", "0", "false", "no"):
         return list(TOOLS)
 
     names: set[str] = set(CORE_TOOLS) | set(SEARCH_TOOLS)

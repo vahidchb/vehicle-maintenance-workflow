@@ -122,19 +122,36 @@ class Round19Test(unittest.TestCase):
         self.assertEqual(record["impact"], 5)
         self.assertEqual(store.get_evaluation(ev)["readiness"], 95)
 
-    def test_impact_is_clamped_to_0_100(self):
-        """تاثیر بیرون از بازه ۰ تا ۱۰۰ به مرز برمی‌گردد."""
+    def test_impact_outside_0_100_is_rejected(self):
+        """مقدار خارج از بازه در لایه ذخیره‌سازی هم رد می‌شود."""
         ev = self._make_evaluation()
-        big = store.add_fault(ev, "خرابی عجیب", "موتور",
-                              severity="غیر عملیاتی", impact=150)
-        self.assertEqual(big["impact"], 100)
-        small = store.add_fault(ev, "خرابی کوچک", "بدنه",
-                                severity="عملیاتی", impact=-10)
-        self.assertEqual(small["impact"], 0)
-        # آمادگی = ۱۰۰ − ۱۰۰ − ۰ = ۰
-        self.assertEqual(store.get_evaluation(ev)["readiness"], 0)
+        with self.assertRaises(ValueError):
+            store.add_fault(ev, "خرابی عجیب", "موتور",
+                            severity="غیر عملیاتی", impact=150)
+        with self.assertRaises(ValueError):
+            store.add_fault(ev, "خرابی کوچک", "بدنه",
+                            severity="عملیاتی", impact=-10)
+        self.assertEqual(store.get_evaluation(ev)["readiness"], 100)
 
     # --- بانک خرابی دسته و تاثیر را به خاطر می‌سپارد ---
+    def test_explicit_bank_id_selects_the_exact_bank_entry(self):
+        """شناسه بانک انتخاب‌شده تا workflow و ثبت خرابی حفظ می‌شود."""
+        ev = self._make_evaluation()
+        bank, _ = store.add_fault_bank_entry(
+            "سمند LX", "موتور", "عنوان انتخاب‌شده",
+            severity="غیر عملیاتی", impact=65,
+        )
+        result = workflow.register_fault_step(
+            ev, "شرح متفاوت کاربر", "موتور", severity="عملیاتی", impact=5,
+            bank_id=bank["tracking"],
+        )
+        self.assertTrue(result["ok"])
+        fault = store.get_fault(result["tracking"])
+        self.assertEqual(fault["bank_id"], bank["tracking"])
+        self.assertEqual(fault["description"], "عنوان انتخاب‌شده")
+        self.assertEqual(fault["severity"], "غیر عملیاتی")
+        self.assertEqual(fault["impact"], 65)
+
     def test_bank_remembers_severity_and_impact(self):
         """دفعه دوم همان خرابی: دسته و تاثیر بانک می‌برند، نه قضاوت تازه."""
         ev = self._make_evaluation()

@@ -63,6 +63,25 @@ class Round20Test(unittest.TestCase):
         self.assertTrue(order["ok"])
         return order["tracking"]
 
+
+    def test_fault_cannot_be_inserted_without_evaluation(self):
+        """لایه store اجازه خرابی یتیم نمی‌دهد."""
+        with self.assertRaises(ValueError):
+            store.add_fault("EV-DOES-NOT-EXIST", "خرابی", "موتور")
+
+    def test_negative_work_order_values_are_rejected(self):
+        """ساعت منفی، تعداد صفر و قیمت منفی در DB ثبت نمی‌شوند."""
+        ev = self._make_evaluation()
+        req = self._make_approved_request(ev)
+        wo = self._make_work_order(req)
+        person = store.add_personnel("علی", "رضایی")
+        with self.assertRaises(ValueError):
+            store.add_work_order_mechanic(wo, person["code"], -1, 0)
+        with self.assertRaises(ValueError):
+            store.add_work_order_part(wo, "فیلتر", 0, 100)
+        with self.assertRaises(ValueError):
+            store.add_work_order_part(wo, "فیلتر", 1, -100)
+
     # --- رد درخواست ---
     def test_reject_pending_request_frees_faults_and_stage(self):
         """رد درخواست در انتظار تایید: مرحله به ارزیابی برمی‌گردد تا بشود ارزیابی تازه ثبت کرد."""

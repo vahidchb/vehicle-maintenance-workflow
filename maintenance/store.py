@@ -15,6 +15,7 @@ GRG-001 (تعمیرگاه)، PER-001 (پرسنل). یگان با کد خودش �
 (مثلاً «01») نه با شماره رهگیری.
 """
 import json
+import math
 import re
 
 from . import dates, db
@@ -397,7 +398,7 @@ def _clean_impact(impact) -> int | None:
         value = int(impact)
     except (TypeError, ValueError):
         return None
-    return max(0, min(100, value))
+    return value if 0 <= value <= 100 else None
 
 
 def latest_evaluation_for_plate(plate: str) -> dict | None:
@@ -481,7 +482,15 @@ def add_fault(evaluation_id: str, description: str, subsystem: str = "",
     """
     with db.lock:
         evaluation = get_evaluation(evaluation_id)
+        if evaluation is None:
+            raise ValueError(f"ارزیابی {evaluation_id} وجود ندارد؛ خرابی بدون ارزیابی ثبت نمی‌شود.")
+        if not (description or "").strip():
+            raise ValueError("شرح خرابی نمی‌تواند خالی باشد.")
+        if impact is not None and _clean_impact(impact) is None:
+            raise ValueError("impact باید عدد صحیح بین ۰ تا ۱۰۰ باشد.")
         bank_entry = get_fault_bank_entry(bank_id) if bank_id else None
+        if bank_id and bank_entry is None:
+            raise ValueError(f"ردیف بانک خرابی {bank_id} وجود ندارد.")
         bank_severity = (_clean_severity(bank_entry.get("severity"))
                          if bank_entry else None)
         bank_impact = (_clean_impact(bank_entry.get("impact"))
@@ -591,6 +600,8 @@ def add_repair_request(evaluation_id: str, fault_id: str = "", description: str 
     """
     with db.lock:
         evaluation = get_evaluation(evaluation_id)
+        if evaluation is None:
+            raise ValueError(f"ارزیابی {evaluation_id} وجود ندارد؛ درخواست بدون ارزیابی ثبت نمی‌شود.")
         record = {
             "tracking": next_tracking("REQ"),
             "evaluation_id": evaluation_id.strip().upper(),
@@ -619,8 +630,22 @@ def add_repair_request(evaluation_id: str, fault_id: str = "", description: str 
 def add_request_faults(request_id: str, fault_ids: list[str]) -> list[str]:
     """خرابی‌ها را به یک درخواست وصل کن؛ لیست ثبت‌شده را برگردان."""
     with db.lock:
-        clean = [f.strip().upper() for f in (fault_ids or []) if (f or "").strip()]
+        clean = list(dict.fromkeys(f.strip().upper() for f in (fault_ids or []) if (f or "").strip()))
         with db.connect() as conn:
+            request = conn.execute(
+                "SELECT evaluation_id FROM repair_requests WHERE tracking = ?",
+                (request_id.strip().upper(),),
+            ).fetchone()
+            if request is None:
+                raise ValueError(f"درخواست {request_id} وجود ندارد.")
+            for fault_id in clean:
+                fault = conn.execute(
+                    "SELECT evaluation_id, status FROM faults WHERE tracking = ?", (fault_id,)
+                ).fetchone()
+                if fault is None or fault["evaluation_id"] != request["evaluation_id"]:
+                    raise ValueError(f"خرابی {fault_id} متعلق به ارزیابی این درخواست نیست.")
+                if fault["status"] != "باز":
+                    raise ValueError(f"خرابی {fault_id} باز نیست و به درخواست وصل نمی‌شود.")
             for fault_id in clean:
                 conn.execute(
                     "INSERT OR IGNORE INTO request_faults (request_id, fault_id)"
@@ -671,11 +696,148 @@ def list_requests() -> list[dict]:
     return [_record(r) for r in rows]
 
 
+def confirm_pending_confirmation(confirmation_id: str, confirmed: bool) -> dict | None:
+    """تایید/رد تاییدیه و در صورت تایید ساخت درخواست را اتمیک انجام بده."""
+    with db.lock:
+        pending = get_pending_confirmation(confirmation_id)
+        if pending is None:
+            return None
+        extra = dict(pending.get("extra") or {})
+        request_record = None
+        if confirmed:
+            request_id = next_tracking("REQ")
+            request_date = dates.or_today(extra.pop("date", None))
+            created_by = extra.pop("created_by", "شما") or "شما"
+            fault_ids = pending.get("fault_ids") or ([pending["fault_id"]] if pending.get("fault_id") else [])
+            with db.connect() as conn:
+                current = conn.execute(
+                    "SELECT * FROM pending_confirmations WHERE confirmation_id = ?",
+                    (confirmation_id.strip().upper(),),
+                ).fetchone()
+                if current is None:
+                    return None
+                for fault_id in fault_ids:
+                    row = conn.execute(
+                        "SELECT evaluation_id FROM faults WHERE tracking = ?", (fault_id,)
+                    ).fetchone()
+                    if row is None or row["evaluation_id"] != pending["evaluation_id"]:
+                        raise ValueError(f"خرابی {fault_id} دیگر متعلق به این ارزیابی نیست؛ تاییدیه حفظ شد.")
+                conn.execute(
+                    "INSERT INTO repair_requests"
+                    " (tracking, evaluation_id, fault_id, plate, description, status, date, created_by, extra_data)"
+                    " VALUES (?, ?, ?, ?, ?, 'در انتظار تایید', ?, ?, ?)",
+                    (request_id, pending["evaluation_id"], pending.get("fault_id") or "",
+                     pending["plate"], pending.get("description") or "", request_date,
+                     created_by, _dump_extra(extra)),
+                )
+                for fault_id in fault_ids:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO request_faults (request_id, fault_id) VALUES (?, ?)",
+                        (request_id, fault_id),
+                    )
+                conn.execute("DELETE FROM pending_confirmations WHERE confirmation_id = ?",
+                             (confirmation_id.strip().upper(),))
+            request_record = {
+                "tracking": request_id, "evaluation_id": pending["evaluation_id"],
+                "fault_id": pending.get("fault_id") or "", "plate": pending["plate"],
+                "description": pending.get("description") or "", "status": "در انتظار تایید",
+                "date": request_date, "created_by": created_by, "extra": extra,
+            }
+        else:
+            with db.connect() as conn:
+                conn.execute("DELETE FROM pending_confirmations WHERE confirmation_id = ?",
+                             (confirmation_id.strip().upper(),))
+        return {"pending": pending, "request": request_record, "confirmed": bool(confirmed)}
+
+
+def complete_work_order_and_rollover(tracking: str, end_date: str | None = None) -> dict | None:
+    """بستن حکم، رفع خرابی‌های درخواست و انتقال باقی‌مانده‌ها را یکجا commit کن."""
+    with db.lock:
+        order = get_work_order(tracking)
+        if order is None or order.get("status") in ("بسته شده", "لغو شده"):
+            return None
+        request = get_request(order["request_id"])
+        if request is None:
+            raise ValueError("درخواست متصل به حکم کار پیدا نشد؛ حکم کار بسته نشد.")
+        if request.get("status") != "تایید شده":
+            raise ValueError("درخواست حکم کار تایید نشده است؛ حکم کار بسته نشد.")
+        evaluation = get_evaluation(request["evaluation_id"])
+        if evaluation is None:
+            raise ValueError("ارزیابی درخواست پیدا نشد؛ حکم کار بسته نشد.")
+        fault_ids = fault_ids_for_request(request["tracking"])
+        # شناسه‌ها پیش از باز کردن تراکنش اصلی و زیر همان قفل سراسری تخصیص می‌یابند.
+        end = dates.or_today(end_date)
+        new_evaluation_id = next_tracking("EV")
+        with db.connect() as conn:
+            current = conn.execute("SELECT status FROM work_orders WHERE tracking = ?",
+                                   (order["tracking"],)).fetchone()
+            if current is None or current["status"] in ("بسته شده", "لغو شده"):
+                return None
+            # خرابی‌های درخواست باید متعلق به ارزیابی همین درخواست باشند.
+            for fault_id in fault_ids:
+                row = conn.execute("SELECT evaluation_id FROM faults WHERE tracking = ?", (fault_id,)).fetchone()
+                if row is None or row["evaluation_id"] != evaluation["tracking"]:
+                    raise ValueError(f"خرابی {fault_id} با ارزیابی درخواست سازگار نیست؛ هیچ تغییری ثبت نشد.")
+            if fault_ids:
+                placeholders = ",".join("?" for _ in fault_ids)
+                conn.execute(f"UPDATE faults SET status = 'رفع شده' WHERE tracking IN ({placeholders})", tuple(fault_ids))
+            remaining_rows = conn.execute(
+                "SELECT * FROM faults WHERE evaluation_id = ? AND status = 'باز' ORDER BY rowid",
+                (evaluation["tracking"],),
+            ).fetchall()
+            remaining = [dict(row) for row in remaining_rows]
+            readiness = 100
+            status = "عملیاتی"
+            for fault in remaining:
+                impact = _clean_impact(fault.get("impact"))
+                readiness -= impact if impact is not None else 5
+                severity = _clean_severity(fault.get("severity")) or "عملیاتی"
+                if _SEVERITY_ORDER[severity] > _SEVERITY_ORDER[status]:
+                    status = severity
+            readiness = max(0, readiness)
+            if status == "غیر عملیاتی":
+                readiness = min(readiness, NON_OPERATIONAL_READINESS_CAP)
+            if remaining:
+                placeholders = ",".join("?" for _ in remaining)
+                # شناسه‌های FLT هم در همین قفل تخصیص می‌یابند؛ برای جلوگیری از
+                # چند اتصال داخل تراکنش، شمارنده را قبل از INSERT محاسبه می‌کنیم.
+                new_fault_ids = [next_tracking("FLT") for _ in remaining]
+            else:
+                new_fault_ids = []
+            conn.execute(
+                "UPDATE work_orders SET status = 'بسته شده', end_date = ? WHERE tracking = ?",
+                (end, order["tracking"]),
+            )
+            conn.execute(
+                "INSERT INTO evaluations (tracking, plate, inspection_id, subsystem, note, date, created_by, readiness, status, summary, extra_data)"
+                " VALUES (?, ?, NULL, ?, '', ?, 'سیستم', ?, ?, ?, '{}')",
+                (new_evaluation_id, order["plate"], evaluation.get("subsystem") or "", end,
+                 readiness, status,
+                 f"ارزیابی سیستمی پس از بسته شدن حکم کار {order['tracking']} (تاریخ {end})"),
+            )
+            for fault, new_fault_id in zip(remaining, new_fault_ids):
+                conn.execute(
+                    "INSERT INTO faults (tracking, evaluation_id, plate, description, subsystem, status, severity, impact, bank_id, extra_data)"
+                    " VALUES (?, ?, ?, ?, ?, 'باز', ?, ?, ?, ?)",
+                    (new_fault_id, new_evaluation_id, order["plate"], fault["description"],
+                     fault.get("subsystem") or "", fault.get("severity") or "عملیاتی",
+                     (_clean_impact(fault.get("impact")) if _clean_impact(fault.get("impact")) is not None else 5), fault.get("bank_id") or "",
+                     fault.get("extra_data") or "{}"),
+                )
+                conn.execute("UPDATE faults SET status = 'منتقل شده' WHERE tracking = ?",
+                             (fault["tracking"],))
+        return {"order": {**order, "status": "بسته شده", "end_date": end},
+                "evaluation": {"tracking": new_evaluation_id, "plate": order["plate"],
+                               "readiness": readiness, "status": status,
+                               "subsystem": evaluation.get("subsystem") or ""},
+                "fixed_ids": fault_ids, "remaining_count": len(remaining)}
+
+
 def approve_request(tracking: str) -> dict | None:
     """درخواست را تایید کن؛ اگر نبود None برگردان."""
     with db.lock:
         record = get_request(tracking)
-        if record is None:
+        if record is None or record.get("status") != "در انتظار تایید":
             return None
         with db.connect() as conn:
             conn.execute(
@@ -803,6 +965,12 @@ def add_work_order(request_id: str, shop: str = "", parts: str = "",
     """
     with db.lock:
         request = get_request(request_id)
+        if request is None:
+            raise ValueError(f"درخواست {request_id} وجود ندارد؛ حکم کار ثبت نمی‌شود.")
+        if request.get("status") != "تایید شده":
+            raise ValueError("فقط برای درخواست تاییدشده می‌توان حکم کار ثبت کرد.")
+        if garage_id and get_garage(garage_id) is None:
+            raise ValueError(f"تعمیرگاه {garage_id} وجود ندارد.")
         record = {
             "tracking": next_tracking("WO"),
             "request_id": request_id.strip().upper(),
@@ -887,7 +1055,29 @@ def add_work_order_mechanic(work_order_id: str, personnel_code: str,
     with db.lock:
         clean_id = work_order_id.strip().upper()
         clean_code = personnel_code.strip().upper()
+        try:
+            normal = float(hours_normal or 0)
+            overtime = float(hours_overtime or 0)
+        except (TypeError, ValueError):
+            raise ValueError("ساعت کار باید عدد معتبر باشد.")
+        if not math.isfinite(normal) or not math.isfinite(overtime) or normal < 0 or overtime < 0:
+            raise ValueError("ساعت عادی و اضافه‌کاری باید عدد متناهی و نامنفی باشند.")
         with db.connect() as conn:
+            order = conn.execute("SELECT status, garage_id FROM work_orders WHERE tracking = ?", (clean_id,)).fetchone()
+            person = conn.execute("SELECT code, active FROM personnel WHERE code = ?", (clean_code,)).fetchone()
+            if order is None or person is None:
+                raise ValueError("حکم کار یا پرسنل موردنظر وجود ندارد.")
+            if order["status"] in ("بسته شده", "لغو شده"):
+                raise ValueError("برای حکم کار بسته‌شده یا لغوشده نمی‌توان تعمیرکار ثبت کرد.")
+            if not person["active"]:
+                raise ValueError("پرسنل غیرفعال را نمی‌توان به حکم کار اضافه کرد.")
+            if order["garage_id"]:
+                membership = conn.execute(
+                    "SELECT 1 FROM garage_mechanics WHERE garage_id = ? AND personnel_code = ?",
+                    (order["garage_id"], clean_code),
+                ).fetchone()
+                if membership is None:
+                    raise ValueError("این پرسنل تعمیرکار تعمیرگاه حکم کار نیست.")
             conn.execute(
                 "INSERT INTO work_order_mechanics"
                 " (work_order_id, personnel_code, hours_normal, hours_overtime)"
@@ -895,14 +1085,13 @@ def add_work_order_mechanic(work_order_id: str, personnel_code: str,
                 " ON CONFLICT(work_order_id, personnel_code) DO UPDATE SET"
                 " hours_normal = excluded.hours_normal,"
                 " hours_overtime = excluded.hours_overtime",
-                (clean_id, clean_code, float(hours_normal or 0),
-                 float(hours_overtime or 0)),
+                (clean_id, clean_code, normal, overtime),
             )
         return {
             "work_order_id": clean_id,
             "personnel_code": clean_code,
-            "hours_normal": float(hours_normal or 0),
-            "hours_overtime": float(hours_overtime or 0),
+            "hours_normal": normal,
+            "hours_overtime": overtime,
         }
 
 
@@ -932,16 +1121,32 @@ def add_work_order_part(work_order_id: str, part_name: str,
     """
     with db.lock:
         clean_id = work_order_id.strip().upper()
+        clean_name = (part_name or "").strip()
+        try:
+            clean_quantity = float(quantity)
+            clean_price = float(unit_price)
+        except (TypeError, ValueError):
+            raise ValueError("تعداد و قیمت واحد باید عدد معتبر باشند.")
+        if not clean_name:
+            raise ValueError("نام قطعه نمی‌تواند خالی باشد.")
+        if (not math.isfinite(clean_quantity) or not math.isfinite(clean_price)
+                or clean_quantity <= 0 or clean_price < 0):
+            raise ValueError("تعداد باید بزرگ‌تر از صفر و قیمت واحد عدد متناهی و نامنفی باشد.")
         with db.connect() as conn:
+            order = conn.execute("SELECT status FROM work_orders WHERE tracking = ?", (clean_id,)).fetchone()
+            if order is None:
+                raise ValueError("حکم کار موردنظر وجود ندارد.")
+            if order["status"] in ("بسته شده", "لغو شده"):
+                raise ValueError("برای حکم کار بسته‌شده یا لغوشده نمی‌توان قطعه ثبت کرد.")
             cursor = conn.execute(
                 "INSERT INTO work_order_parts"
                 " (work_order_id, part_name, quantity, unit_price)"
                 " VALUES (?, ?, ?, ?)",
-                (clean_id, part_name, float(quantity or 1), float(unit_price or 0)),
+                (clean_id, clean_name, clean_quantity, clean_price),
             )
             part_id = cursor.lastrowid
-        return {"id": part_id, "work_order_id": clean_id, "part_name": part_name,
-                "quantity": float(quantity or 1), "unit_price": float(unit_price or 0)}
+        return {"id": part_id, "work_order_id": clean_id, "part_name": clean_name,
+                "quantity": clean_quantity, "unit_price": clean_price}
 
 
 def list_work_order_parts(work_order_id: str) -> list[dict]:
@@ -1089,6 +1294,10 @@ def add_fault_bank_entry(vehicle_name: str, subsystem: str, title: str,
     clean_title = _normalize_name(title)
     clean_name = _normalize_name(vehicle_name)
     clean_sub = _normalize_name(subsystem)
+    if not clean_title:
+        raise ValueError("عنوان خرابی بانک نمی‌تواند خالی باشد.")
+    if impact is not None and _clean_impact(impact) is None:
+        raise ValueError("impact بانک باید عدد صحیح بین ۰ تا ۱۰۰ باشد.")
     with db.lock:
         existing = find_fault_bank_entry(clean_name, clean_sub, clean_title)
         if existing is not None:
@@ -1258,6 +1467,14 @@ def add_personnel(first_name: str, last_name: str, national_id: str = "",
     بود، خالی می‌ماند. یگان با نام داده می‌شود (اگر نبود ساخته می‌شود).
     """
     with db.lock:
+        try:
+            normal_rate = float(hourly_rate or 0)
+            overtime_rate_value = float(overtime_rate or 0)
+        except (TypeError, ValueError):
+            raise ValueError("نرخ ساعت عادی و اضافه‌کاری باید عدد معتبر باشند.")
+        if (not math.isfinite(normal_rate) or not math.isfinite(overtime_rate_value)
+                or normal_rate < 0 or overtime_rate_value < 0):
+            raise ValueError("نرخ ساعت عادی و اضافه‌کاری باید عدد متناهی و نامنفی باشند.")
         national = (national_id or "").strip()
         if national:
             existing = get_personnel_by_national_id(national)
@@ -1275,8 +1492,8 @@ def add_personnel(first_name: str, last_name: str, national_id: str = "",
             "unit_code": unit_code,
             "role": role,
             "specialty": specialty,
-            "hourly_rate": float(hourly_rate or 0),
-            "overtime_rate": float(overtime_rate or 0),
+            "hourly_rate": normal_rate,
+            "overtime_rate": overtime_rate_value,
             "start_date": dates.normalize_shamsi_date(start_date),
             "active": 1,
             "extra": _load_extra(_dump_extra(extra)),

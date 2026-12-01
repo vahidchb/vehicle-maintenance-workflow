@@ -247,7 +247,7 @@ def _find_bank_match(description: str, vehicle_name: str, subsystem: str) -> dic
 
 def register_fault_step(evaluation_id: str, description: str, subsystem: str = "",
                         severity: str | None = None, impact=None,
-                        extra: dict | None = None) -> dict:
+                        bank_id: str = "", extra: dict | None = None) -> dict:
     """قدم 3: خرابی ثبت کن؛ اول باید ارزیابی ثبت شده باشد.
 
     اول مشابه شرح کاربر در بانک خرابی جستجو می‌شود و اگر بود، از
@@ -281,11 +281,15 @@ def register_fault_step(evaluation_id: str, description: str, subsystem: str = "
     vehicle = store.get_vehicle(evaluation["plate"])
     vehicle_name = vehicle["name"] if vehicle else ""
     vehicle_kind = vehicle["kind"] if vehicle else ""
-    match = _find_bank_match(description, vehicle_name, subsystem)
+    selected = store.get_fault_bank_entry(bank_id) if (bank_id or "").strip() else None
+    if bank_id and selected is None:
+        return {"ok": False, "tracking": None,
+                "message": f"ردیف بانک خرابی {bank_id} پیدا نشد؛ ابتدا بانک را جستجو کن."}
+    match = selected or _find_bank_match(description, vehicle_name, subsystem)
     if match is not None:
         bank_id = match["tracking"]
         final_description = match["title"]
-        bank_note = f"مشابهش در بانک خرابی بود و انتخاب شد: «{match['title']}» ({bank_id})."
+        bank_note = f"ردیف بانک خرابی انتخاب شد: «{match['title']}» ({bank_id})."
     else:
         bank_entry, _created = store.add_fault_bank_entry(
             vehicle_name, subsystem, description, vehicle_kind=vehicle_kind,
@@ -411,28 +415,19 @@ def register_repair_request_step(evaluation_id: str, fault_ids=None,
 
 
 def confirm_repair_request_step(confirmation_id: str, confirmed: bool) -> dict:
-    """قدم 4 (ادامه): تاییدیه در انتظار را تایید یا رد کن.
-
-    تایید → درخواست تعمیراتی واقعا ثبت می‌شود و شماره رهگیری REQ می‌گیرد
-    (با همه خرابی‌هایش). رد → تاییدیه پاک می‌شود و هیچ درخواستی ثبت نمی‌شود.
-    """
-    pending = store.get_pending_confirmation(confirmation_id)
-    if pending is None:
+    """تایید/رد تاییدیه؛ ثبت درخواست و حذف تاییدیه در یک تراکنش انجام می‌شود."""
+    try:
+        result = store.confirm_pending_confirmation(confirmation_id, confirmed)
+    except ValueError as exc:
+        return {"ok": False, "tracking": None, "message": str(exc)}
+    if result is None:
         return {"ok": False, "tracking": None,
-                "message": f"تاییدیه‌ای با شماره {confirmation_id} پیدا نشد؛ "
-                           "شاید قبلاً تایید یا رد شده است."}
-    store.remove_pending_confirmation(confirmation_id)
+                "message": f"تاییدیه‌ای با شماره {confirmation_id} پیدا نشد؛ شاید قبلاً تایید یا رد شده است."}
     if not confirmed:
         return {"ok": True, "tracking": None,
                 "message": "درخواست تعمیراتی لغو شد و ثبت نشد."}
-    extra = dict(pending.get("extra") or {})
-    request_date = extra.pop("date", None)
-    created_by = extra.pop("created_by", "شما")
-    record = store.add_repair_request(
-        pending["evaluation_id"], pending["fault_id"], pending["description"],
-        date=request_date, created_by=created_by, extra=extra)
-    fault_ids = pending.get("fault_ids") or ([pending["fault_id"]] if pending.get("fault_id") else [])
-    store.add_request_faults(record["tracking"], fault_ids)
+    record = result["request"]
+    fault_ids = result["pending"].get("fault_ids") or ([record["fault_id"]] if record["fault_id"] else [])
     return {"ok": True, "tracking": record["tracking"],
             "message": f"درخواست تعمیراتی ثبت شد. شماره رهگیری: {record['tracking']} | "
                        f"خرابی‌ها: {len(fault_ids)} | تاریخ: {record['date']} | ثبت‌کننده: {record['created_by']}\n"
@@ -658,65 +653,35 @@ def add_part_to_work_order_step(work_order_id: str, part_name: str,
 
 
 def complete_work_order_step(work_order_id: str, end_date: str | None = None) -> dict:
-    """قدم 7: حکم کار را ببند و ارزیابی سیستمی جدید بساز.
-
-    - خرابی‌های این حکم کار «رفع شده» می‌شوند.
-    - خرابی‌های باقی‌مانده ارزیابی قبلی (که در این حکم کار نبودند)
-      به یک «ارزیابی سیستمی» جدید با تاریخ امروز منتقل می‌شوند
-      (ردیف‌های قدیمی‌شان «منتقل شده» می‌شوند؛ هیچ خرابی‌ای پاک نمی‌شود).
-    - اگر خرابی باقی نماند، ارزیابی سیستمی بدون خرابی ثبت می‌شود
-      (معمولاً همین‌طور است) و روال آن خودرو کامل می‌شود.
-    """
-    order = store.get_work_order(work_order_id)
-    if order is None:
-        return {"ok": False, "tracking": None,
-                "message": f"حکم کاری با شماره {work_order_id} پیدا نشد."}
-    if order.get("status") == "بسته شده":
-        return {"ok": False, "tracking": order["tracking"],
-                "message": f"حکم کار {order['tracking']} قبلاً بسته شده است."}
-    if order.get("status") == "لغو شده":
-        return {"ok": False, "tracking": order["tracking"],
-                "message": f"حکم کار {order['tracking']} لغو شده است؛ "
-                           "حکم کار لغوشده را نمی‌شود بست."}
-    closed = store.complete_work_order(order["tracking"], end_date)
-    if closed is None:
-        return {"ok": False, "tracking": None,
-                "message": f"حکم کار {work_order_id} بسته نشد."}
-    end = closed["end_date"]
-    request = store.get_request(order["request_id"])
-    fixed_ids = set(store.fault_ids_for_request(order["request_id"])) if request else set()
-    for fault_id in fixed_ids:
-        store.set_fault_status(fault_id, "رفع شده")
-    source_evaluation = store.get_evaluation(request["evaluation_id"]) if request else None
-    remaining = []
-    if source_evaluation is not None:
-        remaining = [f for f in store.faults_for_evaluation(source_evaluation["tracking"])
-                     if f.get("status", "باز") == "باز"]
-    new_evaluation = store.add_evaluation(
-        order["plate"], source_evaluation.get("subsystem", "") if source_evaluation else "",
-        summary=f"ارزیابی سیستمی پس از بسته شدن حکم کار {order['tracking']} (تاریخ {end})",
-        date=end, created_by="سیستم")
-    for fault in remaining:
-        store.add_fault(new_evaluation["tracking"], fault["description"],
-                        fault.get("subsystem") or "",
-                        bank_id=fault.get("bank_id") or "",
-                        severity=fault.get("severity"),
-                        impact=fault.get("impact"))
-        store.set_fault_status(fault["tracking"], "منتقل شده")
+    """حکم کار و انتقال خرابی‌های باقی‌مانده را به‌صورت اتمیک ببند."""
+    try:
+        result = store.complete_work_order_and_rollover(work_order_id, end_date)
+    except ValueError as exc:
+        return {"ok": False, "tracking": None, "message": str(exc)}
+    if result is None:
+        order = store.get_work_order(work_order_id)
+        if order is None:
+            message = f"حکم کاری با شماره {work_order_id} پیدا نشد."
+        elif order.get("status") == "بسته شده":
+            message = f"حکم کار {order['tracking']} قبلاً بسته شده است."
+        else:
+            message = f"حکم کار {order['tracking']} لغو شده است؛ حکم کار لغوشده را نمی‌شود بست."
+        return {"ok": False, "tracking": order.get("tracking") if order else None,
+                "message": message}
+    order = result["order"]
+    evaluation = result["evaluation"]
     cost = store.work_order_cost(order["tracking"])
-    new_state = store.get_evaluation(new_evaluation["tracking"]) or {}
-    readiness_note = (f"آمادگی فعلی: {new_state.get('readiness', 100)}٪ · "
-                      f"وضعیت: {new_state.get('status', 'عملیاتی')}. ")
-    if remaining:
-        remaining_note = (f"ارزیابی سیستمی {new_evaluation['tracking']} با "
-                          f"{len(remaining)} خرابی باقی‌مانده ثبت شد؛ {readiness_note}"
+    readiness_note = f"آمادگی فعلی: {evaluation['readiness']}٪ · وضعیت: {evaluation['status']}. "
+    if result["remaining_count"]:
+        remaining_note = (f"ارزیابی سیستمی {evaluation['tracking']} با "
+                          f"{result['remaining_count']} خرابی باقی‌مانده ثبت شد؛ {readiness_note}"
                           "روال از ثبت درخواست ادامه دارد.")
     else:
-        remaining_note = (f"ارزیابی سیستمی {new_evaluation['tracking']} بدون خرابی ثبت شد؛ "
+        remaining_note = (f"ارزیابی سیستمی {evaluation['tracking']} بدون خرابی ثبت شد؛ "
                           f"{readiness_note}روال این خودرو کامل شد.")
     return {"ok": True, "tracking": order["tracking"],
-            "message": f"حکم کار {order['tracking']} بسته شد. تاریخ پایان: {end} | "
-                       f"خرابی‌های رفع‌شده: {len(fixed_ids)} | هزینه نهایی: {cost['total']:,.0f}\n"
+            "message": f"حکم کار {order['tracking']} بسته شد. تاریخ پایان: {order['end_date']} | "
+                       f"خرابی‌های رفع‌شده: {len(result['fixed_ids'])} | هزینه نهایی: {cost['total']:,.0f}\n"
                        f"{remaining_note}"}
 
 

@@ -138,7 +138,7 @@ def build_context(system_prompt: str, memory: dict, user_text: str) -> tuple[lis
     messages = [{"role": "system", "content": system_prompt}]
     if memory["summary"]:
         messages.append(
-            {"role": "system", "content": f"{SUMMARY_PREFIX}\n{memory['summary']}"}
+            {"role": "user", "content": f"{SUMMARY_PREFIX}\n{memory['summary']}"}
         )
 
     recent = _trim_to_window(memory["recent"], config.KEEP_LAST_MESSAGES)

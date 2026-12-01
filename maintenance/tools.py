@@ -95,6 +95,7 @@ TOOLS = [
                     "subsystem": {"type": "string", "description": "زیرمجموعه، مثلا 'موتور' — اختیاری است؛ اگر کاربر نگفت خالی بگذار"},
                     "severity": {"type": "string", "enum": ["عملیاتی", "عملیاتی مشروط", "غیر عملیاتی"], "description": "دسته خرابی از روی تاثیرش روی عملکرد — قضاوت تو، نه حرف کاربر"},
                     "impact": {"type": "integer", "minimum": 0, "maximum": 100, "description": "چند درصد از آمادگی کم شود (۰ تا ۱۰۰) — قضاوت تو از روی اهمیت جزء خراب: حیاتی زیاد، کم‌اهمیت کم"},
+                    "bank_id": {"type": "string", "description": "شناسه دقیق ردیف بانک خرابی انتخاب‌شده، مثلا FB-001؛ اگر از بانک انتخاب نشده خالی بگذار"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
                 "required": ["evaluation_id", "description", "severity", "impact"],
@@ -205,8 +206,8 @@ TOOLS = [
                 "properties": {
                     "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
                     "personnel": {"type": "string", "description": "کد پرسنلی (PER-001) یا نام تعمیرکار"},
-                    "hours_normal": {"type": "number", "description": "ساعت عادی کار"},
-                    "hours_overtime": {"type": "number", "description": "ساعت اضافه‌کاری"},
+                    "hours_normal": {"type": "number", "minimum": 0, "description": "ساعت عادی کار؛ عدد نامنفی"},
+                    "hours_overtime": {"type": "number", "minimum": 0, "description": "ساعت اضافه‌کاری؛ عدد نامنفی"},
                 },
                 "required": ["work_order_id", "personnel"],
             },
@@ -222,8 +223,8 @@ TOOLS = [
                 "properties": {
                     "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
                     "part_name": {"type": "string", "description": "نام قطعه، مثلا 'واشر سرسیلندر'"},
-                    "quantity": {"type": "number", "description": "تعداد — پیش‌فرض 1"},
-                    "unit_price": {"type": "number", "description": "قیمت واحد"},
+                    "quantity": {"type": "number", "exclusiveMinimum": 0, "description": "تعداد — باید بزرگ‌تر از صفر باشد؛ پیش‌فرض 1"},
+                    "unit_price": {"type": "number", "minimum": 0, "description": "قیمت واحد؛ عدد نامنفی"},
                 },
                 "required": ["work_order_id", "part_name"],
             },
@@ -322,8 +323,8 @@ TOOLS = [
                     "unit": {"type": "string", "description": "نام یگان، مثلا 'یگان اصفهان' — اختیاری است"},
                     "role": {"type": "string", "description": "سمت، مثلا 'مکانیک'"},
                     "specialty": {"type": "string", "description": "تخصص، مثلا 'موتور' یا 'برق'"},
-                    "hourly_rate": {"type": "number", "description": "نرخ ساعت عادی"},
-                    "overtime_rate": {"type": "number", "description": "نرخ ساعت اضافه‌کاری"},
+                    "hourly_rate": {"type": "number", "minimum": 0, "description": "نرخ ساعت عادی؛ عدد نامنفی"},
+                    "overtime_rate": {"type": "number", "minimum": 0, "description": "نرخ ساعت اضافه‌کاری؛ عدد نامنفی"},
                     "start_date": {"type": "string", "description": "تاریخ شروع به کار شمسی «YYYY/MM/DD» — اختیاری است"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
@@ -500,12 +501,12 @@ def register_evaluation(plate: str, subsystem: str, summary: str, note: str = ""
 
 
 def register_fault(evaluation_id: str, description: str, subsystem: str = "",
-                   severity: str | None = None, impact=None,
+                   severity: str | None = None, impact=None, bank_id: str = "",
                    extra: dict | None = None) -> str:
     """قدم 3 workflow: خرابی ثبت کن. شرح کوتاه کافی است؛ علت نمی‌پرسیم. دسته و تاثیر را مدل قضاوت می‌کند."""
     return workflow.register_fault_step(
         evaluation_id, description, subsystem, severity=severity, impact=impact,
-        extra=extra)["message"]
+        bank_id=bank_id, extra=extra)["message"]
 
 
 def search_fault_bank(query: str = "", vehicle_name: str = "", subsystem: str = "") -> str:
@@ -794,7 +795,7 @@ def run_tool(name: str, arguments: str) -> str:
     if name == "register_evaluation":
         return register_evaluation(args.get("plate", ""), args.get("subsystem", ""), args.get("summary", ""), args.get("note", ""), args.get("date"), args.get("extra"))
     if name == "register_fault":
-        return register_fault(args.get("evaluation_id", ""), args.get("description", ""), args.get("subsystem", ""), args.get("severity"), args.get("impact"), args.get("extra"))
+        return register_fault(args.get("evaluation_id", ""), args.get("description", ""), args.get("subsystem", ""), args.get("severity"), args.get("impact"), args.get("bank_id", ""), args.get("extra"))
     if name == "search_fault_bank":
         return search_fault_bank(args.get("query", ""), args.get("vehicle_name", ""), args.get("subsystem", ""))
     if name == "register_repair_request":

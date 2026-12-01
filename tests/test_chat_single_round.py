@@ -112,8 +112,73 @@ class SingleRoundTest(unittest.TestCase):
             result = chat_one_turn(self._messages("سمند 123 را ثبت کن و نشان بده"))
         self.assertEqual(mock_ask.call_count, 1)
         self.assertIsNotNone(store.get_vehicle("123"))
-        # جواب، نتیجه آخرین ابزار است
+        # جواب، نتایج هر دو ابزار را در بر می‌گیرد.
         self.assertIn("123", result["reply"])
+        self.assertIn("تجهیز", result["reply"])
+
+    def test_multiple_fault_calls_create_one_confirmation_with_all_faults(self):
+        """چند خرابی یک ارزیابی در یک تاییدیه واحد جمع می‌شوند."""
+        store.add_vehicle("123", "سمند LX", "سواری", unit="یگان اصفهان")
+        evaluation = store.add_evaluation("123", "موتور", "ارزیابی موتور")
+        with patch.object(chat, "ask") as mock_ask:
+            mock_ask.return_value = _fake_response(_fake_message(tool_calls=[
+                _fake_call("register_fault", {
+                    "evaluation_id": evaluation["tracking"],
+                    "description": "نشتی روغن", "subsystem": "موتور",
+                    "severity": "عملیاتی مشروط", "impact": 20,
+                }, call_id="fault-1"),
+                _fake_call("register_fault", {
+                    "evaluation_id": evaluation["tracking"],
+                    "description": "صدای غیرعادی موتور", "subsystem": "موتور",
+                    "severity": "عملیاتی مشروط", "impact": 20,
+                }, call_id="fault-2"),
+            ]))
+            result = chat_one_turn(self._messages("برای پلاک 123 این دو خرابی را ثبت کن"))
+        self.assertEqual(mock_ask.call_count, 1)
+        self.assertEqual(len(store.list_faults()), 2)
+        self.assertIsNotNone(result["pending_confirmation"])
+        self.assertEqual(len(result["pending_confirmation"]["faults"]), 2)
+
+    def test_backend_rejects_tool_not_selected_for_current_stage(self):
+        """مدل نمی‌تواند ابزار خارج از زیرمجموعه مجاز را با دور زدن انتخاب پویا اجرا کند."""
+        with patch.object(chat, "ask") as mock_ask:
+            mock_ask.return_value = _fake_response(_fake_message(tool_calls=[
+                _fake_call("approve_request", {"request_id": "REQ-001"}),
+            ]))
+            result = chat_one_turn(self._messages("سلام، درخواست را تایید کن"))
+        self.assertIn("رد شد", result["reply"])
+        self.assertEqual(store.list_requests(), [])
+
+    def test_kill_switch_does_not_disable_backend_stage_guard(self):
+        """TOOL_SELECTION=off فقط نمایش همه ابزارهاست، نه مجوز اجرای همه آن‌ها."""
+        with patch.object(chat.config, "TOOL_SELECTION", "off"), \
+             patch.object(chat, "ask") as mock_ask:
+            mock_ask.return_value = _fake_response(_fake_message(tool_calls=[
+                _fake_call("approve_request", {"request_id": "REQ-001"}),
+            ]))
+            result = chat_one_turn(self._messages("درخواست را تایید کن"))
+        self.assertIn("رد شد", result["reply"])
+        self.assertEqual(store.list_requests(), [])
+
+    def test_backend_allows_only_one_mutation_per_turn(self):
+        """دو عملیات تغییردهنده متفاوت در یک دور اجرا نمی‌شوند."""
+        store.add_vehicle("123", "سمند LX", "سواری", unit="یگان اصفهان")
+        evaluation = store.add_evaluation("123", "موتور", "ارزیابی موتور")
+        with patch.object(chat, "ask") as mock_ask:
+            mock_ask.return_value = _fake_response(_fake_message(tool_calls=[
+                _fake_call("register_fault", {
+                    "evaluation_id": evaluation["tracking"],
+                    "description": "نشتی روغن", "subsystem": "موتور",
+                    "severity": "عملیاتی مشروط", "impact": 20,
+                }, call_id="fault-1"),
+                _fake_call("register_evaluation", {
+                    "plate": "123", "subsystem": "چرخ", "summary": "ارزیابی دوم",
+                }, call_id="evaluation-2"),
+            ]))
+            result = chat_one_turn(self._messages("برای پلاک 123 دو کار انجام بده"))
+        self.assertEqual(len(store.list_faults()), 1)
+        self.assertEqual(len(store.list_evaluations()), 1)
+        self.assertIn("بیش از یک عملیات", result["reply"])
 
     def test_multi_step_chain_stops_after_first_step(self):
         """زنجیره چندقدمی در یک پیام تمام نمی‌شود: فقط قدم اول انجام می‌شود."""
