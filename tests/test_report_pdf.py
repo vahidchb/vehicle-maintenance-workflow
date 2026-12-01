@@ -1,4 +1,4 @@
-"""تست‌های خروجی PDF گزارش‌ساز (راوند ۲۱) — فقط کتابخانه استاندارد.
+"""تست‌های خروجی PDF گزارش‌ساز (راوند ۲۱ + واترمارک خودرو راوند ۲۲).
 
 اجرا:
     python -m unittest discover -s tests -v
@@ -6,16 +6,20 @@
 تست ساخت PDF فقط وقتی اجرا می‌شود که فونت وزیرمتن در data/fonts
 باشد (با `python scripts/download_fonts.py` می‌آید)؛ اگر نباشد،
 skip می‌شود ولی تست «خطای فارسی فونت گمشده» همیشه اجرا می‌شود.
+تست واترمارک از Pillow استفاده می‌کند (همراه reportlab می‌آید).
 هیچ فراخوانی به مدل (LLM) نمی‌شود.
 """
 import re
 import sys
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
 
 # ریشه پروژه را به sys.path اضافه کن تا maintenance ایمپورت شود.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from PIL import Image
 
 from maintenance import db, pdf_report, report_builder, store
 
@@ -25,6 +29,9 @@ FONTS_PRESENT = (
     (FONTS_DIR / "Vazirmatn-Regular.ttf").is_file()
     and (FONTS_DIR / "Vazirmatn-Bold.ttf").is_file()
 )
+# واترمارک به یک عکس خودرو در frontend/public نیاز دارد.
+PHOTO_PRESENT = any(
+    (PROJECT_ROOT / p).is_file() for p in pdf_report.CAR_PHOTO_CANDIDATES)
 
 
 def _seed(conn):
@@ -105,6 +112,81 @@ class ReportPdfTest(unittest.TestCase):
         data = pdf_report.make_pdf(result)
         self.assertTrue(data.startswith(b"%PDF-"))
         self.assertGreater(len(data), 3000)
+
+    # --- واترمارک خودرو (راوند ۲۲) ---
+
+    @unittest.skipUnless(PHOTO_PRESENT,
+                         "عکس خودرو در frontend/public نیست — واترمارک ساخته نمی‌شود")
+    def test_watermark_is_navy_and_faint(self):
+        """واترمارک سرمه‌ای و کم‌رنگ است، لبه‌هایش محو."""
+        pdf_report._watermark_cache = pdf_report._CACHE_UNSET
+        watermark = pdf_report._navy_watermark()
+        self.assertIsNotNone(watermark, "عکسی برای واترمارک پیدا نشد")
+        data, width, height = watermark
+        img = Image.open(BytesIO(data)).convert("RGBA")
+        self.assertEqual(img.mode, "RGBA")
+        pixels = list(img.getdata())
+        alphas = [p[3] for p in pixels]
+        self.assertEqual(max(alphas), pdf_report._WATERMARK_ALPHA)
+        # گوشه‌ها محو شده‌اند (آلفا نزدیک صفر)، وسط پر است.
+        self.assertLess(img.getpixel((2, 2))[3], 10)
+        self.assertEqual(img.getpixel((width // 2, height // 2))[3],
+                         pdf_report._WATERMARK_ALPHA)
+        # تیره‌ترین پیکسل‌ها سرمه‌ای‌اند، نه سیاه و نه رنگی دیگر.
+        dark = [p for p in pixels if p[3] > 20 and sum(p[:3]) < 150]
+        self.assertTrue(dark, "پیکسل تیره‌ای در واترمارک نیست")
+        avg_r = sum(p[0] for p in dark) / len(dark)
+        avg_g = sum(p[1] for p in dark) / len(dark)
+        avg_b = sum(p[2] for p in dark) / len(dark)
+        self.assertLess(avg_r, avg_b, "تیره‌ها باید به آبی (سرمه‌ای) بزنند")
+        self.assertLess(avg_r, 60)
+        self.assertGreater(avg_b, 60)
+
+    @unittest.skipUnless(FONTS_PRESENT,
+                         "فونت وزیرمتن در data/fonts نیست — اول python scripts/download_fonts.py")
+    @unittest.skipUnless(PHOTO_PRESENT,
+                         "عکس خودرو در frontend/public نیست — واترمارک ساخته نمی‌شود")
+    def test_pdf_contains_watermark_image(self):
+        result = report_builder.build_report({"entity": "equipment"})
+        data = pdf_report.make_pdf(result)
+        self.assertIn(b"/Subtype /Image", data)
+
+    @unittest.skipUnless(FONTS_PRESENT,
+                         "فونت وزیرمتن در data/fonts نیست — اول python scripts/download_fonts.py")
+    def test_pdf_without_photo_has_no_watermark_but_still_builds(self):
+        old_candidates = pdf_report.CAR_PHOTO_CANDIDATES
+        pdf_report.CAR_PHOTO_CANDIDATES = ["nope/missing.jpg"]
+        pdf_report._watermark_cache = pdf_report._CACHE_UNSET
+        self.addCleanup(setattr, pdf_report, "CAR_PHOTO_CANDIDATES", old_candidates)
+        self.addCleanup(setattr, pdf_report, "_watermark_cache",
+                        pdf_report._CACHE_UNSET)
+        result = report_builder.build_report({"entity": "equipment"})
+        data = pdf_report.make_pdf(result)
+        self.assertTrue(data.startswith(b"%PDF-"))
+        self.assertNotIn(b"/Subtype /Image", data)
+
+    @unittest.skipUnless(FONTS_PRESENT,
+                         "فونت وزیرمتن در data/fonts نیست — اول python scripts/download_fonts.py")
+    @unittest.skipUnless(PHOTO_PRESENT,
+                         "عکس خودرو در frontend/public نیست — واترمارک ساخته نمی‌شود")
+    def test_pdf_watermark_on_every_page(self):
+        with db.connect() as conn:
+            for i in range(60):
+                conn.execute(
+                    "INSERT INTO equipment (tracking, plate, name, kind, unit_code)"
+                    " VALUES (?, ?, ?, 'سواری', '01')",
+                    (f"EQ-X{i}", f"9{i:03d}", f"سمند {i}"))
+                conn.execute(
+                    "INSERT INTO evaluations (tracking, plate, date, readiness, status, summary)"
+                    " VALUES (?, ?, '1405/09/09', 100, 'عملیاتی', '')",
+                    (f"EV-X{i}", f"9{i:03d}"))
+        result = report_builder.build_report(
+            {"entity": "equipment", "limit": 200})
+        self.assertGreater(result["total"], 60)
+        data = pdf_report.make_pdf(result)
+        pages = len(re.findall(rb"/Type\s*/Page[^s]", data))
+        self.assertGreaterEqual(pages, 2)
+        self.assertIn(b"/Subtype /Image", data)
 
 
 if __name__ == "__main__":

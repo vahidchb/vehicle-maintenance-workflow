@@ -7,8 +7,16 @@ arabic-reshaper شکل می‌گیرند و با python-bidi به ترتیب د�
 گیت نمی‌رود)؛ یک بار با `python scripts/download_fonts.py` دانلود
 می‌شود و در data/fonts/ می‌نشیند. اگر فونت نباشد، خطای فارسی واضح
 برمی‌گردد تا PDF خراب ساخته نشود.
+
+پس‌زمینه PDF یک عکس کم‌رنگ سرمه‌ای از خودروست (واترمارک): عکس از
+frontend/public/ برداشته می‌شود — اول samand.jpg، اگر نبود tara.jpg،
+dena-plus.jpg، pride.jpg، pars.jpg (اولین فایلی که باشد). با Pillow
+(همراه reportlab می‌آید) به دو رنگ سرمه‌ای/سفید تبدیل و لبه‌هایش
+محو می‌شود تا مستطیل عکس دیده نشود. اگر هیچ عکسی نباشد یا Pillow
+در دسترس نباشد، PDF بدون واترمارک ولی سالم ساخته می‌شود.
 """
 
+from io import BytesIO
 from pathlib import Path
 
 import arabic_reshaper
@@ -17,6 +25,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (Paragraph, SimpleDocTemplate, Spacer,
@@ -28,6 +37,18 @@ from .dates import today_shamsi
 _FONTS_DIR = Path(__file__).resolve().parent.parent / "data" / "fonts"
 _REGULAR = "Vazirmatn-Regular.ttf"
 _BOLD = "Vazirmatn-Bold.ttf"
+
+# واترمارک: سرمه‌ای #1B2A4A، شفافیت ~۲۲٪ (هایلایت ولی کم‌رنگ).
+NAVY = (27, 42, 74)
+_WATERMARK_ALPHA = 55  # از ۲۵۵ — بزرگ‌تر = پررنگ‌تر
+# عکس خودرو، به ترتیب اولویت (نسبت به ریشه پروژه)؛ اولین موجود برنده است.
+CAR_PHOTO_CANDIDATES = [
+    "frontend/public/samand.jpg",
+    "frontend/public/tara.jpg",
+    "frontend/public/dena-plus.jpg",
+    "frontend/public/pride.jpg",
+    "frontend/public/pars.jpg",
+]
 
 RED = colors.HexColor("#e10600")
 DARK = colors.HexColor("#1a1a1e")
@@ -71,6 +92,55 @@ def _register_fonts(fonts_dir: str | Path | None = None) -> None:
     pdfmetrics.registerFont(TTFont("Vazirmatn", str(regular)))
     pdfmetrics.registerFont(TTFont("Vazirmatn-Bold", str(bold)))
     _fonts_registered = True
+
+
+_CACHE_UNSET = object()
+# کش واترمارک: (بایت‌های PNG، پهنا، ارتفاع) یا None (یعنی عکسی نیست).
+_watermark_cache = _CACHE_UNSET
+
+
+def _navy_watermark() -> tuple[bytes, int, int] | None:
+    """عکس خودرو را به واترمارک سرمه‌ای کم‌رنگ تبدیل کن (PNG با آلفا).
+
+    تیره‌ها سرمه‌ای می‌شوند، روشن‌ها سفید؛ لبه‌ها محو می‌شود تا
+    مستطیل عکس دیده نشود. نتیجه کش می‌شود (هر پروسه یک بار).
+    نبودِ عکس یا Pillow یعنی None — یعنی PDF بدون واترمارک.
+    """
+    global _watermark_cache
+    if _watermark_cache is not _CACHE_UNSET:
+        return _watermark_cache
+    _watermark_cache = None
+    try:
+        from PIL import Image, ImageDraw, ImageFilter, ImageOps
+
+        root = Path(__file__).resolve().parent.parent
+        photo = next((root / p for p in CAR_PHOTO_CANDIDATES
+                      if (root / p).is_file()), None)
+        if photo is None:
+            return None
+        img = Image.open(photo).convert("L")
+        img.thumbnail((1200, 1200))
+        img = ImageOps.autocontrast(img)
+        width, height = img.size
+        # دو رنگ: تیره → سرمه‌ای، روشن → سفید (هر کانال جدا، با merge).
+        def channel(navy_value: int):
+            return img.point([round(navy_value + (255 - navy_value) * g / 255)
+                              for g in range(256)])
+        rgba = Image.merge("RGB", tuple(channel(v) for v in NAVY)).convert("RGBA")
+        # ماسک آلفا: وسط پر، لبه‌ها محو تا مستطیل عکس دیده نشود.
+        feather = max(4, int(min(width, height) * 0.08))
+        mask = Image.new("L", (width, height), 0)
+        ImageDraw.Draw(mask).rectangle(
+            [feather, feather, width - feather, height - feather], fill=255)
+        mask = mask.filter(ImageFilter.GaussianBlur(feather))
+        rgba.putalpha(mask.point(
+            lambda v: round(v / 255 * _WATERMARK_ALPHA)))
+        buffer = BytesIO()
+        rgba.save(buffer, "PNG")
+        _watermark_cache = (buffer.getvalue(), width, height)
+        return _watermark_cache
+    except Exception:
+        return None
 
 
 def _fa(text: object) -> str:
@@ -178,20 +248,29 @@ def make_pdf(result: dict, fonts_dir: str | Path | None = None) -> bytes:
 
     story.append(Spacer(1, 6 * mm))
 
-    def footer(canvas, doc):
+    def page_decor(canvas, doc):
         canvas.saveState()
+        watermark = _navy_watermark()
+        if watermark is not None:
+            data, img_w, img_h = watermark
+            page_w, page_h = landscape(A4)
+            scale = min(page_w * 0.78 / img_w, page_h * 0.78 / img_h)
+            width, height = img_w * scale, img_h * scale
+            canvas.drawImage(
+                ImageReader(BytesIO(data)),
+                (page_w - width) / 2, (page_h - height) / 2,
+                width=width, height=height, mask="auto")
         text = _fa(f"گزارش‌ساز نت — صفحه {doc.page}")
         canvas.setFont("Vazirmatn", 8)
         canvas.setFillColor(MUTED)
         canvas.drawCentredString(landscape(A4)[0] / 2, 10 * mm, text)
         canvas.restoreState()
 
-    from io import BytesIO
     buffer = BytesIO()
     doc = SimpleDocTemplate(
         buffer, pagesize=landscape(A4),
         leftMargin=12 * mm, rightMargin=12 * mm,
         topMargin=12 * mm, bottomMargin=14 * mm,
         title=result["title"], author="گزارش‌ساز نت")
-    doc.build(story, onFirstPage=footer, onLaterPages=footer)
+    doc.build(story, onFirstPage=page_decor, onLaterPages=page_decor)
     return buffer.getvalue()

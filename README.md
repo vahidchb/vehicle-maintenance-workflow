@@ -235,7 +235,8 @@ SQL گزارش‌ها در `maintenance/reports.py` است، نه در `tools.py
 `maintenance/report_builder.py` است و فقط از فهرست سفید می‌آید — مدل
 SQL نمی‌نویسد، پس تزریق ممکن نیست. زیر هر جواب گزارش‌ساز، دکمه
 «دانلود PDF گزارش» هست که همان لیست را به‌صورت PDF فارسی (راست‌به‌چپ،
-فونت وزیرمتن) دانلود می‌کند — از `POST /api/reports/pdf`.
+فونت وزیرمتن، با واترمارک سرمه‌ای کم‌رنگ خودرو در پس‌زمینه) می‌سازد و
+می‌دهد — از `POST /api/reports/pdf`.
 فونت PDF در ریپو نیست (باینری است)؛ یک بار اجرا کن:
 ```bash
 python scripts/download_fonts.py
@@ -391,7 +392,7 @@ python -m unittest discover -s tests -v
 | **Token management** | `maintenance/memory.py` | توکن‌های مکالمه را می‌شمارد تا از حد نگذرد. |
 | **Compaction** | `maintenance/memory.py` | وقتی توکن زیاد شد، پیام‌های قدیمی را خلاصه می‌کند. |
 | **گزارش‌گیری** | `maintenance/reports.py` + ابزار `run_report` | گزارش از دیتابیس می‌گیرد؛ داده‌ها در context نمی‌آیند، فقط نتیجه گزارش برمی‌گردد. |
-| **گزارش‌ساز و PDF** | `maintenance/report_builder.py` + `maintenance/pdf_report.py` + ابزار `build_report` + `POST /api/reports/pdf` | لیست فیلتردار از پنج نما (تجهیزها، ارزیابی‌ها، خرابی‌ها، درخواست‌ها، حکم کارها) + دانلود PDF فارسی؛ فونت با `scripts/download_fonts.py` می‌آید. |
+| **گزارش‌ساز و PDF** | `maintenance/report_builder.py` + `maintenance/pdf_report.py` + ابزار `build_report` + `POST /api/reports/pdf` | لیست فیلتردار از پنج نما (تجهیزها، ارزیابی‌ها، خرابی‌ها، درخواست‌ها، حکم کارها) + دانلود PDF فارسی با واترمارک سرمه‌ای خودرو؛ فونت با `scripts/download_fonts.py` می‌آید. |
 | **Eval با LangSmith** | `evals/langsmith_eval.py` | سوال‌های تست را می‌پرسد، امتیاز می‌دهد و در LangSmith ثبت می‌کند. |
 
 اجرای eval:
