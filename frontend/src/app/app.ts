@@ -19,10 +19,15 @@ function normalizeSearch(text: string): string {
 // پس با زیاد شدن خودروها لود صفحه سبک می‌ماند (راوند ۱۸).
 const GARAGE_PAGE_SIZE = 6;
 
+// ساعت ثبت پیام — لحظه ساخت پیام، به‌صورت ISO؛ نمایشش با messageTime است.
+const nowIso = () => new Date().toISOString();
+
 interface ChatMessage {
   role: 'user' | 'bot';
   text: string;
   usedTool?: boolean;
+  // ساعت ثبت پیام (ISO) — زیر هر پیام در چت نمایش داده می‌شود
+  ts: string;
 }
 
 // یک گروه از سوابق یک خودرو، برای مودال گاراژ
@@ -240,7 +245,7 @@ export class App {
 
   // --- چت ---
   messages = signal<ChatMessage[]>([
-    { role: 'bot', text: 'سلام! من چت‌بات نگهداری و تعمیرات هستم. مثلا بگو: «یک خودروی پراید با پلاک 12ب345 ایران 67 ثبت کن» یا «لیست ارزیابی‌ها را نشان بده».' },
+    { role: 'bot', text: 'سلام! من چت‌بات نگهداری و تعمیرات هستم. مثلا بگو: «یک خودروی پراید با پلاک 12ب345 ایران 67 ثبت کن» یا «لیست ارزیابی‌ها را نشان بده».', ts: nowIso() },
   ]);
   input = signal('');
   loading = signal(false);
@@ -250,7 +255,7 @@ export class App {
 
   // --- سرچ مقاله: چت جدا با هیستوری و جلسه جدا (تاریخچه چت اصلی اینجا نیست) ---
   articleMessages = signal<ChatMessage[]>([
-    { role: 'bot', text: 'اینجا فقط سرچ مقاله است. مثلا بگو: «مقاله درباره نگهداری موتور خودرو پیدا کن»؛ تاریخچه چت اصلی اینجا نمایش داده نمی‌شود.' },
+    { role: 'bot', text: 'اینجا فقط سرچ مقاله است. مثلا بگو: «مقاله درباره نگهداری موتور خودرو پیدا کن»؛ تاریخچه چت اصلی اینجا نمایش داده نمی‌شود.', ts: nowIso() },
   ]);
   articleInput = signal('');
   articleLoading = signal(false);
@@ -408,7 +413,7 @@ export class App {
     const text = this.input().trim();
     if (!text || this.loading()) return;
 
-    this.messages.update((list) => [...list, { role: 'user', text }]);
+    this.messages.update((list) => [...list, { role: 'user', text, ts: nowIso() }]);
     this.input.set('');
     this.loading.set(true);
 
@@ -420,7 +425,7 @@ export class App {
         this.maxTokens.set(res.max_tokens);
         this.messages.update((list) => [
           ...list,
-          { role: 'bot', text: res.reply, usedTool: res.used_tool },
+          { role: 'bot', text: res.reply, usedTool: res.used_tool, ts: nowIso() },
         ]);
         // اگر درخواست تعمیراتی آماده شده باشد، مودال تایید را باز کن
         if (res.pending_confirmation) {
@@ -432,7 +437,7 @@ export class App {
       error: () => {
         this.messages.update((list) => [
           ...list,
-          { role: 'bot', text: 'خطا: اول API پایتون را اجرا کن: python -m uvicorn api:app --reload --port 8000' },
+          { role: 'bot', text: 'خطا: اول API پایتون را اجرا کن: python -m uvicorn api:app --reload --port 8000', ts: nowIso() },
         ]);
         this.loading.set(false);
       },
@@ -444,7 +449,7 @@ export class App {
     const text = this.articleInput().trim();
     if (!text || this.articleLoading()) return;
 
-    this.articleMessages.update((list) => [...list, { role: 'user', text }]);
+    this.articleMessages.update((list) => [...list, { role: 'user', text, ts: nowIso() }]);
     this.articleInput.set('');
     this.articleLoading.set(true);
 
@@ -456,7 +461,7 @@ export class App {
         this.articleMaxTokens.set(res.max_tokens);
         this.articleMessages.update((list) => [
           ...list,
-          { role: 'bot', text: res.reply, usedTool: res.used_tool },
+          { role: 'bot', text: res.reply, usedTool: res.used_tool, ts: nowIso() },
         ]);
         // مودال تایید مثل چت اصلی کار می‌کند
         if (res.pending_confirmation) {
@@ -468,7 +473,7 @@ export class App {
       error: () => {
         this.articleMessages.update((list) => [
           ...list,
-          { role: 'bot', text: 'خطا: اول API پایتون را اجرا کن: python -m uvicorn api:app --reload --port 8000' },
+          { role: 'bot', text: 'خطا: اول API پایتون را اجرا کن: python -m uvicorn api:app --reload --port 8000', ts: nowIso() },
         ]);
         this.articleLoading.set(false);
       },
@@ -684,10 +689,26 @@ export class App {
   // نتیجه تایید را به همان چتی اضافه کن که تاییدیه از آن آمده بود
   private addConfirmationResult(text: string) {
     if (this.confirmationSessionId !== null && this.confirmationSessionId === this.articleSessionId) {
-      this.articleMessages.update((list) => [...list, { role: 'bot', text }]);
+      this.articleMessages.update((list) => [...list, { role: 'bot', text, ts: nowIso() }]);
     } else {
-      this.messages.update((list) => [...list, { role: 'bot', text }]);
+      this.messages.update((list) => [...list, { role: 'bot', text, ts: nowIso() }]);
     }
+  }
+
+  // ساعت ثبت پیام — اگر مال امروز است فقط ساعت (۱۴:۳۲)، وگرنه روز/ماه + ساعت
+  messageTime(ts: string | undefined): string {
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return '';
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const now = new Date();
+    const sameDay =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    if (sameDay) return `${hh}:${mm}`;
+    return `${d.getDate()}/${d.getMonth() + 1} ${hh}:${mm}`;
   }
 
   // کلاس بج وضعیت، بر اساس مقدار فیلد status
