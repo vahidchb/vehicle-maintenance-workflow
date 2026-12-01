@@ -42,9 +42,10 @@ _BOLD = "Vazirmatn-Bold.ttf"
 NAVY = (27, 42, 74)
 _WATERMARK_ALPHA = 55  # از ۲۵۵ — بزرگ‌تر = پررنگ‌تر
 # عکس خودرو، به ترتیب اولویت (نسبت به ریشه پروژه)؛ اولین موجود برنده است.
+# تارا اول است — وحید عکس پیش‌نمایش (تارا) را از سمند خوشگل‌تر دانست.
 CAR_PHOTO_CANDIDATES = [
-    "frontend/public/samand.jpg",
     "frontend/public/tara.jpg",
+    "frontend/public/samand.jpg",
     "frontend/public/dena-plus.jpg",
     "frontend/public/pride.jpg",
     "frontend/public/pars.jpg",
@@ -52,7 +53,9 @@ CAR_PHOTO_CANDIDATES = [
 
 RED = colors.HexColor("#e10600")
 DARK = colors.HexColor("#1a1a1e")
-LIGHT_ROW = colors.HexColor("#f4f4f6")
+# ردیف‌های یکی‌درمیان: خاکستری خیلی روشن ولی نیمه‌شفاف تا واترمارک
+# خودرو از پشت ردیف‌ها هم دیده شود (onPage زیر محتوا کشیده می‌شود).
+_ROW_TINT = colors.Color(0.957, 0.957, 0.965, alpha=0.5)
 GRID = colors.HexColor("#c9c9cf")
 MUTED = colors.HexColor("#666666")
 
@@ -121,6 +124,10 @@ def _navy_watermark() -> tuple[bytes, int, int] | None:
         img = Image.open(photo).convert("L")
         img.thumbnail((1200, 1200))
         img = ImageOps.autocontrast(img)
+        # بالای عکس معمولا آسمان خالی است؛ ۱۲٪ بالایی را می‌بریم تا
+        # بدنه خودرو بالاتر بیاید و پشت جدول (بالای صفحه) قرار بگیرد.
+        width, height = img.size
+        img = img.crop((0, int(height * 0.12), width, height))
         width, height = img.size
         # دو رنگ: تیره → سرمه‌ای، روشن → سفید (هر کانال جدا، با merge).
         def channel(navy_value: int):
@@ -203,6 +210,30 @@ def _column_weights(columns: list[dict]) -> list[int]:
     return weights
 
 
+def _table_style(n_body_rows: int) -> TableStyle:
+    """استایل جدول گزارش: سربرگ قرمز مات، ردیف‌ها نیمه‌شفاف.
+
+    `onPage` در reportlab اول صفحه (زیر محتوا) کشیده می‌شود، پس
+    پس‌زمینه مات ردیف‌ها واترمارک را می‌پوشاند. ردیف‌های فرد هیچ
+    پس‌زمینه‌ای ندارند و ردیف‌های زوج فقط تینت نیمه‌شفاف (آلفا ۰٫۵)
+    می‌گیرند تا عکس خودرو از پشت داده‌ها دیده شود؛ سربرگ قرمز مات
+    می‌ماند تا عنوان‌ها خوانا بمانند.
+    """
+    commands = [
+        ("BACKGROUND", (0, 0), (-1, 0), RED),
+        ("GRID", (0, 0), (-1, -1), 0.5, GRID),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+    ]
+    for row_index in range(2, n_body_rows + 1, 2):
+        commands.append(
+            ("BACKGROUND", (0, row_index), (-1, row_index), _ROW_TINT))
+    return TableStyle(commands)
+
+
 def make_pdf(result: dict, fonts_dir: str | Path | None = None) -> bytes:
     """از نتیجه build_report یک PDF فارسی بساز و بایت‌هایش را برگردان."""
     _register_fonts(fonts_dir)
@@ -234,16 +265,7 @@ def make_pdf(result: dict, fonts_dir: str | Path | None = None) -> bytes:
                 for c in columns
             ])
         table = Table([header] + body, colWidths=widths, repeatRows=1)
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), RED),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, LIGHT_ROW]),
-            ("GRID", (0, 0), (-1, -1), 0.5, GRID),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ("LEFTPADDING", (0, 0), (-1, -1), 5),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-        ]))
+        table.setStyle(_table_style(len(body)))
         story.append(table)
 
     story.append(Spacer(1, 6 * mm))
@@ -254,11 +276,18 @@ def make_pdf(result: dict, fonts_dir: str | Path | None = None) -> bytes:
         if watermark is not None:
             data, img_w, img_h = watermark
             page_w, page_h = landscape(A4)
-            scale = min(page_w * 0.78 / img_w, page_h * 0.78 / img_h)
-            width, height = img_w * scale, img_h * scale
+            # واترمارک از بالای قاب شروع می‌شود تا بدنه خودرو پشت جدول
+            # (بالای صفحه) بیفتد، نه فقط در فضای خالی زیر آن.
+            avail_w = page_w - 2 * 12 * mm
+            width = avail_w * 0.92
+            height = width * img_h / img_w
+            max_h = page_h * 0.85
+            if height > max_h:
+                height = max_h
+                width = height * img_w / img_h
             canvas.drawImage(
                 ImageReader(BytesIO(data)),
-                (page_w - width) / 2, (page_h - height) / 2,
+                (page_w - width) / 2, page_h - 12 * mm - height,
                 width=width, height=height, mask="auto")
         text = _fa(f"گزارش‌ساز نت — صفحه {doc.page}")
         canvas.setFont("Vazirmatn", 8)
