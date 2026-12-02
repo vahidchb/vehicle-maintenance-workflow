@@ -13,11 +13,12 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from maintenance import (config, pdf_report, query_log, report_builder,
-                         session_memory, store, tool_select, vehicle_context)
+                         report_jobs, session_memory, store, tool_select,
+                         vehicle_context)
 from maintenance.chat import SYSTEM_PROMPT, chat_one_turn
 from maintenance.dates import today_shamsi
 from maintenance.memory import count_messages_tokens
@@ -31,6 +32,11 @@ async def lifespan(app: FastAPI):
     را یک بار بساز (اگر دیتابیس خالی باشد)."""
     store.init_db()
     seed_demo_data()
+    # راوند ۳۶: فایل‌های جاب PDF قدیمی (تمام‌شده‌ها و نیمه‌کاره‌های
+    # مرده) را پاک کن — جابِ ready فایلش را نگه می‌دارد تا وقتی TTL
+    # بگذرد؛ جابِ در حال اجرا بعد از ری‌استارت مرده حساب می‌شود و در
+    # poll بعدی «ناموفق» می‌شود.
+    report_jobs.cleanup_report_jobs()
     yield
 
 
@@ -186,11 +192,26 @@ def download_report_pdf(spec: ReportSpec):
     PDF اثری ندارد. total را چت با COUNT حساب کرده؛ اگر نبود، PDF
     خودش COUNT می‌زند. گزارش دوباره از دیتابیس ساخته می‌شود، پس نیازی
     به نگه‌داشتن گزارش‌های قبلی روی سرور نیست.
+
+    راوند ۳۶ — دو مسیر: گزارش کوچک (تا ۲۰۰۰ ردیف) همان‌جا در همین
+    درخواست ساخته و برگردانده می‌شود (مثل قبل)؛ گزارش بزرگ جاب
+    پس‌زمینه می‌شود و فورا ۲۰۲ با شناسه جاب برمی‌گردد — فرانت‌اند با
+    GET /api/reports/jobs/<id> پیشرفت را می‌پرسد و وقتی آماده شد،
+    فایل را از GET .../file با لینک مستقیم سرور می‌گیرد (نه blob —
+    IDM نمی‌تواند blob بگیرد). رندر بزرگ در پروسه جدا (ورکر) انجام
+    می‌شود تا نتواند بک‌اند را بکشد (راوند ۳۵: کرش موقع رندر ۶۳ هزار
+    ردیفی).
     """
     try:
         title = report_builder.view_info(spec.entity)["title"]
+        total = spec.total
+        if total is None:
+            total = report_builder.count_report_rows(spec.model_dump())
+        if total > report_jobs.INSTANT_MAX_ROWS:
+            status = report_jobs.create_job(spec.model_dump(), total)
+            return JSONResponse(status_code=202, content=status)
         pdf_bytes = pdf_report.make_pdf_streaming(
-            spec.model_dump(), total=spec.total)
+            spec.model_dump(), total=total)
     except report_builder.ReportError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except pdf_report.FontMissingError as exc:
@@ -199,6 +220,48 @@ def download_report_pdf(spec: ReportSpec):
     return StreamingResponse(
         io.BytesIO(pdf_bytes),
         media_type="application/pdf",
+        headers={"Content-Disposition":
+                 "attachment; filename=\"report.pdf\"; "
+                 f"filename*=UTF-8''{quote(filename)}"})
+
+
+@app.get("/api/reports/jobs/{job_id}")
+def report_job_status(job_id: str):
+    """وضعیت یک جاب PDF: queued/rendering/ready/failed + پیشرفت.
+
+    ردیف‌های ساخته‌شده و ثانیه‌های گذشته همین‌جا می‌آید؛ فرانت‌اند هر
+    یک ثانیه می‌پرسد تا وقتی ready یا failed شود.
+    """
+    status = report_jobs.get_job_status(job_id)
+    if status is None:
+        raise HTTPException(status_code=404,
+                            detail="گزارشی با این شناسه نیست.")
+    return status
+
+
+@app.get("/api/reports/jobs/{job_id}/file")
+def report_job_file(job_id: str):
+    """فایل PDF تمام‌شده یک جاب — لینک مستقیم سرور (نه blob).
+
+    فقط وقتی جاب ready است؛ هنوز آماده نیست → 409، ناشناخته → 404.
+    Content-Disposition همان اسم فایل گزارش است تا مرورگر و IDM آن را
+    با اسم درست ذخیره کنند و resume هم کار کند.
+    """
+    status = report_jobs.get_job_status(job_id)
+    if status is None:
+        raise HTTPException(status_code=404,
+                            detail="گزارشی با این شناسه نیست.")
+    if status["status"] != "ready":
+        raise HTTPException(status_code=409, detail=(
+            "گزارش هنوز آماده نیست — وضعیت فعلی: "
+            f"{status['status']} ({status['rows_rendered']} از "
+            f"{status['total']} ردیف)."))
+    path, filename = report_jobs.job_file(job_id)
+    if path is None:
+        raise HTTPException(status_code=404,
+                            detail="فایل PDF گزارش پیدا نشد.")
+    return FileResponse(
+        path, media_type="application/pdf",
         headers={"Content-Disposition":
                  "attachment; filename=\"report.pdf\"; "
                  f"filename*=UTF-8''{quote(filename)}"})

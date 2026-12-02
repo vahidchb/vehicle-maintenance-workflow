@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiService, ModuleInfo, PendingConfirmation, ReportSpec, StageInfo, VehicleHistory } from './api.service';
+import { ApiService, ModuleInfo, PendingConfirmation, ReportJob, ReportSpec, StageInfo, VehicleHistory } from './api.service';
 import { CarViewerComponent } from './car-viewer';
 
 // هر صفحه گاراژ چند کارت نشان می‌دهد — فقط همین صفحه از سرور می‌آید
@@ -26,6 +26,10 @@ interface ChatMessage {
   // می‌شود و دانلود موفق بعدی پاکش می‌کند (پیام جدا در چت برای همیشه
   // می‌ماند و بعد از دانلود موفق هم «ناموفق» دیده می‌شد).
   reportError?: string;
+  // جاب PDF پس‌زمینه همین پیام (راوند ۳۶) — اگر گزارش بزرگ باشد،
+  // دانلود جاب می‌شود و پیشرفت/آماده‌بودنش همین‌جا نگه داشته می‌شود؛
+  // دکمه سربرگ هم از همین می‌خواند (آخرین پیام دارای گزارش).
+  reportJob?: ReportJob;
 }
 
 // یک گروه از سوابق یک خودرو، برای مودال گاراژ
@@ -274,6 +278,10 @@ export class App {
     [...this.messages()].reverse().find((m) => m.report));
   latestArticleReport = computed(() =>
     [...this.articleMessages()].reverse().find((m) => m.report));
+  // راوند ۳۶: جاب PDF آخرین گزارش هر چت — دکمه سربرگ پیشرفت/آماده‌بودن
+  // را از همین می‌خواند (جاب روی همان پیام ذخیره می‌شود).
+  latestChatReportJob = computed(() => this.latestChatReport()?.reportJob);
+  latestArticleReportJob = computed(() => this.latestArticleReport()?.reportJob);
 
   // --- مودال تایید درخواست تعمیراتی ---
   pendingConfirmation = signal<PendingConfirmation | null>(null);
@@ -507,7 +515,16 @@ export class App {
       if (inMain) this.messages.update(update);
       else this.articleMessages.update(update);
     };
-    this.startReportDownload(spec, setReportError);
+    // جاب همین پیام را با spec پیداش می‌کنیم، نه با خود پیام —
+    // هر به‌روزرسانی، پیام را با یک کپی عوض می‌کند و ارجاع قدیمی
+    // (msg) دیگر در لیست نیست؛ spec همان ارجاع می‌ماند.
+    const setReportJob = (job: ReportJob | undefined) => {
+      const update = (list: ChatMessage[]) =>
+        list.map((m) => (m.report === spec ? { ...m, reportJob: job } : m));
+      if (inMain) this.messages.update(update);
+      else this.articleMessages.update(update);
+    };
+    this.startReportDownload(spec, setReportError, setReportJob);
   }
 
   // راوند ۳۵: دانلود آخرین گزارش از دکمه سربرگ چت. دکمه زیر پیامِ
@@ -520,20 +537,64 @@ export class App {
     const inArticles = this.view() === 'articles';
     const msg = inArticles ? this.latestArticleReport() : this.latestChatReport();
     const spec = msg?.report;
-    if (!spec || this.reportDownloading()) return;
+    if (!spec || !msg || this.reportDownloading()) return;
     const setHeaderError = (text: string | undefined) => {
       if (inArticles) this.articleHeaderReportError.set(text ?? '');
       else this.headerReportError.set(text ?? '');
     };
-    this.startReportDownload(spec, setHeaderError);
+    // پیشرفت جاب روی همان پیام ذخیره می‌شود (دکمه سربرگ از
+    // latestChatReport می‌خواند)؛ فقط خطا زیر سربرگ می‌آید.
+    const setReportJob = (job: ReportJob | undefined) => {
+      const update = (list: ChatMessage[]) =>
+        list.map((m) => (m.report === spec ? { ...m, reportJob: job } : m));
+      if (inArticles) this.articleMessages.update(update);
+      else this.messages.update(update);
+    };
+    this.startReportDownload(spec, setHeaderError, setReportJob);
+  }
+
+  // متن پیشرفت جاب زیر دکمه (راوند ۳۶): «در حال ساخت… 12,000 از
+  // 63,000 ردیف — 45 ثانیه». ارقام لاتین با جداکننده هزارگان، مثل
+  // برچسب «63,000 ردیف» خود چت.
+  reportJobProgressText(job: ReportJob): string {
+    const done = job.rows_rendered.toLocaleString('en-US');
+    const total = job.total.toLocaleString('en-US');
+    const secs = Math.round(job.elapsed_seconds);
+    return `در حال ساخت… ${done} از ${total} ردیف — ${secs} ثانیه`;
+  }
+
+  // لینک مستقیم فایل PDF یک جاب آماده (راوند ۳۶) — URL واقعی سرور.
+  reportJobFileUrl(jobId: string): string {
+    return this.api.reportJobFileUrl(jobId);
   }
 
   // بدنه مشترک دانلود PDF: spec گزارش + تابعی که خطا را کجا بنویسد
   // (زیر دکمه پیام، یا زیر دکمه سربرگ) را می‌گیرد.
-  private startReportDownload(spec: ReportSpec, setError: (text: string | undefined) => void) {
+  // راوند ۳۶ — دو جواب ممکن: گزارش کوچک همان‌جا PDF می‌دهد (مسیر
+  // فوری، مثل قبل با blob)؛ گزارش بزرگ ۲۰۲ با JSON جاب می‌دهد و
+  // دانلود می‌شود جاب پس‌زمینه با poll پیشرفت تا وقتی آماده شود —
+  // فایل نهایی با لینک مستقیم سرور دانلود می‌شود، نه blob (IDM
+  // نمی‌تواند blob بگیرد).
+  private startReportDownload(spec: ReportSpec, setError: (text: string | undefined) => void, setJob: (job: ReportJob | undefined) => void) {
     this.reportDownloading.set(true);
+    setError(undefined);
+    setJob(undefined);
     this.api.downloadReportPdf(spec).subscribe({
-      next: (res) => {
+      next: async (res) => {
+        const contentType = res.headers.get('Content-Type') ?? '';
+        if (contentType.includes('application/json')) {
+          // جاب پس‌زمینه (۲۰۲): بدنه JSON است ولی چون جواب blob خواسته
+          // شده، به‌صورت Blob رسیده — متنش را بخوان و poll را شروع کن.
+          try {
+            const job = JSON.parse(await (res.body ?? new Blob()).text()) as ReportJob;
+            setJob(job);
+            this.pollReportJob(job.job_id, setJob, setError);
+          } catch {
+            setError('ساخت گزارش ناموفق بود.');
+            this.reportDownloading.set(false);
+          }
+          return;
+        }
         const blob = res.body ?? new Blob();
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -572,6 +633,39 @@ export class App {
         }
       },
     });
+  }
+
+  // پیشرفت یک جاب PDF را هر یک ثانیه بپرس تا ready یا failed شود
+  // (راوند ۳۶). وقتی آماده شد، دکمه تبدیل به لینک مستقیم فایل می‌شود؛
+  // وقتی ناموفق شد، دلیلش زیر همان دکمه می‌آید. اگر وسط poll سرور
+  // جواب ندهد (وضعیت ۰)، poll می‌ایستد و خطای «سرور در دسترس نیست»
+  // می‌آید — کاربر با یک کلیک دوباره دانلود را می‌زند (جاب تازه).
+  private pollReportJob(jobId: string, setJob: (job: ReportJob | undefined) => void, setError: (text: string | undefined) => void) {
+    const timer = setInterval(() => {
+      this.api.getReportJob(jobId).subscribe({
+        next: (job) => {
+          setJob(job);
+          if (job.status === 'ready' || job.status === 'failed') {
+            clearInterval(timer);
+            this.reportDownloading.set(false);
+            if (job.status === 'failed') {
+              setError(job.error || 'ساخت گزارش ناموفق بود.');
+            } else {
+              setError(undefined);
+            }
+          }
+        },
+        error: (err) => {
+          clearInterval(timer);
+          this.reportDownloading.set(false);
+          if (err?.status === 0) {
+            setError('سرور در دسترس نیست (بک‌اند خاموش یا در حال ری‌استارت است) — دوباره تلاش کن.');
+          } else {
+            setError(err?.error?.detail || 'ساخت گزارش ناموفق بود.');
+          }
+        },
+      });
+    }, 1000);
   }
 
   private reportFileName(header: string | null): string | null {

@@ -10,3 +10,5 @@ data/*.db
 data/*.db-journal
 # فونت‌های PDF (با scripts/download_fonts.py دانلود می‌شوند) — باینری‌اند، روی گیت نمی‌روند
 data/fonts/
+# فایل‌های جاب PDF پس‌زمینه (راوند ۳۶) — خروجی موقت هر کسی، روی گیت نمی‌روند
+data/report-jobs/

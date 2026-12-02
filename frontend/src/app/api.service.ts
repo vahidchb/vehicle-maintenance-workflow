@@ -2,6 +2,20 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
+// وضعیت یک جاب PDF پس‌زمینه (راوند ۳۶) — جواب GET /api/reports/jobs/<id>
+export interface ReportJob {
+  job_id: string;
+  status: 'queued' | 'rendering' | 'ready' | 'failed';
+  entity: string | null;
+  title: string | null;
+  total: number;
+  rows_rendered: number;
+  elapsed_seconds: number;
+  error: string | null;
+  // وقتی ready است: لینک مستقیم فایل روی سرور (نه blob — IDM هم می‌گیرد)
+  file_url: string | null;
+}
+
 export interface ChatReply {
   reply: string;
   session_id: string;
@@ -109,11 +123,25 @@ export class ApiService {
   // همان گزارش چت را به PDF فارسی تبدیل کن و فایلش را برگردان.
   // جواب ۴۰۰ (مثلا فونت نیست) بدنه‌اش JSON است ولی چون responseType
   // برابر blob است، خطا هم به‌صورت Blob می‌رسد — app.ts آن را می‌خواند.
+  // راوند ۳۶: گزارش بزرگ (بالای ۲۰۰۰ ردیف) به‌جای PDF، ۲۰۲ با JSON
+  // جاب برمی‌گرداند (آن هم به‌صورت Blob می‌رسد؛ app.ts با Content-Type
+  // تشخیصش می‌دهد) و فرانت‌اند با getReportJob پیشرفت را می‌پرسد.
   downloadReportPdf(spec: ReportSpec): Observable<HttpResponse<Blob>> {
     return this.http.post(`${this.base}/reports/pdf`, spec, {
       observe: 'response',
       responseType: 'blob',
     });
+  }
+
+  // وضعیت یک جاب PDF پس‌زمینه (راوند ۳۶): پیشرفت + آماده/ناموفق.
+  getReportJob(jobId: string): Observable<ReportJob> {
+    return this.http.get<ReportJob>(`${this.base}/reports/jobs/${jobId}`);
+  }
+
+  // لینک مستقیم فایل PDF تمام‌شده یک جاب (راوند ۳۶) — URL واقعی روی
+  // سرور، نه blob؛ مرورگر و IDM مستقیم دانلودش می‌کنند (resume هم دارد).
+  reportJobFileUrl(jobId: string): string {
+    return `${this.base}/reports/jobs/${jobId}/file`;
   }
 
   // تایید یا رد درخواست تعمیراتی آماده‌شده (از مودال تایید)

@@ -16,6 +16,8 @@ dena-plus.jpg، pride.jpg، pars.jpg (اولین فایلی که باشد). با
 در دسترس نباشد، PDF بدون واترمارک ولی سالم ساخته می‌شود.
 """
 
+import re
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 
@@ -27,6 +29,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (Flowable, Paragraph, SimpleDocTemplate,
                                 Spacer, Table, TableStyle)
@@ -98,11 +101,18 @@ def _register_fonts(fonts_dir: str | Path | None = None) -> None:
 
 
 _CACHE_UNSET = object()
-# کش واترمارک: (بایت‌های PNG، پهنا، ارتفاع) یا None (یعنی عکسی نیست).
+# کش واترمارک: (بایت‌های PNG، پهنا، ارتفاع، ImageReader کش‌شده) یا None
+# (یعنی عکسی نیست). ImageReader کش‌شده مهم است: reportlab عکس را با
+# identity ریدر (id شیء) در سند اینترن می‌کند — اگر هر صفحه یک ریدر
+# تازه می‌ساخت (مثل قبل از راوند ۳۶)، هر صفحه PNG را از نو دیکد و
+# دوباره در PDF جا می‌داد (~۶۷ میلی‌ثانیه به‌ازای هر صفحه، یعنی نیمی
+# از زمان رندر گزارش پنج‌هزار ردیفی). با یک ریدر واحد، دیکد و embed
+# فقط یک بار انجام می‌شود و صفحه‌های بعد فقط به همان XObject ارجاع
+# می‌دهند. ریدر، BytesIO خودش را در fp نگه می‌دارد، پس زنده می‌ماند.
 _watermark_cache = _CACHE_UNSET
 
 
-def _navy_watermark() -> tuple[bytes, int, int] | None:
+def _navy_watermark() -> tuple[bytes, int, int, "ImageReader"] | None:
     """عکس خودرو را به واترمارک سرمه‌ای کم‌رنگ تبدیل کن (PNG با آلفا).
 
     تیره‌ها سرمه‌ای می‌شوند، روشن‌ها سفید؛ لبه‌ها محو می‌شود تا
@@ -144,16 +154,38 @@ def _navy_watermark() -> tuple[bytes, int, int] | None:
             lambda v: round(v / 255 * _WATERMARK_ALPHA)))
         buffer = BytesIO()
         rgba.save(buffer, "PNG")
-        _watermark_cache = (buffer.getvalue(), width, height)
+        data = buffer.getvalue()
+        _watermark_cache = (data, width, height, ImageReader(BytesIO(data)))
         return _watermark_cache
     except Exception:
         return None
 
 
+# حروف راست‌به‌چپ قوی (عربی/فارسی/عبری) — فقط این‌ها به شکل‌دهی و
+# بازچینش bidi نیاز دارند؛ ارقام فارسی (۰-۹)، ٪، ٬، خط تیره و اسلش
+# «ضعیف»‌اند و reshape/get_display روی رشته‌ای که فقط آن‌ها را دارد
+# هیچ تغییری نمی‌دهد. _fa رشته‌های بدون حرف را از مسیر سریع برمی‌گرداند.
+_RTL_LETTER_RE = re.compile(
+    r"[\u0590-\u05ff\u0621-\u064a\u0671-\u06d3\ufe70-\ufeff\ufb50-\ufdff]")
+
+
+@lru_cache(maxsize=8192)
+def _reshape_display(text: str) -> str:
+    """شکل‌دهی + ترتیب دیداری یک رشته — کش‌شده.
+
+    بیشتر سلول‌های یک گزارش تکراری‌اند (وضعیت، یگان، مدل خودرو، تاریخ)؛
+    reshape خالص پایتون است و هر بار ۵ بار از ConfigParser می‌خواند —
+    بدون کش، ۳۵ هزار سلول نمای تجهیزات ~۵ ثانیه فقط reshape می‌خواست.
+    رشته‌های بدون حرف راست‌به‌چپ اصلا reshape نمی‌شوند (مسیر سریع بالا).
+    """
+    if not _RTL_LETTER_RE.search(text):
+        return text
+    return get_display(arabic_reshaper.reshape(text))
+
+
 def _fa(text: object) -> str:
     """متن را برای PDF آماده کن: ارقام فارسی + شکل‌دهی + ترتیب دیداری."""
-    shaped = arabic_reshaper.reshape(str(text).translate(_FA_DIGITS))
-    return get_display(shaped)
+    return _reshape_display(str(text).translate(_FA_DIGITS))
 
 
 def _format_value(kind: str, value) -> str:
@@ -218,6 +250,13 @@ def _table_style(n_body_rows: int) -> TableStyle:
     پس‌زمینه‌ای ندارند و ردیف‌های زوج فقط تینت نیمه‌شفاف (آلفا ۰٫۵)
     می‌گیرند تا عکس خودرو از پشت داده‌ها دیده شود؛ سربرگ قرمز مات
     می‌ماند تا عنوان‌ها خوانا بمانند.
+
+    راوند ۳۶: سلول‌های بدنه معمولا رشته ساده‌اند (نه Paragraph) و
+    فونت/اندازه/ترازشان از همین‌جا می‌آید — FONTNAME و FONTSIZE و
+    LEADING و ALIGN فقط برای ردیف‌های بدنه (از ردیف ۱ به بعد) اعمال
+    می‌شوند تا سربرگ (که Paragraph است و استایل خودش را دارد) دست
+    نخورد. مقدارها عین استایل «cell» قدیمی‌اند (وزیرمتن ۹٫۵، leading
+    ۱۳٫۵، راست‌چین، تیره) تا خروجی با نسخه Paragraph مو نَزند.
     """
     commands = [
         ("BACKGROUND", (0, 0), (-1, 0), RED),
@@ -227,6 +266,11 @@ def _table_style(n_body_rows: int) -> TableStyle:
         ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ("LEFTPADDING", (0, 0), (-1, -1), 5),
         ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+        ("FONTNAME", (0, 1), (-1, -1), "Vazirmatn"),
+        ("FONTSIZE", (0, 1), (-1, -1), 9.5),
+        ("LEADING", (0, 1), (-1, -1), 13.5),
+        ("TEXTCOLOR", (0, 1), (-1, -1), DARK),
+        ("ALIGN", (0, 1), (-1, -1), "RIGHT"),
     ]
     for row_index in range(2, n_body_rows + 1, 2):
         commands.append(
@@ -240,7 +284,7 @@ def _page_decor():
         canvas.saveState()
         watermark = _navy_watermark()
         if watermark is not None:
-            data, img_w, img_h = watermark
+            data, img_w, img_h, reader = watermark
             page_w, page_h = landscape(A4)
             # واترمارک از بالای قاب شروع می‌شود تا بدنه خودرو پشت جدول
             # (بالای صفحه) بیفتد، نه فقط در فضای خالی زیر آن.
@@ -251,8 +295,10 @@ def _page_decor():
             if height > max_h:
                 height = max_h
                 width = height * img_w / img_h
+            # ریدر کش‌شده (نه ImageReader تازه به‌ازای هر صفحه): همان
+            # شیء یعنی همان XObject در PDF — دیکد و embed فقط یک بار.
             canvas.drawImage(
-                ImageReader(BytesIO(data)),
+                reader,
                 (page_w - width) / 2, page_h - 12 * mm - height,
                 width=width, height=height, mask="auto")
         text = _fa(f"گزارش‌ساز نت — صفحه {doc.page}")
@@ -264,10 +310,11 @@ def _page_decor():
     return page_decor
 
 
-# --- PDF استریمینگ (راوند ۳۲): همه ردیف‌ها، بدون اینکه همه‌شان یکجا در حافظه بیایند ---
+# --- PDF استریمینگ (راوند ۳۲ + سلول رشته‌ای راوند ۳۶): همه ردیف‌ها،
+# بدون اینکه همه‌شان یکجا در حافظه بیایند ---
 # هر دسته ردیف یک Table جدا می‌شود و فقط وقتی قالب به آن می‌رسد ساخته
 # می‌شود (Table تنبل)؛ پس یک گزارش ۶۳ هزار ردیفی هیچ‌وقت بیشتر از یک
-# دسته Paragraph در حافظه ندارد. قالب reportlab فقط با همان پروتکل
+# دسته سلول در حافظه ندارد. قالب reportlab فقط با همان پروتکل
 # عمومی Flowable کار می‌کند (wrap/draw/split) — پس ترتیب دسته‌ها همان
 # ترتیب کرسر دیتابیس است و هیچ دسته‌ای زودتر از نوبتش ساخته نمی‌شود
 # (keepWithNext همه صفر است؛ چیزی به جلو نگاه نمی‌کند).
@@ -303,13 +350,32 @@ class _TableHolder(Flowable):
         table = self._table_or_none()
         if table is not None:
             table.drawOn(self.canv, 0, 0)
+        # راوند ۳۶: جدولِ کشیده‌شده را همین‌جا رها کن. holder در لیست
+        # story می‌ماند و اگر جدول کش‌شده را نگه دارد، حافظه با تعداد
+        # ردیف‌ها خطی رشد می‌کند (گزارش ۷۱ هزار ردیفی: ۱۴۴ دسته ×
+        # ~۱٫۲ مگابایت ≈ ۱۷۸ مگابایت اضافه — همان رشدی که احتمالا
+        # پروسه بک‌اند را موقع رندر ۶۳ هزار ردیفی کشت). بعد از draw،
+        # قالب دیگر به این holder برنمی‌گردد، پس رهاکردن امن است.
+
+        self._table = None
 
     def split(self, avail_width, avail_height):
         table = self._table_or_none()
         if table is None:
             return []
-        return [_TableHolder(table=part)
-                for part in table.split(avail_width, avail_height)]
+        parts = table.split(avail_width, avail_height)
+        if not parts:
+            # هیچ ردیفی در فضای باقی‌مانده جا نمی‌شود (مثلا ۵pt ته صفحه):
+            # جدول را نگه دار — قالب به صفحه بعد می‌رود و همین holder را
+            # دوباره امتحان می‌کند. اگر اینجا رها می‌شد، wrap بعدی صفر
+            # برمی‌گرداند و همه ردیف‌های باقی‌مانده بی‌صدا گم می‌شدند
+            # (باگی که اول راوند ۳۶ همین را کرد: PDF پنج‌هزار ردیفی از
+            # ۱٫۵۸ مگابایت به ۰٫۷۳ مگابایت افتاد).
+            return []
+        # جدول اصلی بعد از تقسیم دیگر لازم نیست — هر قسمت جدول
+        # خودش را دارد؛ مثل draw رها می‌شود تا حافظه انباشته نشود.
+        self._table = None
+        return [_TableHolder(table=part) for part in parts]
 
 
 class _DeferredTotal(Flowable):
@@ -350,13 +416,30 @@ def _chunk_table(columns: list[dict], widths: list[float],
 
     هر دسته سربرگ خودش را دارد (repeatRows=1) تا هر صفحه‌ای که دسته
     روی آن می‌افتد سربرگ داشته باشد.
+
+    راوند ۳۶ — سلول رشته‌ای به‌جای Paragraph: سلولی که متن شکل‌گرفته‌اش
+    در ستون جا می‌شود (stringWidth ≤ پهنا − ۱۰pt فاصله دو طرف) به‌صورت
+    رشته ساده می‌رود؛ reportlab رشته را با drawString می‌کشد (ALIGN از
+    _table_style) و دیگر برای هر سلول یک Paragraph با wrap و محاسبه
+    خط‌شکنی ساخته نمی‌شود — همان گلوگاهی که رندر را ~۵ میلی‌ثانیه به‌ازای
+    هر ردیف می‌کرد. سلولی که جا نمی‌شود (مثلا شرح خرابی بلند در ستون
+    باریک) همان Paragraph قدیمی می‌ماند تا متن چندخطه شود و سرریز نکند؛
+    خروجی دیداری در هر دو حالت یکی است. سربرگ همیشه Paragraph می‌ماند
+    (فقط چند سلول در هر دسته است و استایل توپر/سفید خودش را دارد).
+    اندازه‌گیری روی دیتابیس متوسط: در نمای تجهیزات ۳۵٬۰۰۰ از ۳۵٬۰۰۰
+    سلول رشته‌ای شدند (۱۰۰٪).
     """
     header = [Paragraph(_fa(c["label"]), styles["header"]) for c in columns]
-    body = [[
-        Paragraph(_fa(_format_value(c["kind"], row.get(c["key"]))),
-                  styles["cell"])
-        for c in columns
-    ] for row in rows]
+    body = []
+    for row in rows:
+        cells = []
+        for column, width in zip(columns, widths):
+            text = _fa(_format_value(column["kind"], row.get(column["key"])))
+            if stringWidth(text, "Vazirmatn", 9.5) <= width - 10:
+                cells.append(text)
+            else:
+                cells.append(Paragraph(text, styles["cell"]))
+        body.append(cells)
     table = Table([header] + body, colWidths=widths, repeatRows=1)
     table.setStyle(_table_style(len(body)))
     return table
@@ -364,13 +447,18 @@ def _chunk_table(columns: list[dict], widths: list[float],
 
 def make_pdf_streaming(spec: dict, total: int | None = None,
                        fonts_dir: str | Path | None = None,
-                       chunk_size: int = PDF_CHUNK_ROWS) -> bytes:
+                       chunk_size: int = PDF_CHUNK_ROWS,
+                       progress_cb=None) -> bytes:
     """از یک spec گزارش، PDF فارسی بساز — همه ردیف‌های مطابق، بدون LIMIT.
 
     total: تعداد واقعی ردیف‌ها برای زیرنویس؛ اگر داده نشد، یک COUNT زده
     می‌شود (مسیر مستقیم API). وقتی از چت می‌آید، total همان COUNT چت است
     و PDF هیچ COUNT دوباره‌ای نمی‌زند — کل کار: یک COUNT در چت + یک اسکن
     کامل ردیف‌ها در PDF (نه دو اسکن).
+    progress_cb: اگر داده شد، بعد از ساخته‌شدن هر دسته با
+    (ردیف‌های ساخته‌شده تا اینجا، total) صدا زده می‌شود — ورکر پس‌زمینه
+    (راوند ۳۶) با آن پیشرفت را در فایل وضعیت جاب می‌نویسد؛ مسیر فوری
+    None می‌فرستد.
     """
     from . import report_builder
 
@@ -407,6 +495,8 @@ def make_pdf_streaming(spec: dict, total: int | None = None,
             except StopIteration:
                 return None
             state["streamed"] += len(chunk)
+            if progress_cb is not None:
+                progress_cb(state["streamed"], total)
             return _chunk_table(columns, widths, styles, chunk)
 
         # یک holder اضافه‌تر از تقسیم total: اگر بین COUNT چت و ساخت PDF

@@ -149,7 +149,10 @@ class ReportPdfTest(unittest.TestCase):
         pdf_report._watermark_cache = pdf_report._CACHE_UNSET
         watermark = pdf_report._navy_watermark()
         self.assertIsNotNone(watermark, "عکسی برای واترمارک پیدا نشد")
-        data, width, height = watermark
+        # راوند ۳۶: چهارمین عضو ImageReader کش‌شده است — همان شیء باید
+        # برگردد تا reportlab عکس را یک بار در PDF اینترن کند، نه هر صفحه.
+        data, width, height, reader = watermark
+        self.assertIs(pdf_report._navy_watermark()[3], reader)
         img = Image.open(BytesIO(data)).convert("RGBA")
         self.assertEqual(img.mode, "RGBA")
         pixels = list(img.getdata())

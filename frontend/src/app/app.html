@@ -282,8 +282,21 @@
           <p class="tokens">توکن‌ها: {{ tokens() }} از {{ maxTokens() }}</p>
           <!-- راوند ۳۵: دکمه همیشه‌ی دانلود آخرین گزارش — زیر پیامِ گزارش
                ممکن است با اسکرول از دید برود یا پیام بعدی دکمه نداشته باشد؛
-               این دکمه همیشه هست و آخرین گزارش همین چت را دانلود می‌کند. -->
-          <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestReport()">⬇ دانلود آخرین گزارش</button>
+               این دکمه همیشه هست و آخرین گزارش همین چت را دانلود می‌کند.
+               راوند ۳۶: اگر جاب آماده است، لینک مستقیم فایل است (نه blob)؛
+               اگر در حال ساخت است، دکمه غیرفعال می‌شود و پیشرفت زیرش می‌آید. -->
+          @if (latestChatReportJob(); as job) {
+            @if (job.status === 'ready' && job.file_url) {
+              <a class="report-download" [href]="reportJobFileUrl(job.job_id)" download>⬇ دانلود آخرین گزارش</a>
+            } @else if (job.status === 'queued' || job.status === 'rendering') {
+              <button class="report-download" type="button" disabled>⬇ دانلود آخرین گزارش</button>
+              <div class="report-progress">{{ reportJobProgressText(job) }}</div>
+            } @else {
+              <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestReport()">⬇ دانلود آخرین گزارش</button>
+            }
+          } @else {
+            <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestReport()">⬇ دانلود آخرین گزارش</button>
+          }
           @if (headerReportError()) {
             <div class="report-error">⚠ {{ headerReportError() }}</div>
           }
@@ -298,7 +311,15 @@
               }
               <span class="message-time">{{ messageTime(msg.ts) }}</span>
               @if (msg.report) {
-                <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReport(msg)">⬇ دانلود PDF گزارش</button>
+                <!-- راوند ۳۶: جاب آماده → لینک مستقیم فایل؛ در حال ساخت → دکمه غیرفعال + پیشرفت؛ وگرنه دکمه معمولی. -->
+                @if (msg.reportJob?.status === 'ready' && msg.reportJob?.file_url) {
+                  <a class="report-download" [href]="reportJobFileUrl(msg.reportJob!.job_id)" download>⬇ دانلود PDF گزارش</a>
+                } @else {
+                  <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReport(msg)">⬇ دانلود PDF گزارش</button>
+                }
+                @if (msg.reportJob && (msg.reportJob.status === 'queued' || msg.reportJob.status === 'rendering')) {
+                  <div class="report-progress">{{ reportJobProgressText(msg.reportJob) }}</div>
+                }
                 @if (msg.reportError) {
                   <div class="report-error">⚠ {{ msg.reportError }}</div>
                 }
@@ -335,8 +356,20 @@
             <div class="token-fill" [style.width.%]="articleTokenPercent()"></div>
           </div>
           <p class="tokens">توکن‌ها: {{ articleTokens() }} از {{ articleMaxTokens() }}</p>
-          <!-- راوند ۳۵: مثل چت اصلی — دانلود آخرین گزارش همین چت (لیست جدا). -->
-          <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestReport()">⬇ دانلود آخرین گزارش</button>
+          <!-- راوند ۳۵: مثل چت اصلی — دانلود آخرین گزارش همین چت (لیست جدا).
+               راوند ۳۶: جاب آماده → لینک مستقیم فایل؛ در حال ساخت → دکمه غیرفعال + پیشرفت. -->
+          @if (latestArticleReportJob(); as job) {
+            @if (job.status === 'ready' && job.file_url) {
+              <a class="report-download" [href]="reportJobFileUrl(job.job_id)" download>⬇ دانلود آخرین گزارش</a>
+            } @else if (job.status === 'queued' || job.status === 'rendering') {
+              <button class="report-download" type="button" disabled>⬇ دانلود آخرین گزارش</button>
+              <div class="report-progress">{{ reportJobProgressText(job) }}</div>
+            } @else {
+              <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestReport()">⬇ دانلود آخرین گزارش</button>
+            }
+          } @else {
+            <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestReport()">⬇ دانلود آخرین گزارش</button>
+          }
           @if (articleHeaderReportError()) {
             <div class="report-error">⚠ {{ articleHeaderReportError() }}</div>
           }
@@ -351,7 +384,15 @@
               }
               <span class="message-time">{{ messageTime(msg.ts) }}</span>
               @if (msg.report) {
-                <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReport(msg)">⬇ دانلود PDF گزارش</button>
+                <!-- راوند ۳۶: جاب آماده → لینک مستقیم فایل؛ در حال ساخت → دکمه غیرفعال + پیشرفت؛ وگرنه دکمه معمولی. -->
+                @if (msg.reportJob?.status === 'ready' && msg.reportJob?.file_url) {
+                  <a class="report-download" [href]="reportJobFileUrl(msg.reportJob!.job_id)" download>⬇ دانلود PDF گزارش</a>
+                } @else {
+                  <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReport(msg)">⬇ دانلود PDF گزارش</button>
+                }
+                @if (msg.reportJob && (msg.reportJob.status === 'queued' || msg.reportJob.status === 'rendering')) {
+                  <div class="report-progress">{{ reportJobProgressText(msg.reportJob) }}</div>
+                }
                 @if (msg.reportError) {
                   <div class="report-error">⚠ {{ msg.reportError }}</div>
                 }
