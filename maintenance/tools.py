@@ -66,6 +66,17 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "assign_random_official_plates",
+            "description": "به همه تجهیزهایی که پلاکشان به قالب رسمی ایران نیست، یک پلاک رسمی رندوم یکتا بده (مثلا «123» می‌شود «12ب345-11»). فقط وقتی کاربر صریحاً «رندوم» خواست صدا بزن؛ پلاک واقعی را هرگز حدس نزن — پلاک‌های رندوم موقت‌اند و بعداً با update_equipment_plate به پلاک واقعی قابل اصلاح‌اند.",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "search_vehicle",
             "description": ("یک خودرو را با پلاک یا نام جستجو کن؛ مرحله فعلی workflow آن را هم نشان می‌دهد. "
                             "اگر پلاک کامل را بدهی فقط همان خودرو برمی‌گردد."),
@@ -531,6 +542,11 @@ def update_equipment_plate(old_plate: str, new_plate: str) -> str:
     return store.update_equipment_plate(old_plate, new_plate)["message"]
 
 
+def assign_random_official_plates() -> str:
+    """به همه پلاک‌های بدفرم، پلاک رسمی رندوم یکتا بده (راوند ۲۸)."""
+    return store.assign_random_official_plates()["message"]
+
+
 def register_evaluation(plate: str, subsystem: str, summary: str, note: str = "",
                         date: str | None = None, extra: dict | None = None) -> str:
     """قدم 2 workflow: ارزیابی ثبت کن (همان بازدید)."""
@@ -843,6 +859,8 @@ def run_tool(name: str, arguments: str) -> str:
         return set_equipment_unit(args.get("plate", ""), args.get("unit", ""))
     if name == "update_equipment_plate":
         return update_equipment_plate(args.get("old_plate", ""), args.get("new_plate", ""))
+    if name == "assign_random_official_plates":
+        return assign_random_official_plates()
     if name == "search_vehicle":
         return search_vehicle(args.get("query", ""))
     if name == "register_evaluation":

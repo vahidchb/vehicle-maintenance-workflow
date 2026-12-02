@@ -16,10 +16,11 @@ GRG-001 (تعمیرگاه)، PER-001 (پرسنل). یگان با کد خودش �
 """
 import json
 import math
+import random
 import re
 
 from . import dates, db
-from .plates import is_official_plate, normalize_plate
+from .plates import is_official_plate, normalize_plate, random_official_plate
 
 # برای راحتی: init_db و مسیر دیتابیس از همین‌جا هم در دسترس‌اند.
 init_db = db.init_db
@@ -269,17 +270,30 @@ def update_equipment_plate(old_plate: str, new_plate: str) -> dict:
     old = normalize_plate(old_plate)
     new = normalize_plate(new_plate)
     with db.lock:
-        existing = get_vehicle(old)
+        # جستجو با ورودی خام، نه شکل نرمال‌شده: اگر «12ب34511» و
+        # «12ب345-11» هر دو ثبت شده باشند، نرمال‌سازی هر دو را یکی
+        # می‌کند و خودروی اشتباهی پیدا می‌شود (get_vehicle خام‌اول است).
+        existing = get_vehicle(old_plate)
         if not old or existing is None:
             return {"ok": False, "tracking": None,
                     "message": f"خودرویی با پلاک «{old}» پیدا نشد."}
-        if old == new:
+        # شکل واقعی ذخیره‌شده (ممکن است بی‌خط باشد — مثلا «12ب34511»
+        # که قبل از راوند ۲۷ ثبت شده): WHERE باید با همین شکل
+        # بخورد، وگرنه UPDATE هیچ ردیفی را نمی‌گیرد و تابع دروغکی
+        # «تغییر کرد» برمی‌گرداند.
+        stored_old = existing["plate"]
+        if stored_old == new:
             return {"ok": True, "tracking": existing["tracking"],
                     "message": f"پلاک همین «{new}» است؛ تغییری نکرد."}
         if not is_official_plate(new):
             return {"ok": False, "tracking": None,
                     "message": f"پلاک تازه «{new}» به قالب رسمی نیست؛ قالب رسمی «12ب345-11» است (دو رقم، حرف، سه رقم، خط‌تیره، دو رقم کد شهر)."}
-        if get_vehicle(new) is not None:
+        # یکتایی: همان خودروی در حال اصلاح استثناست — مثلا پلاک بی‌خط
+        # «12ب34511» که به شکل خط‌دار خودش «12ب345-11» درمی‌آید،
+        # نباید «تکراری» شمرده شود (get_vehicle شکل بی‌خط را هم پیدا
+        # می‌کند). خودروی دیگری با همان پلاک رد می‌شود.
+        other = get_vehicle(new)
+        if other is not None and other["tracking"] != existing["tracking"]:
             return {"ok": False, "tracking": None,
                     "message": f"پلاک «{new}» قبلاً برای خودروی دیگری ثبت شده است."}
         with db.connect() as conn:
@@ -288,16 +302,72 @@ def update_equipment_plate(old_plate: str, new_plate: str) -> dict:
                           "pending_confirmations", "vehicle_context"):
                 conn.execute(
                     f"UPDATE {table} SET plate = ? WHERE plate = ?",
-                    (new, old))
+                    (new, stored_old))
             conn.execute(
                 "UPDATE session_memory SET active_plate = ?"
                 " WHERE active_plate = ?",
-                (new, old))
+                (new, stored_old))
     # ایمپورت محلی: vehicle_context خودش store را ایمپورت می‌کند.
     from . import vehicle_context
     vehicle_context.refresh_vehicle_context(new)
     return {"ok": True, "tracking": existing["tracking"],
-            "message": f"پلاک {old} به {new} تغییر کرد."}
+            "message": f"پلاک {stored_old} به {new} تغییر کرد."}
+
+
+def assign_random_official_plates() -> dict:
+    """به همه تجهیزهای با پلاک بدفرم، پلاک رسمی رندوم یکتا بده (راوند ۲۸).
+
+    پلاک واقعی را فقط کاربر می‌داند؛ این تابع فقط وقتی صدا زده
+    می‌شود که خودش صریحاً «رندوم» بخواهد. پلاک‌های تازه موقت‌اند و
+    بعداً با `update_equipment_plate` به پلاک واقعی قابل اصلاح‌اند.
+
+    - یکتایی: همه پلاک‌های موجود یکجا در یک set خوانده می‌شوند
+      (شکل خام + شکل نرمال‌شده — تا «12ب345-11» با همتای بی‌خطش
+      «12ب34511» برخورد نکند)؛ هر پلاک تازه تا وقتی در set هست
+      دوباره ساخته می‌شود.
+    - تراکنش: هر پلاک با همان مسیر `update_equipment_plate` در یک
+      تراکنش جداگانه عوض می‌شود (cascade همه جدول‌ها + refresh
+      کانتکس). اگر یک پلاک خطا داد، فقط همان یکی در `failed` می‌آید
+      و بقیه ادامه می‌دهند — تراکنشِ یک‌جا برای کل اجرا انتخاب نشد،
+      چون با صدها هزار رکورد یک قفل نوشتنِ غول‌پیکر می‌سازد و یک
+      خطا همه را برمی‌گرداند؛ در عوض اجرا idempotent است: اجرای
+      دوباره فقط بدفرم‌های باقی‌مانده را می‌گیرد.
+    """
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT tracking, plate FROM equipment ORDER BY rowid").fetchall()
+    used: set = set()
+    for row in rows:
+        used.add(row["plate"])
+        used.add(normalize_plate(row["plate"]))
+    targets = [r for r in rows if not is_official_plate(r["plate"])]
+    if not targets:
+        return {"ok": True, "changed": [], "failed": [],
+                "message": "همه پلاک‌ها رسمی‌اند."}
+    rnd = random.Random()
+    changed, failed = [], []
+    for row in targets:
+        new_plate = random_official_plate(rnd, used)
+        try:
+            result = update_equipment_plate(row["plate"], new_plate)
+        except Exception as exc:  # یک پلاک خراب، کل گزارش را نکشد
+            result = {"ok": False, "message": f"خطا: {exc}"}
+        if result["ok"]:
+            changed.append({"old": row["plate"], "new": new_plate,
+                            "tracking": row["tracking"]})
+        else:
+            failed.append({"old": row["plate"], "error": result["message"]})
+    lines = [f"{c['old']} ← {c['new']}" for c in changed[:200]]
+    if len(changed) > 200:
+        lines.append(f"… و {len(changed) - 200} پلاک دیگر")
+    message = (f"{len(changed)} پلاک بدفرم به پلاک رسمی رندوم تغییر کرد:\n"
+               + "\n".join(lines))
+    if failed:
+        message += (f"\n{len(failed)} پلاک عوض نشد:"
+                    + "".join(f"\n- {f['old']}: {f['error']}"
+                              for f in failed))
+    return {"ok": not failed, "changed": changed, "failed": failed,
+            "message": message}
 
 
 def get_vehicle(plate: str) -> dict | None:
@@ -307,12 +377,14 @@ def get_vehicle(plate: str) -> dict | None:
     خط‌تیره هم همان خودروی رسمی را پیدا می‌کند. اگر با شکل نرمال
     پیدا نشد، شکل خامِ تایپ‌شده هم امتحان می‌شود تا پلاکی که قبل
     از راوند ۲۷ بی‌خط ثبت شده بود (مثل «12ب34511») گم نشود.
+    ترتیب کاندیدها عمداً خام‌اول است: اگر «12ب34511» و «12ب345-11»
+    هر دو ثبت شده باشند (از نظر کانونی یک پلاک‌اند)، تطابق دقیق
+    باید برنده باشد، نه نرمال‌سازی — وگرنه خودروی اشتباهی برمی‌گردد.
     """
-    candidates = [normalize_plate(plate)]
     raw = (plate or "").strip()
-    for cand in (raw, candidates[0].replace("-", "")):
-        if cand and cand not in candidates:
-            candidates.append(cand)
+    candidates = [raw, normalize_plate(plate),
+                  normalize_plate(plate).replace("-", "")]
+    candidates = [c for c in dict.fromkeys(candidates) if c]
     row = None
     with db.connect() as conn:
         for cand in candidates:
@@ -584,6 +656,61 @@ def list_records_page(key: str, page: int = 1, page_size: int = 12,
             f"SELECT * FROM {table} ORDER BY rowid LIMIT ? OFFSET ?",
             (page_size, (page - 1) * page_size)).fetchall()
     return page, page_size, total, [_record(r) for r in rows]
+
+
+# ستون شناسه هر ماژول برای جزئیات یک رکورد (راوند ۲۸) — یگان و پرسنل
+# ستون tracking ندارند؛ شناسه‌شان code است.
+_RECORD_ID_COLUMNS = {
+    "equipment": ("equipment", "tracking"),
+    "inspections": ("inspections", "tracking"),
+    "evaluations": ("evaluations", "tracking"),
+    "faults": ("faults", "tracking"),
+    "requests": ("repair_requests", "tracking"),
+    "work_orders": ("work_orders", "tracking"),
+    "fault_bank": ("fault_bank", "tracking"),
+    "units": ("units", "code"),
+    "garages": ("garages", "tracking"),
+    "personnel": ("personnel", "code"),
+}
+
+
+def get_record(key: str, tracking_id: str) -> dict | None:
+    """یک رکورد را مستقیم با شناسه‌اش برگردان — بدون خواندن کل جدول.
+
+    قبلاً `record_detail` در api.py کل `list_fn()` ماژول را می‌ساخت و
+    حلقه می‌زد تا یکی را پیدا کند (روی دموی ۵۰۰۰ تجهیز: جزئیات یک
+    ارزیابی ۰٫۷ ثانیه؛ روی دیتابیس واقعی با ۶ میلیون ارزیابی چند
+    ده ثانیه + گیگابایت JSON). حالا یک کوئری با ایندکس کلید اصلی
+    (tracking یا code) — همان شکل رکورد `list_*`؛ برای تجهیزها همان
+    DTO با نام یگان + آمادگی/وضعیت آخرین ارزیابی. شناسه ناشناس →
+    None (مثل قبل ۴۰۴). مقایسه بدون توجه به بزرگی/کوچکی حروف، مثل قبل.
+    """
+    table, id_col = _RECORD_ID_COLUMNS[key]  # KeyError برای کلید نامعتبر
+    tid = (tracking_id or "").strip()
+    if not tid:
+        return None
+    with db.connect() as conn:
+        if key == "equipment":
+            row = conn.execute(
+                "SELECT e.*, u.name AS unit_name FROM equipment e "
+                "LEFT JOIN units u ON u.code = e.unit_code "
+                "WHERE UPPER(e.tracking) = UPPER(?)",
+                (tid,)).fetchone()
+            if row is None:
+                return None
+            record = _record(row)
+            latest = conn.execute(
+                "SELECT readiness, status FROM evaluations WHERE plate = ? "
+                "ORDER BY rowid DESC LIMIT 1",
+                (record["plate"],)).fetchone()
+            record["readiness"] = latest["readiness"] if latest else None
+            record["status"] = latest["status"] if latest else None
+            return record
+        # نام جدول و ستون فقط از دیکشنری سفید می‌آیند، نه از ورودی کاربر.
+        row = conn.execute(
+            f"SELECT * FROM {table} WHERE UPPER({id_col}) = UPPER(?)",
+            (tid,)).fetchone()
+    return _record(row) if row is not None else None
 
 
 def vehicle_history(plate: str) -> dict | None:

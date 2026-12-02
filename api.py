@@ -259,9 +259,15 @@ def vehicle_history(plate: str):
 
 @app.get("/api/records/{module_key}/{tracking_id}")
 def record_detail(module_key: str, tracking_id: str):
-    """جزئیات یک رکورد را با شماره رهگیری برگردان."""
+    """جزئیات یک رکورد را با شماره رهگیری برگردان (راوند ۲۸).
+
+    قبلاً کل `list_fn()` ماژول ساخته و حلقه زده می‌شد تا یکی پیدا
+    شود (روی دموی ۵۰۰۰ تجهیز: ۰٫۷ ثانیه برای یک ارزیابی). حالا
+    `store.get_record` با یک کوئری ایندکس‌دار همان رکورد را می‌آورد؛
+    شکل پاسخ و ۴۰۴ برای شناسه ناشناس عوض نشده.
+    """
     module = _find_module(module_key)
-    for record in module["list_fn"]():
-        if record.get("tracking", "").upper() == tracking_id.upper():
-            return {"module": module["key"], "name": module["name"], "record": record}
-    raise HTTPException(status_code=404, detail=f"رکوردی با شماره {tracking_id} پیدا نشد.")
+    record = store.get_record(module_key, tracking_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"رکوردی با شماره {tracking_id} پیدا نشد.")
+    return {"module": module["key"], "name": module["name"], "record": record}

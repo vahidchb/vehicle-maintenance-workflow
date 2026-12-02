@@ -483,7 +483,16 @@
     <div class="modal-overlay" (click)="closeVehicle()">
       <div class="modal vehicle-modal" (click)="$event.stopPropagation()">
         <div class="detail-head">
-          <h2>{{ selectedVehicle()!['name'] }} — {{ selectedVehicle()!['plate'] }}</h2>
+          <span class="detail-title">
+            <h2>{{ selectedVehicle()!['name'] }}</h2>
+            @let mp = plateParts(selectedVehicle()!['plate']);
+            <span class="plate-box" [attr.aria-label]="'پلاک ' + selectedVehicle()!['plate']">
+              <span class="plate-main">{{ mp.main }}</span>
+              @if (mp.city) {
+                <span class="plate-city">{{ mp.city }}</span>
+              }
+            </span>
+          </span>
           <button class="close" (click)="closeVehicle()">✕</button>
         </div>
         <p class="modal-sub">شماره رهگیری {{ selectedVehicle()!['tracking'] }} · یگان: {{ selectedVehicle()!['unit_name'] || 'ثبت نشده' }} · مرحله فعلی: {{ selectedVehicle()!['stage_name'] ?? 'ثبت ارزیابی' }}@if (selectedVehicle()!['readiness'] !== null && selectedVehicle()!['readiness'] !== undefined) { · آمادگی: {{ selectedVehicle()!['readiness'] }}٪ · {{ selectedVehicle()!['status'] }} }</p>

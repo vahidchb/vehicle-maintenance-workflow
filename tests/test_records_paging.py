@@ -235,3 +235,62 @@ class RecordsPagingTest(unittest.TestCase):
         # پلاک B: هیچ مورد بازی ندارد → صفر
         self.assertEqual(by_plate["11ب002-11"]["open_requests"], 0)
         self.assertEqual(by_plate["11ب002-11"]["open_work_orders"], 0)
+
+    def test_11_record_detail_by_tracking(self):
+        """جزئیات یک رکورد با شناسه‌اش — همان شکل رکورد لیست، بدون خواندن کل جدول."""
+        self._seed_history()
+        res = self._get("/api/records/evaluations/EV-A2")
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body["module"], "evaluations")
+        self.assertEqual(body["record"]["tracking"], "EV-A2")
+        self.assertEqual(body["record"]["summary"], "دوم")
+        # تجهیز: همان DTO لیست — نام یگان + آمادگی/وضعیت آخرین ارزیابی
+        res = self._get("/api/records/equipment/EQ-T001")
+        self.assertEqual(res.status_code, 200)
+        rec = res.json()["record"]
+        self.assertEqual(rec["plate"], "11ب001-11")
+        self.assertIn("unit_name", rec)
+        self.assertEqual(rec["readiness"], 55)
+        self.assertEqual(rec["status"], "عملیاتی مشروط")
+
+    def test_12_record_detail_all_modules_and_404(self):
+        """جزئیات برای هر ماژول + ۴۰۴ برای شناسه ناشناس و ماژول ناشناس."""
+        self._seed_history()
+        with db.connect() as conn:
+            conn.execute(
+                "INSERT INTO fault_bank (tracking, vehicle_name, subsystem, title)"
+                " VALUES ('FB-A1', 'سمند', 'موتور', 'خرابی تست')")
+            conn.execute(
+                "INSERT INTO garages (tracking, name, city)"
+                " VALUES ('GRG-A1', 'تعمیرگاه تست', 'تهران')")
+            conn.commit()
+        for path, key in (
+                ("/api/records/faults/FLT-A1", "FLT-A1"),
+                ("/api/records/requests/REQ-A1", "REQ-A1"),
+                ("/api/records/work_orders/WO-A1", "WO-A1"),
+                ("/api/records/fault_bank/FB-A1", "FB-A1"),
+                ("/api/records/garages/GRG-A1", "GRG-A1")):
+            res = self._get(path)
+            self.assertEqual(res.status_code, 200, path)
+            self.assertEqual(res.json()["record"]["tracking"], key, path)
+        # یگان با کد ۰۱ (از setUp نیست — مستقیم درج می‌شود) و پرسنل با کد
+        with db.connect() as conn:
+            conn.execute(
+                "INSERT INTO units (code, name) VALUES ('99', 'یگان تست')")
+            conn.execute(
+                "INSERT INTO personnel (code, national_id, first_name, last_name)"
+                " VALUES ('PER-A1', '0012345678', 'علی', 'رضایی')")
+            conn.commit()
+        res = self._get("/api/records/units/99")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["record"]["code"], "99")
+        res = self._get("/api/records/personnel/PER-A1")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["record"]["code"], "PER-A1")
+        # شناسه ناشناس → ۴۰۴؛ حروف کوچک هم می‌خورد (مثل قبل)
+        self.assertEqual(self._get("/api/records/evaluations/EV-X").status_code, 404)
+        self.assertEqual(self._get("/api/records/nope/EV-A1").status_code, 404)
+        res = self._get("/api/records/evaluations/ev-a2")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["record"]["tracking"], "EV-A2")

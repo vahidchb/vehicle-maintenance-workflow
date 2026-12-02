@@ -61,18 +61,12 @@ except Exception:
     pass
 
 from maintenance import db  # noqa: E402
+from maintenance.plates import (  # noqa: E402
+    PLATE_CODES, PLATE_LETTERS, random_official_plate)
 
 # ---------------------------------------------------------------- داده‌ها
-# حرف‌های پلاک ایران (زیرمجموعه پرکاربرد) و کد شهرهای پلاک.
-PLATE_LETTERS = ["الف", "ب", "پ", "ت", "ث", "ج", "د", "ز", "س", "ش",
-                 "ص", "ط", "ع", "ق", "ل", "م", "ن", "و", "ه", "ی"]
-PLATE_CODES = ["11", "22", "33", "44", "55", "66", "77", "88", "99",
-               "13", "23", "43", "53", "63", "14", "24", "34", "74",
-               "15", "25", "35", "85", "16", "26", "36", "17", "27",
-               "37", "18", "28", "38", "19", "29", "39", "21", "31",
-               "41", "51", "61", "71", "81", "91", "12", "32", "42",
-               "52", "62", "72", "82", "92", "10", "20", "30", "40",
-               "50", "60", "70", "80", "90"]
+# حرف‌های پلاک و کد شهرها از maintenance.plates می‌آیند (یک منبع حقیقت
+# با ابزار پلاک رندوم راوند ۲۸) تا پلاک سید با آن‌ها سازگار بماند.
 
 # (شهر، استان) — برای یگان‌ها.
 CITIES = [
@@ -453,12 +447,7 @@ def seed_garages(conn: sqlite3.Connection, counters: Counters, units: dict,
 # ---------------------------------------------------------------- تولید خودرو
 def unique_plate(rnd: random.Random, seen: set) -> str:
     """پلاک واقعی یکتا: دو رقم + حرف + سه رقم + کد شهر."""
-    while True:
-        plate = (f"{rnd.randint(10, 99)}{rnd.choice(PLATE_LETTERS)}"
-                 f"{rnd.randint(100, 999)}-{rnd.choice(PLATE_CODES)}")
-        if plate not in seen:
-            seen.add(plate)
-            return plate
+    return random_official_plate(rnd, seen)
 
 
 def generate_vehicle(rnd: random.Random, counters: Counters, units: dict,

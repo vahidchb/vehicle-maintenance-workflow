@@ -179,6 +179,8 @@ def stage_tools(plate: str) -> list[str]:
         tools.append("set_equipment_unit")
     if store.get_vehicle(plate) is not None and "update_equipment_plate" not in tools:
         tools.append("update_equipment_plate")
+    if store.get_vehicle(plate) is not None and "assign_random_official_plates" not in tools:
+        tools.append("assign_random_official_plates")
     return tools
 
 

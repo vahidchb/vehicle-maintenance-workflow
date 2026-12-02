@@ -179,7 +179,7 @@ class PlateFormatTest(unittest.TestCase):
         self.assertEqual(message, "پلاک 123 به 12ب345-11 تغییر کرد.")
         self.assertIn("update_equipment_plate",
                       tool_select.stage_tools("12ب345-11"))
-        self.assertEqual(len(tools.TOOLS), 29)
+        self.assertEqual(len(tools.TOOLS), 30)
 
     def test_09_get_vehicle_finds_pre_r27_dashless_plate(self):
         """پلاک بی‌خطِ ذخیره‌شده قبل از راوند ۲۷ گم نشود.

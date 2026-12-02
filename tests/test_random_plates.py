@@ -1,0 +1,191 @@
+"""تست پلاک رندوم رسمی + اصلاح پلاک بی‌خط ذخیره‌شده (راوند ۲۸).
+
+- پلاک‌های ساخته‌شده رسمی‌اند، یکتا هستند و با پلاک موجود برخورد نمی‌کنند.
+- `assign_random_official_plates` فقط پلاک‌های بدفرم را عوض می‌کند؛
+  رسمی‌ها دست نمی‌خورند؛ cascade در همه جدول‌ها + کانتکس + سشن فعال
+  درست کار می‌کند؛ وقتی بدفرمی نیست، «همه پلاک‌ها رسمی‌اند.»
+- پلاک بی‌خطِ ذخیره‌شده قبل از راوند ۲۷ («12ب34511») با
+  `update_equipment_plate` واقعاً به شکل خط‌دار درمی‌آید، نه اینکه
+  تابع دروغکی «تغییری نکرد» بگوید و رشته ذخیره‌شده همان بماند.
+
+اجرا:
+    python -m unittest discover -s tests -v
+"""
+import json
+import os
+import random
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("TOKEN_HARBOR_API_KEY", "test-key")
+os.environ.setdefault("LLM_BASE_URL", "https://example.invalid/v1")
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from maintenance import db, session_memory, store, tool_select, tools, vehicle_context
+from maintenance.plates import is_official_plate, random_official_plate
+
+
+def _seed_mixed():
+    """سه بدفرم + دو رسمی: «123» با تاریخچه کامل، «456» خالی،
+    «12ب34511» بی‌خط؛ «33الف189-85» و «12ب345-11» رسمی‌اند."""
+    store.add_vehicle("123", "سمند LX", "سواری")
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO evaluations (tracking, plate, subsystem, summary)"
+            " VALUES ('EV-900', '123', 'موتور', 'تست')")
+        conn.execute(
+            "INSERT INTO faults (tracking, evaluation_id, plate, description,"
+            " subsystem, status) VALUES ('FLT-900', 'EV-900', '123',"
+            " 'خرابی تست', 'موتور', 'باز')")
+        conn.execute(
+            "INSERT INTO repair_requests (tracking, evaluation_id, plate,"
+            " description, status) VALUES ('REQ-900', 'EV-900', '123',"
+            " 'تست', 'در انتظار تایید')")
+        conn.execute(
+            "INSERT INTO work_orders (tracking, request_id, plate, shop,"
+            " parts, status) VALUES ('WO-900', 'REQ-900', '123',"
+            " 'تعمیرگاه تست', '[]', 'باز')")
+        conn.execute(
+            "INSERT INTO inspections (tracking, plate, subsystem, note)"
+            " VALUES ('INSP-900', '123', 'موتور', 'تست')")
+        conn.execute(
+            "INSERT INTO pending_confirmations (confirmation_id, plate,"
+            " equipment, evaluation_id, fault_id) VALUES ('CONF-900', '123',"
+            " 'سمند LX', 'EV-900', 'FLT-900')")
+        conn.execute(
+            "INSERT INTO equipment (tracking, plate, name, kind)"
+            " VALUES ('EQ-902', '12ب34511', 'تارا', 'سواری')")
+        conn.commit()
+    store.add_vehicle("456", "پراید", "سواری")
+    store.add_vehicle("33الف189-85", "دنا پلاس", "سواری")
+    store.add_vehicle("12ب345-11", "سمند سورن", "سواری")
+    session_memory.save_session("sess-1", "", [], active_plate="123")
+    vehicle_context.refresh_vehicle_context("123")
+
+
+def _plate_count(table: str, plate: str) -> int:
+    with db.connect() as conn:
+        return conn.execute(
+            f"SELECT COUNT(*) FROM {table} WHERE plate = ?",
+            (plate,)).fetchone()[0]
+
+
+def _stored_plate(tracking: str) -> str:
+    with db.connect() as conn:
+        return conn.execute(
+            "SELECT plate FROM equipment WHERE tracking = ?",
+            (tracking,)).fetchone()[0]
+
+
+class RandomPlatesTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        store.set_db_path(str(Path(self.tmp.name) / "test.db"))
+        store.init_db()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_01_random_official_plate_unique(self):
+        """۵۰۰ پلاک رندوم: همه رسمی، همه یکتا، هیچ‌کدام در set از قبل پرشده نیست."""
+        used = set()
+        rnd = random.Random(7)
+        for _ in range(2000):
+            random_official_plate(rnd, used)
+        before = set(used)
+        fresh = [random_official_plate(random.Random(8), used)
+                 for _ in range(500)]
+        self.assertEqual(len(set(fresh)), 500)
+        self.assertTrue(all(is_official_plate(p) for p in fresh))
+        self.assertTrue(set(fresh).isdisjoint(before))
+
+    def test_02_assign_only_malformed(self):
+        """فقط بدفرم‌ها عوض می‌شوند؛ رسمی‌ها دست نمی‌خورند؛ همه تازه‌ها رسمی و یکتا."""
+        _seed_mixed()
+        message = tools.run_tool("assign_random_official_plates", "{}")
+        self.assertIn("3 پلاک بدفرم", message)
+        self.assertIn("123 ← ", message)
+        self.assertIn("456 ← ", message)
+        self.assertIn("12ب34511 ← ", message)
+        self.assertIsNotNone(store.get_vehicle("33الف189-85"))
+        self.assertIsNotNone(store.get_vehicle("12ب345-11"))
+        self.assertIsNone(store.get_vehicle("123"))
+        self.assertIsNone(store.get_vehicle("456"))
+        # «12ب34511» دیگر به‌عنوان رشته ذخیره‌شده نیست (جستجو با همان
+        # شکل بی‌خط، همتای خط‌دارش «12ب345-11» را پیدا می‌کند — درست است)
+        self.assertEqual(_plate_count("equipment", "12ب34511"), 0)
+        with db.connect() as conn:
+            plates = [r[0] for r in conn.execute("SELECT plate FROM equipment")]
+        self.assertTrue(all(is_official_plate(p) for p in plates))
+        self.assertEqual(len(set(plates)), len(plates))
+
+    def test_03_assign_cascade(self):
+        """سوابق، کانتکس و سشن فعال با پلاک تازه دنبال می‌شوند."""
+        _seed_mixed()
+        tools.run_tool("assign_random_official_plates", "{}")
+        new_plate = store.get_record("equipment", "EQ-001")["plate"]
+        self.assertTrue(is_official_plate(new_plate))
+        for table in ("evaluations", "faults", "repair_requests",
+                      "work_orders", "inspections", "pending_confirmations"):
+            self.assertEqual(_plate_count(table, "123"), 0, table)
+            self.assertGreater(_plate_count(table, new_plate), 0, table)
+        self.assertEqual(_plate_count("vehicle_context", "123"), 0)
+        self.assertEqual(_plate_count("vehicle_context", new_plate), 1)
+        self.assertEqual(
+            session_memory.load_session("sess-1")["active_plate"], new_plate)
+        block = vehicle_context.build_plate_history_block(new_plate)
+        self.assertIn("EV-900", block)
+
+    def test_04_assign_when_all_official(self):
+        """وقتی بدفرمی نیست، همان پیام «همه رسمی‌اند» می‌آید و چیزی عوض نمی‌شود."""
+        store.add_vehicle("33الف189-85", "دنا پلاس", "سواری")
+        message = tools.run_tool("assign_random_official_plates", "{}")
+        self.assertEqual(message, "همه پلاک‌ها رسمی‌اند.")
+
+    def test_05_tool_wiring(self):
+        """ابزار چت + allowlist + شمار ابزار ۳۰."""
+        _seed_mixed()
+        self.assertIn("assign_random_official_plates",
+                      tool_select.stage_tools("123"))
+        self.assertEqual(len(tools.TOOLS), 30)
+
+    def test_06_update_dashless_stored_plate_really_changes(self):
+        """پلاک بی‌خط ذخیره‌شده واقعاً خط‌دار می‌شود (نه گزارش دروغکی)."""
+        with db.connect() as conn:
+            conn.execute(
+                "INSERT INTO equipment (tracking, plate, name, kind)"
+                " VALUES ('EQ-903', '12ب34511', 'تارا', 'سواری')")
+            conn.execute(
+                "INSERT INTO evaluations (tracking, plate, subsystem, summary)"
+                " VALUES ('EV-903', '12ب34511', 'موتور', 'تست')")
+            conn.commit()
+        result = store.update_equipment_plate("12ب34511", "12ب345-11")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["message"],
+                         "پلاک 12ب34511 به 12ب345-11 تغییر کرد.")
+        self.assertEqual(_stored_plate("EQ-903"), "12ب345-11")
+        self.assertEqual(_plate_count("evaluations", "12ب34511"), 0)
+        self.assertEqual(_plate_count("evaluations", "12ب345-11"), 1)
+
+    def test_07_update_picks_exact_twin(self):
+        """اگر «12ب34511» و «12ب345-11» هر دو ثبت شده باشند، اصلاح
+        بی‌خط فقط همان خودروی بی‌خط را عوض می‌کند، نه همتای خط‌دارش را."""
+        with db.connect() as conn:
+            conn.execute(
+                "INSERT INTO equipment (tracking, plate, name, kind)"
+                " VALUES ('EQ-904', '12ب34511', 'تارا', 'سواری')")
+            conn.execute(
+                "INSERT INTO equipment (tracking, plate, name, kind)"
+                " VALUES ('EQ-905', '12ب345-11', 'سمند سورن', 'سواری')")
+            conn.commit()
+        result = store.update_equipment_plate("12ب34511", "45م678-22")
+        self.assertTrue(result["ok"])
+        self.assertEqual(_stored_plate("EQ-904"), "45م678-22")
+        self.assertEqual(_stored_plate("EQ-905"), "12ب345-11")
+
+
+if __name__ == "__main__":
+    unittest.main()
