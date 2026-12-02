@@ -59,7 +59,7 @@ def _csv_value(kind: str, value):
 
 def write_csv(spec: dict, total: int, binary_file,
               progress_cb=None, chunk_size: int = 1000,
-              use_streaming: bool = True) -> int:
+              use_streaming: bool = True, prepared: dict | None = None) -> int:
     """یک گزارش کامل را به‌صورت CSV در فایل باینری بنویس (استریم).
 
     اول BOM، بعد سطر سرستون (برچسب‌های فارسی، همان PDF)، بعد
@@ -75,12 +75,14 @@ def write_csv(spec: dict, total: int, binary_file,
         writer = csv.writer(text_file)
         writer.writerow([c["label"] for c in columns])
         written = 0
+        # prepared (راوند ۳۸): کوئری هسته آماده از پروسه API — ورکر
+        # با آن هیچ‌وقت بهینه‌ساز را صدا نمی‌زند (openai نمی‌بیند).
         if use_streaming:
             chunks = report_builder.iter_report_rows_streaming(
-                spec, chunk_size=chunk_size)
+                spec, chunk_size=chunk_size, prepared=prepared)
         else:
             chunks = report_builder.iter_report_rows(
-                spec, chunk_size=chunk_size)
+                spec, chunk_size=chunk_size, prepared=prepared)
         for chunk in chunks:
             for row in chunk:
                 writer.writerow([

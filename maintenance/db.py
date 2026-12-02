@@ -155,6 +155,17 @@ CREATE TABLE IF NOT EXISTS session_memory (
     active_plate TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL DEFAULT ''
 );
+-- last_report_spec (راوند ۳۸): آخرین spec گزارش هر سشن — دکمه دانلود
+-- گزارش را کد می‌چسباند، نه پرامپت. هر سشن یک ردیف دارد (INSERT OR
+-- REPLACE)؛ spec کامل (entity + filters + sort + total) به‌صورت JSON
+-- می‌ماند تا بعد از ری‌استارت بک‌اند هم پیگیری «گزارشش کن» دکمه داشته
+-- باشد. جدول جدا از session_memory است تا ردیف سشن (که هر دور بازنویسی
+-- می‌شود) با spec باد نکند.
+CREATE TABLE IF NOT EXISTS last_report_spec (
+    session_id TEXT PRIMARY KEY,
+    spec_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT ''
+);
 -- vehicle_context: کانتکس هر خودرو، با کلید پلاک (vehicle_context.py).
 -- پرامپت سراسری هاردکد توی chat.py می‌ماند؛ وقتی بحث درباره یک پلاک
 -- مشخص است، فقط ردیف همان پلاک خوانده می‌شود و بلوک کوتاهش به
@@ -365,6 +376,14 @@ def migrate(conn: sqlite3.Connection) -> None:
         " summary TEXT NOT NULL DEFAULT '',"
         " open_items TEXT NOT NULL DEFAULT '[]',"
         " prompt_override TEXT NOT NULL DEFAULT '',"
+        " updated_at TEXT NOT NULL DEFAULT ''"
+        ")"
+    )
+    # جدول last_report_spec (راوند ۳۸): روی دیتابیس قدیمی هم بسازش.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS last_report_spec ("
+        " session_id TEXT PRIMARY KEY,"
+        " spec_json TEXT NOT NULL,"
         " updated_at TEXT NOT NULL DEFAULT ''"
         ")"
     )

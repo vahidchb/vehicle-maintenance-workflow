@@ -16,9 +16,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from maintenance import (config, pdf_report, query_log, report_builder,
-                         report_jobs, session_memory, store, tool_select,
-                         vehicle_context)
+from maintenance import (config, last_report, pdf_report, query_log,
+                         report_builder, report_jobs, session_memory, store,
+                         tool_select, vehicle_context)
 from maintenance.chat import SYSTEM_PROMPT, chat_one_turn
 from maintenance.dates import today_shamsi
 from maintenance.memory import count_messages_tokens
@@ -172,14 +172,36 @@ def chat(req: ChatRequest):
                              active_plate=result["active_plate"])
     used_tool = any(m.get("role") == "tool" for m in messages[before:])
 
+    # راوند ۳۸ — دکمه دانلود را کد می‌چسباند، نه پرامپت (قانون پرامپت
+    # راوند ۳۵ توسط مدل واقعی رعایت نشد: پیام «با زدن دکمه گزارش را
+    # دانلود کن» می‌آمد بدون اینکه دکمه‌ای زیر پیام باشد):
+    # - اگر این دور spec دارد، همان را برای این سشن ذخیره کن (آخرین
+    #   گزارش، برای پیگیری‌های بعدی).
+    # - اگر spec ندارد ولی پیام پیگیری گزارش است و spec ذخیره‌شده‌ای
+    #   هست، همان را به جواب بچسبان — هر دو دکمه (PDF + CSV) زیر پیام
+    #   تازه می‌آیند، بدون اینکه مدل ابزار زده باشد.
+    # - اگر متن جواب از دکمه دانلود حرف می‌زند ولی نه spec هست و نه
+    #   spec ذخیره‌شده، همان جمله با جمله درست عوض می‌شود — مدل دیگر
+    #   نمی‌تواند دکمه‌ای را وعده بدهد که وجود ندارد.
+    report = result.get("report")
+    reply = result["reply"]
+    if report is not None:
+        last_report.save_last_report_spec(session_id, report)
+    else:
+        stored = last_report.load_last_report_spec(session_id)
+        if stored is not None and last_report.is_report_followup(req.message):
+            report = stored
+        elif stored is None and "دکمه" in reply and "دانلود" in reply:
+            reply = last_report.rewrite_button_mention(reply)
+
     return ChatResponse(
-        reply=result["reply"],
+        reply=reply,
         session_id=session_id,
         tokens=count_messages_tokens(messages),
         max_tokens=config.MAX_TOKENS,
         used_tool=used_tool,
         pending_confirmation=result["pending_confirmation"],
-        report=result.get("report"),
+        report=report,
     )
 
 

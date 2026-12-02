@@ -51,6 +51,13 @@ type View = 'home' | 'garage' | 'chat' | 'articles' | 'grid' | 'modules';
 const CHAT_SESSION_KEY = 'vm-chat-session-id';
 const ARTICLE_SESSION_KEY = 'vm-article-session-id';
 
+// راوند ۳۸: کلیدهای localStorage برای آخرین spec گزارش هر چت — بعد از
+// ریلود صفحه (که پیام‌ها پاک می‌شوند) دکمه سربرگ «دانلود آخرین گزارش»
+// هنوز کار می‌کند. فقط spec ذخیره می‌شود، نه پیام‌ها؛ تاریخچه چت مثل
+// قبل با ریلود پاک می‌شود.
+const CHAT_REPORT_KEY = 'vm-last-report-chat';
+const ARTICLE_REPORT_KEY = 'vm-last-report-article';
+
 // ستون‌های هر گرید: کلید فیلد + برچسب فارسی
 const COLUMNS: Record<string, { key: string; label: string }[]> = {
   equipment: [
@@ -242,6 +249,10 @@ export class App {
     // جلسه‌های چت را از ریلود قبلی برگردان تا حافظه‌شان (در دیتابیس) ادامه پیدا کند
     this.sessionId = localStorage.getItem(CHAT_SESSION_KEY);
     this.articleSessionId = localStorage.getItem(ARTICLE_SESSION_KEY);
+    // راوند ۳۸: آخرین spec گزارش هر چت را هم برگردان تا دکمه سربرگ
+    // بعد از ریلود هم فعال بماند (پیام‌ها پاک می‌شوند، spec نه).
+    this.storedChatReport.set(this.loadStoredReport(CHAT_REPORT_KEY));
+    this.storedArticleReport.set(this.loadStoredReport(ARTICLE_REPORT_KEY));
     // آمار صفحه خانه (تعداد رکورد هر ماژول) را از اول بارگذاری کن
     this.refreshModules();
     // چرخش خودکار گردونه: هر ۳ ثانیه یک زاویه — این کامپوننت روت است و
@@ -278,18 +289,58 @@ export class App {
   // راوند ۳۵: آخرین پیام دارای گزارش در هر چت — دکمه سربرگ همین را
   // دانلود می‌کند (آخرین گزارش، نه اولین)؛ اگر هیچ پیامی گزارش ندارد
   // undefined است و دکمه سربرگ غیرفعال می‌ماند.
-  latestChatReport = computed(() =>
-    [...this.messages()].reverse().find((m) => m.report));
-  latestArticleReport = computed(() =>
-    [...this.articleMessages()].reverse().find((m) => m.report));
+  // راوند ۳۸: اگر هیچ پیامی گزارش ندارد ولی spec در localStorage مانده
+  // (بعد از ریلود)، یک پیام مصنوعی با همان spec برگردان تا دکمه سربرگ
+  // فعال بماند — این پیام در لیست پیام‌ها نمی‌رود و دیده نمی‌شود.
+  latestChatReport = computed<ChatMessage | undefined>(() => {
+    const fromMessages = [...this.messages()].reverse().find((m) => m.report);
+    if (fromMessages) return fromMessages;
+    const stored = this.storedChatReport();
+    return stored ? { role: 'bot', text: '', ts: nowIso(), report: stored } : undefined;
+  });
+  latestArticleReport = computed<ChatMessage | undefined>(() => {
+    const fromMessages = [...this.articleMessages()].reverse().find((m) => m.report);
+    if (fromMessages) return fromMessages;
+    const stored = this.storedArticleReport();
+    return stored ? { role: 'bot', text: '', ts: nowIso(), report: stored } : undefined;
+  });
   // راوند ۳۶: جاب PDF آخرین گزارش هر چت — دکمه سربرگ پیشرفت/آماده‌بودن
   // را از همین می‌خواند (جاب روی همان پیام ذخیره می‌شود).
-  latestChatReportJob = computed(() => this.latestChatReport()?.reportJob);
-  latestArticleReportJob = computed(() => this.latestArticleReport()?.reportJob);
+  // راوند ۳۸: اگر آخرین گزارش از localStorage آمده (پیامی نیست)، جاب
+  // روی سیگنال جدا نگه داشته می‌شود (storedChatJob/storedArticleJob).
+  latestChatReportJob = computed(() => this.latestChatReport()?.reportJob ?? this.storedChatJob());
+  latestArticleReportJob = computed(() => this.latestArticleReport()?.reportJob ?? this.storedArticleJob());
   // راوند ۳۷: جاب CSV آخرین گزارش هر چت — دکمه «دانلود CSV» سربرگ
   // از همین می‌خواند (مثل جاب PDF، ولی برای CSV).
-  latestChatCsvJob = computed(() => this.latestChatReport()?.csvJob);
-  latestArticleCsvJob = computed(() => this.latestArticleReport()?.csvJob);
+  // راوند ۳۸: مثل PDF، برای spec ذخیره‌شده جاب روی سیگنال جدا است.
+  latestChatCsvJob = computed(() => this.latestChatReport()?.csvJob ?? this.storedChatCsvJob());
+  latestArticleCsvJob = computed(() => this.latestArticleReport()?.csvJob ?? this.storedArticleCsvJob());
+
+  // راوند ۳۸: آخرین spec گزارش هر چت که در localStorage مانده (بعد از
+  // ریلود) + جاب‌های سربرگ برای همین حالت — وقتی دکمه سربرگ از spec
+  // ذخیره‌شده کار می‌کند، پیامی نیست که پیشرفت جاب رویش ذخیره شود.
+  storedChatReport = signal<ReportSpec | undefined>(undefined);
+  storedArticleReport = signal<ReportSpec | undefined>(undefined);
+  storedChatJob = signal<ReportJob | undefined>(undefined);
+  storedArticleJob = signal<ReportJob | undefined>(undefined);
+  storedChatCsvJob = signal<ReportJob | undefined>(undefined);
+  storedArticleCsvJob = signal<ReportJob | undefined>(undefined);
+
+  // spec ذخیره‌شده در localStorage را بخوان و اعتبارسنجی کن (entity باید
+  // رشته غیرخالی باشد)؛ خراب بود پاکش کن تا دکمه سربرگ با spec خراب
+  // فعال نماند.
+  private loadStoredReport(key: string): ReportSpec | undefined {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return undefined;
+      const parsed = JSON.parse(raw) as Partial<ReportSpec>;
+      if (!parsed || typeof parsed.entity !== 'string' || !parsed.entity) return undefined;
+      return parsed as ReportSpec;
+    } catch {
+      try { localStorage.removeItem(key); } catch { /* ignore */ }
+      return undefined;
+    }
+  }
 
   // --- مودال تایید درخواست تعمیراتی ---
   pendingConfirmation = signal<PendingConfirmation | null>(null);
@@ -456,6 +507,15 @@ export class App {
           ...list,
           { role: 'bot', text: res.reply, usedTool: res.used_tool, ts: nowIso(), report: res.report ?? undefined },
         ]);
+        // راوند ۳۸: گزارش تازه را در localStorage نگه دار تا دکمه سربرگ
+        // بعد از ریلود هم کار کند؛ جاب‌های سربرگ قبلی را پاک کن (گزارش
+        // تازه هنوز جابی ندارد).
+        if (res.report) {
+          try { localStorage.setItem(CHAT_REPORT_KEY, JSON.stringify(res.report)); } catch { /* ignore */ }
+          this.storedChatReport.set(res.report);
+          this.storedChatJob.set(undefined);
+          this.storedChatCsvJob.set(undefined);
+        }
         // اگر درخواست تعمیراتی آماده شده باشد، مودال تایید را باز کن
         if (res.pending_confirmation) {
           this.confirmationSessionId = res.session_id;
@@ -492,6 +552,14 @@ export class App {
           ...list,
           { role: 'bot', text: res.reply, usedTool: res.used_tool, ts: nowIso(), report: res.report ?? undefined },
         ]);
+        // راوند ۳۸: مثل چت اصلی، گزارش تازه سرچ مقاله را هم در
+        // localStorage نگه دار (کلید جدا).
+        if (res.report) {
+          try { localStorage.setItem(ARTICLE_REPORT_KEY, JSON.stringify(res.report)); } catch { /* ignore */ }
+          this.storedArticleReport.set(res.report);
+          this.storedArticleJob.set(undefined);
+          this.storedArticleCsvJob.set(undefined);
+        }
         // مودال تایید مثل چت اصلی کار می‌کند
         if (res.pending_confirmation) {
           this.confirmationSessionId = res.session_id;
@@ -552,11 +620,17 @@ export class App {
     };
     // پیشرفت جاب روی همان پیام ذخیره می‌شود (دکمه سربرگ از
     // latestChatReport می‌خواند)؛ فقط خطا زیر سربرگ می‌آید.
+    // راوند ۳۸: اگر spec از localStorage آمده (پیامی نیست — پیام
+    // مصنوعی)، جاب روی سیگنال جدا می‌رود تا دکمه سربرگ پیشرفت را
+    // نشان بدهد؛ نگهبان === یعنی بعد از آمدن گزارش تازه‌تر، پول
+    // قدیمی دیگر روی سیگنال تازه نمی‌نویسد.
     const setReportJob = (job: ReportJob | undefined) => {
       const update = (list: ChatMessage[]) =>
         list.map((m) => (m.report === spec ? { ...m, reportJob: job } : m));
       if (inArticles) this.articleMessages.update(update);
       else this.messages.update(update);
+      if (!inArticles && this.storedChatReport() === spec) this.storedChatJob.set(job);
+      if (inArticles && this.storedArticleReport() === spec) this.storedArticleJob.set(job);
     };
     this.startReportDownload(spec, setHeaderError, setReportJob);
   }
@@ -598,6 +672,10 @@ export class App {
         list.map((m) => (m.report === spec ? { ...m, csvJob: job } : m));
       if (inArticles) this.articleMessages.update(update);
       else this.messages.update(update);
+      // راوند ۳۸: مثل جاب PDF — اگر spec از localStorage آمده، جاب
+      // CSV روی سیگنال جدا می‌رود (نگهبان === در توضیح بالا).
+      if (!inArticles && this.storedChatReport() === spec) this.storedChatCsvJob.set(job);
+      if (inArticles && this.storedArticleReport() === spec) this.storedArticleCsvJob.set(job);
     };
     this.startCsvDownload(spec, setHeaderError, setCsvJob);
   }

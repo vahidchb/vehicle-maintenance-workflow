@@ -21,6 +21,13 @@ multiprocessing با start method برابر spawn) انجام می‌شود؛ �
   پنجره سکوت نباشد؛ کاربر از ثانیه صفر «در حال آماده‌سازی…» را
   می‌بیند) → rendering (ورکر شروع کرده؛ اولین کارش همین به‌روزرسانی
   sidecar است، پیش از ایمپورت سنگین pdf_report) → ready | failed.
+- راوند ۳۸ — بهینه‌سازی کوئری در پروسه API انجام می‌شود، نه در
+  ورکر: create_job موقع ساخت جاب، prepare_report_query را صدا می‌زند
+  و SQL آماده را هم در sidecar می‌گذارد و هم به ورکر می‌دهد؛ ورکر
+  هیچ‌وقت query_optimizer/llm/openai را نمی‌بیند (ایمپورت تنبل
+  راوند ۳۷ فقط ایمپورت را از spawn به اولین کوئری عقب انداخته بود و
+  همان سکوت + Ctrl+C تکرار شد). ورکر موقع تمام‌شدن، «openai_loaded»
+  را در sidecar ثبت می‌کند تا تست ثابت کند.
 - ورکر daemon است: با خاموش/ری‌استارت بک‌اند می‌میرد؛ جابِ در حال اجرا
   در poll بعدی «ناموفق» می‌شود با دلیل روشن («دوباره دانلود را بزن»).
   جابِ تمام‌شده (ready) فایلش روی دیسک است و بعد از ری‌استارت هم
@@ -42,6 +49,7 @@ import json
 import multiprocessing
 import os
 import re
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -178,7 +186,7 @@ def _pid_alive(pid) -> bool:
 
 def _render_job_worker(job_id: str, spec: dict, total: int,
                        db_path: str, fonts_dir: str | None,
-                       jobs_dir: str) -> None:
+                       jobs_dir: str, prepared: dict | None = None) -> None:
     """ورکر جدا: PDF را بساز و sidecar را به‌روز کن.
 
     در پروسه spawn اجرا می‌شود (تازه ایمپورت می‌شود، هیچ قفل یا اتصال
@@ -190,6 +198,14 @@ def _render_job_worker(job_id: str, spec: dict, total: int,
     پیش از اینکه _optimized_core بهینه‌ساز (و زنجیره openai) را لود
     کند؛ پس کاربر از ثانیه صفر پیشرفت می‌بیند و دیگر دلیلی ندارد
     وسط ایمپورت Ctrl+C بزند.
+
+    راوند ۳۸ — prepared: کوئری هسته آماده از پروسه API می‌آید؛ ورکر
+    هیچ‌وقت بهینه‌ساز را صدا نمی‌زند (نه موقع spawn، نه موقع اولین
+    ردیف). ایمپورت تنبل راوند ۳۷ فقط ایمپورت را عقب انداخته بود و
+    همان چند ثانیه سکوت + Ctrl+C + مرگ بک‌اند در اولین کوئری ورکر
+    تکرار شد. با prepared، ورکر openai را اصلا نمی‌بیند — و موقع
+    تمام‌شدن، همین را با «openai_loaded» در sidecar ثبت می‌کند تا
+    تست ثابت کند.
     """
     # ورکر در پروسه تازه ایمپورت شده؛ JOBS_DIR سراسری را روی همان
     # پوشه‌ای بگذار که پدر داده (در تست‌ها پوشه موقت است، وگرنه
@@ -209,18 +225,22 @@ def _render_job_worker(job_id: str, spec: dict, total: int,
         from . import pdf_report
 
         data = pdf_report.make_pdf_streaming(
-            spec, total=total, fonts_dir=fonts_dir, progress_cb=progress)
+            spec, total=total, fonts_dir=fonts_dir, progress_cb=progress,
+            prepared=prepared)
         tmp_pdf = jobs_dir_path / f"{job_id}.pdf.tmp"
         tmp_pdf.write_bytes(data)
         os.replace(tmp_pdf, jobs_dir_path / f"{job_id}.pdf")
-        _update_sidecar(job_id, status="ready", rows_rendered=total)
+        _update_sidecar(job_id, status="ready", rows_rendered=total,
+                        openai_loaded=("openai" in sys.modules))
     except Exception as exc:  # noqa: BLE001 — دلیلش در sidecar می‌رود
         _update_sidecar(job_id, status="failed",
-                        error=f"ساخت PDF ناموفق بود: {exc}")
+                        error=f"ساخت PDF ناموفق بود: {exc}",
+                        openai_loaded=("openai" in sys.modules))
 
 
 def _csv_job_worker(job_id: str, spec: dict, total: int,
-                    db_path: str, jobs_dir: str) -> None:
+                    db_path: str, jobs_dir: str,
+                    prepared: dict | None = None) -> None:
     """ورکر جدا: CSV را بساز و sidecar را به‌روز کن (راوند ۳۷).
 
     مثل ورکر PDF ولی استریم واقعی: ردیف‌ها دسته‌دسته از کرسر باز
@@ -229,6 +249,10 @@ def _csv_job_worker(job_id: str, spec: dict, total: int,
     پیک ~۵۳MB؛ با fetchall ‏~۹۲MB؛ ۵۰۰ هزار ردیف با fetchall
     ~۵۰۰MB+ می‌شد). ترتیب مثل ورکر PDF است: اول sidecar به
     «rendering»، بعد نوشتن — تا پنجره سکوت نباشد.
+
+    راوند ۳۸ — prepared: مثل ورکر PDF، کوئری هسته آماده از پروسه
+    API می‌آید و ورکر هیچ‌وقت بهینه‌ساز را صدا نمی‌زند؛ موقع
+    تمام‌شدن، «openai_loaded» در sidecar ثبت می‌شود.
     """
     from . import csv_report
 
@@ -246,12 +270,14 @@ def _csv_job_worker(job_id: str, spec: dict, total: int,
         tmp_csv = jobs_dir_path / f"{job_id}.csv.tmp"
         with open(tmp_csv, "wb") as f:
             written = csv_report.write_csv(
-                spec, total, f, progress_cb=progress)
+                spec, total, f, progress_cb=progress, prepared=prepared)
         os.replace(tmp_csv, jobs_dir_path / f"{job_id}.csv")
-        _update_sidecar(job_id, status="ready", rows_rendered=written)
+        _update_sidecar(job_id, status="ready", rows_rendered=written,
+                        openai_loaded=("openai" in sys.modules))
     except Exception as exc:  # noqa: BLE001 — دلیلش در sidecar می‌رود
         _update_sidecar(job_id, status="failed",
-                        error=f"ساخت CSV ناموفق بود: {exc}")
+                        error=f"ساخت CSV ناموفق بود: {exc}",
+                        openai_loaded=("openai" in sys.modules))
 
 
 def _job_filename(fmt: str, spec: dict) -> str:
@@ -297,15 +323,31 @@ def create_job(spec: dict, total: int, fmt: str = "pdf",
         "pid": None,
         "error": None,
     })
+    # راوند ۳۸ — بهینه‌سازی کوئری همین‌جا، در پروسه API، انجام
+    # می‌شود: openai از اول در این پروسه لود شده و کشِ هر پروسه یعنی
+    # همان SQL تکراری (COUNT چت همان را گرم کرده) فقط یک بازبینی
+    # می‌خواهد. ورکر فقط SQL آماده را می‌گیرد و هیچ‌وقت بهینه‌ساز را
+    # نمی‌بیند — نه موقع spawn، نه موقع اولین ردیف (ایمپورت تنبل
+    # راوند ۳۷ فقط دومی را عقب انداخته بود و همان سکوت + Ctrl+C
+    # تکرار شد). اگر spec نامعتبر باشد، جاب «ناموفق» می‌شود و خطا
+    # به صدا زننده برمی‌گردد.
+    try:
+        prepared = report_builder.prepare_report_query(spec)
+    except report_builder.ReportError as exc:
+        _update_sidecar(job_id, status="failed",
+                        error=f"گزارش ساخته نشد: {exc}")
+        raise
+    _update_sidecar(job_id, prepared=prepared)
     ctx = multiprocessing.get_context("spawn")
     if fmt == "csv":
         target, args = _csv_job_worker, (
-            job_id, spec, total, str(store.get_db_path()), str(JOBS_DIR))
+            job_id, spec, total, str(store.get_db_path()), str(JOBS_DIR),
+            prepared)
     else:
         target, args = _render_job_worker, (
             job_id, spec, total, str(store.get_db_path()),
             fonts_dir if fonts_dir is not None else str(_FONTS_DIR),
-            str(JOBS_DIR))
+            str(JOBS_DIR), prepared)
     proc = ctx.Process(target=target, args=args, daemon=True)
     proc.start()
     _update_sidecar(job_id, pid=proc.pid)

@@ -363,6 +363,41 @@ def _core_sql(spec: dict, view_sql: str) -> tuple[str, list]:
     return f"SELECT * FROM ({view_sql}) {where_sql}", params
 
 
+def prepare_report_query(spec: dict) -> dict:
+    """کوئری هسته آماده برای ورکر پس‌زمینه — بهینه‌سازی در پروسه API.
+
+    راوند ۳۸: ورکر (spawn) هرگز نباید بهینه‌ساز را ببیند. ایمپورت
+    تنبل راوند ۳۷ فقط ایمپورت را از لحظه spawn به اولین کوئری ورکر
+    عقب انداخت — ورکر موقع اولین ردیف، زنجیره
+    _optimized_core ← _optimizer() ← query_optimizer ← llm ← openai
+    را لود می‌کرد، چند ثانیه سکوت می‌شد و کاربر دوباره Ctrl+C می‌زد
+    و بک‌اند می‌مرد (رندر اصلا شروع نشده بود). پس بهینه‌سازی
+    (بازبینی مدل، با کشِ هر پروسه در query_optimizer) همین‌جا، در
+    پروسه API، موقع ساخت جاب انجام می‌شود — جایی که openai از اول
+    لود شده — و SQLِ آماده (بهینه‌شده یا، اگر بازبینی ناموفق بود،
+    اصلی) + پارامترها + ORDER BY به ورکر داده می‌شود. ورکر با
+    prepared هیچ‌وقت _optimizer() را صدا نمی‌زند و openai را ایمپورت
+    نمی‌کند. کشِ هر پروسه یعنی همان SQL تکراری (COUNT چت + ساخت جاب)
+    فقط یک بازبینی مدل می‌خواهد — مثل قبل.
+    """
+    spec = normalize_spec(spec, cap_limit=False)
+    try:
+        core_sql, params, original_core = _optimized_core(spec)
+    except Exception:
+        # دفاع آخر: خود بهینه‌سازی خطا داد (نه مدل — آن داخل
+        # optimize() fallback دارد)؛ با کوئری اصلی ادامه بده.
+        view = _view(spec["entity"])
+        core_sql, params = _core_sql(spec, view["sql"])
+        original_core = core_sql
+    return {
+        "sql": core_sql,
+        "params": list(params),
+        "original_sql": original_core,
+        "optimized": core_sql.strip() != original_core.strip(),
+        "order_sql": _order_sql(spec),
+    }
+
+
 def _optimized_core(spec: dict) -> tuple[str, list, str]:
     """کوئری هسته بهینه‌شده + پارامترها + کوئری هسته اصلی.
 
@@ -431,8 +466,15 @@ def count_report_rows(spec: dict) -> int:
     return _run_count(core_sql, params, original_core)
 
 
-def iter_report_rows(spec: dict, chunk_size: int = 500):
+def iter_report_rows(spec: dict, chunk_size: int = 500,
+                     prepared: dict | None = None):
     """همه ردیف‌های مطابق را دسته‌دسته بده — بدون LIMIT (راوند ۳۲، مسیر PDF).
+
+    prepared (راوند ۳۸): کوئری هسته آماده از prepare_report_query —
+    وقتی داده شد، هیچ‌وقت _optimized_core صدا زده نمی‌شود (ورکر
+    پس‌زمینه با prepared کار می‌کند و openai را نمی‌بیند). اگر نسخه
+    بهینه موقع اجرا خطا داد، به کوئری اصلی برمی‌گردیم — ولی بدون
+    mark_failed (آن بهینه‌ساز را لود می‌کند و در ورکر ممنوع است).
 
     ردیف‌ها یک‌جا با یک fetchall خوانده می‌شوند و بعد دسته‌دسته داده
     می‌شوند؛ چرا نه کرسرِ باز: db.connect() قفل سراسری RLock را تا وقتی
@@ -448,36 +490,47 @@ def iter_report_rows(spec: dict, chunk_size: int = 500):
     اگر نسخه بهینه موقع اجرا خطا داد، به کوئری اصلی برمی‌گردیم.
     """
     spec = normalize_spec(spec, cap_limit=False)
-    core_sql, params, original_core = _optimized_core(spec)
-    order_sql = _order_sql(spec)
+    if prepared is not None:
+        core_sql, params = prepared["sql"], list(prepared["params"])
+        original_core = prepared["original_sql"]
+        order_sql = prepared["order_sql"]
+    else:
+        core_sql, params, original_core = _optimized_core(spec)
+        order_sql = _order_sql(spec)
     try:
         rows = _fetch_rows(core_sql, params, order_sql)
     except sqlite3.Error as exc:
         reason = f"خطای اجرا در ردیف‌ها: {exc}"
-        _optimizer().mark_failed(original_core, reason)
+        if prepared is None:
+            _optimizer().mark_failed(original_core, reason)
         _log_execution_fallback(original_core, core_sql, reason)
         rows = _fetch_rows(original_core, params, order_sql)
     for start in range(0, len(rows), chunk_size):
         yield rows[start:start + chunk_size]
 
 
-def _execute_with_fallback(conn, core_sql, original_core, params, order_sql):
+def _execute_with_fallback(conn, core_sql, original_core, params, order_sql,
+                           mark_failed: bool = True):
     """کوئری هسته را اجرا کن؛ اگر نسخه بهینه خطا داد، به اصلی برگرد.
 
     مثل _fetch_rows ولی برای کرسرِ باز: خطا معمولا موقع execute یا
     اولین fetch می‌آید، پس برگشت فقط همان‌جا معنا دارد — بعد از
     اینکه اولین دسته ردیف بیرون رفت، دیگر نمی‌شود از اول شروع کرد.
+    mark_failed=False یعنی mark_failed را صدا نزن — در ورکر با
+    prepared، بهینه‌ساز اصلا نباید لود شود (راوند ۳۸).
     """
     try:
         return conn.execute(f"{core_sql} {order_sql}", tuple(params))
     except sqlite3.Error as exc:
         reason = f"خطای اجرا در ردیف‌ها: {exc}"
-        _optimizer().mark_failed(original_core, reason)
+        if mark_failed:
+            _optimizer().mark_failed(original_core, reason)
         _log_execution_fallback(original_core, core_sql, reason)
         return conn.execute(f"{original_core} {order_sql}", tuple(params))
 
 
-def iter_report_rows_streaming(spec: dict, chunk_size: int = 1000):
+def iter_report_rows_streaming(spec: dict, chunk_size: int = 1000,
+                               prepared: dict | None = None):
     """همه ردیف‌های مطابق را دسته‌دسته بده — با کرسرِ باز، بدون fetchall.
 
     برخلاف iter_report_rows که همه ردیف‌ها را یک‌جا می‌خواند و بعد
@@ -492,13 +545,23 @@ def iter_report_rows_streaming(spec: dict, chunk_size: int = 1000):
     می‌مانند (همان خانواده هنگ راند ۲۹). مسیر همگام (sync) در api.py
     فقط iter_report_rows را با سقف ۲۰۰۰ ردیف صدا می‌زند؛ بالای آن،
     جاب پس‌زمینه در ورکر جدا استریم می‌کند.
+
+    prepared (راوند ۳۸): کوئری هسته آماده از prepare_report_query —
+    وقتی داده شد، هیچ‌وقت _optimized_core صدا زده نمی‌شود؛ ورکر
+    با prepared کار می‌کند و openai را نمی‌بیند.
     """
     spec = normalize_spec(spec, cap_limit=False)
-    core_sql, params, original_core = _optimized_core(spec)
-    order_sql = _order_sql(spec)
+    if prepared is not None:
+        core_sql, params = prepared["sql"], list(prepared["params"])
+        original_core = prepared["original_sql"]
+        order_sql = prepared["order_sql"]
+    else:
+        core_sql, params, original_core = _optimized_core(spec)
+        order_sql = _order_sql(spec)
     with db.connect() as conn:
         cursor = _execute_with_fallback(
-            conn, core_sql, original_core, params, order_sql)
+            conn, core_sql, original_core, params, order_sql,
+            mark_failed=prepared is None)
         columns = [d[0] for d in cursor.description] if cursor.description else []
         while True:
             batch = cursor.fetchmany(chunk_size)

@@ -448,7 +448,7 @@ def _chunk_table(columns: list[dict], widths: list[float],
 def make_pdf_streaming(spec: dict, total: int | None = None,
                        fonts_dir: str | Path | None = None,
                        chunk_size: int = PDF_CHUNK_ROWS,
-                       progress_cb=None) -> bytes:
+                       progress_cb=None, prepared: dict | None = None) -> bytes:
     """از یک spec گزارش، PDF فارسی بساز — همه ردیف‌های مطابق، بدون LIMIT.
 
     total: تعداد واقعی ردیف‌ها برای زیرنویس؛ اگر داده نشد، یک COUNT زده
@@ -486,7 +486,10 @@ def make_pdf_streaming(spec: dict, total: int | None = None,
         story.append(Paragraph(_fa("چیزی پیدا نشد."), styles["empty"]))
         row_iter = None
     else:
-        row_iter = report_builder.iter_report_rows(spec, chunk_size)
+        # prepared (راوند ۳۸): کوئری هسته آماده از پروسه API — ورکر
+        # با آن هیچ‌وقت بهینه‌ساز را صدا نمی‌زند (openai نمی‌بیند).
+        row_iter = report_builder.iter_report_rows(
+            spec, chunk_size, prepared=prepared)
         state = {"streamed": 0}
 
         def next_table():

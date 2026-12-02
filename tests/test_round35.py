@@ -175,7 +175,11 @@ class Round35Test(unittest.TestCase):
 
     # (ب) دور متنی: جواب report=None دارد — مکانیزم باگ
     def test_b1_text_only_followup_has_no_spec(self):
-        """بازتولید مکانیزم باگ: دور متنی که از دکمه حرف می‌زند، spec ندارد."""
+        """بازتولید مکانیزم باگ — راوند ۳۸: دور متنی که از دکمه حرف
+        می‌زند، spec ندارد و جمله‌اش با جمله درست عوض می‌شود.
+        سشن تازه است (spec ذخیره‌شده‌ای نیست) پس نگهبان متنی راوند ۳۸
+        وارد می‌شود؛ اگر spec ذخیره‌شده‌ای بود، همان می‌چسبید و متن
+        دست نمی‌خورد (تست‌های راوند ۳۸)."""
         fake = _fake_response(_fake_message(
             content="از دکمه «دانلود PDF گزارش» زیر این پیام استفاده کن."))
         with patch.object(config, "LLM_API_KEY", "test-key"), \
@@ -185,8 +189,10 @@ class Round35Test(unittest.TestCase):
                 resp = self._post(client, "گزارشش کن")
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
+        # راوند ۳۸: مدل دیگر نمی‌تواند دکمه‌ای را وعده بدهد که نیست —
+        # جمله با جمله درست عوض می‌شود.
         self.assertEqual(
-            body["reply"], "از دکمه «دانلود PDF گزارش» زیر این پیام استفاده کن.")
+            body["reply"], "برای دانلود، اول گزارش را با فیلترش دوباره بخواه.")
         # زیر همین پیام دکمه‌ای نیست — فرانت‌اند فقط وقتی دکمه می‌گذارد
         # که report غیر None باشد؛ دکمه سربرگ (راوند ۳۵) این را جبران می‌کند.
         self.assertIsNone(body["report"])
