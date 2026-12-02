@@ -28,6 +28,9 @@ export interface ReportSpec {
   sort_by: string | null;
   sort_dir: string;
   limit: number;
+  // تعداد واقعی ردیف‌ها — سرور (چت) آن را با COUNT حساب کرده و PDF
+  // بدون COUNT دوباره ساخته می‌شود؛ نبودش یعنی PDF خودش COUNT می‌زند.
+  total?: number;
 }
 
 // تاییدیه در انتظار درخواست تعمیراتی — همان چیزی که مودال نشان می‌دهد

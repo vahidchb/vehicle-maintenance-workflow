@@ -101,6 +101,9 @@ class ReportSpec(BaseModel):
     sort_by: str | None = None
     sort_dir: str = "asc"
     limit: int = 50
+    # تعداد واقعی ردیف‌ها — چت آن را با COUNT حساب کرده و روی spec می‌گذارد
+    # تا PDF بدون COUNT دوباره ساخته شود؛ اگر نبود، PDF خودش COUNT می‌زند.
+    total: int | None = None
 
 
 class ConfirmRequest(BaseModel):
@@ -165,19 +168,21 @@ def chat(req: ChatRequest):
 def download_report_pdf(spec: ReportSpec):
     """همان گزارش‌ساز را به PDF فارسی تبدیل کن و برای دانلود برگردان.
 
-    بدنه همان spec گزارش است (entity + filters + sort + limit)؛
-    گزارش دوباره از دیتابیس ساخته می‌شود، پس نیازی به نگه‌داشتن
-    گزارش‌های قبلی روی سرور نیست.
+    بدنه همان spec گزارش است (entity + filters + sort + total)؛ PDF
+    همه ردیف‌های مطابق را می‌گیرد — بدون LIMIT (راوند ۳۲). limit روی
+    PDF اثری ندارد. total را چت با COUNT حساب کرده؛ اگر نبود، PDF
+    خودش COUNT می‌زند. گزارش دوباره از دیتابیس ساخته می‌شود، پس نیازی
+    به نگه‌داشتن گزارش‌های قبلی روی سرور نیست.
     """
     try:
-        result = report_builder.build_report(spec.model_dump())
+        title = report_builder.view_info(spec.entity)["title"]
+        pdf_bytes = pdf_report.make_pdf_streaming(
+            spec.model_dump(), total=spec.total)
     except report_builder.ReportError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    try:
-        pdf_bytes = pdf_report.make_pdf(result)
     except pdf_report.FontMissingError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    filename = f"گزارش-{result['title']}-{today_shamsi()}.pdf"
+    filename = f"گزارش-{title}-{today_shamsi()}.pdf"
     return StreamingResponse(
         io.BytesIO(pdf_bytes),
         media_type="application/pdf",

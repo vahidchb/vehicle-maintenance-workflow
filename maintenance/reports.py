@@ -39,8 +39,16 @@ def _rows(conn: sqlite3.Connection, sql: str, params: tuple = ()) -> list[dict]:
     return [dict(zip(columns, row)) for row in cursor.fetchall()]
 
 
-def _result(title: str, rows: list[dict], total: int, truncated: bool) -> dict:
-    """نتیجه یک گزارش، با شکل یکنواخت برای همه گزارش‌ها."""
+def _result(title: str, rows: list[dict], total: int, truncated: bool,
+            summary_when_truncated: bool = False) -> dict:
+    """نتیجه یک گزارش، با شکل یکنواخت برای همه گزارش‌ها.
+
+    summary_when_truncated: اگر True و نتیجه بریده شد (total بیشتر از
+    سقف)، format_result به‌جای ۵۰ ردیف اولِ یک مجموعه بزرگ، فقط خلاصه
+    می‌دهد (راوند ۳۲). فقط برای لیست‌های بی‌قیدِ بزرگ درست است
+    (خرابی همه خودروها، آمادگی همه تجهیزها) — لیست‌های محدود به یک
+    پلاک یا یک حکم کار، جواب مستقیم‌اند و ردیف‌هایشان می‌ماند.
+    """
     return {
         "ok": True,
         "title": title,
@@ -48,6 +56,7 @@ def _result(title: str, rows: list[dict], total: int, truncated: bool) -> dict:
         "rows": rows,
         "total": total,
         "truncated": truncated,
+        "summary_when_truncated": summary_when_truncated,
     }
 
 
@@ -117,7 +126,11 @@ def _faults_by_vehicle(conn, params: dict) -> dict:
     title = "خرابی‌ها با وضعیت درخواست و حکم کار"
     if plate:
         title += f" — پلاک {plate}"
-    return _result(title, rows, total, truncated)
+    # بدون پلاک، این لیستِ همه خرابی‌هاست (میلیون‌ها ردیف) — ۵۰ ردیف اول
+    # نمونه بی‌معناست؛ بریده شد فقط خلاصه بده (راوند ۳۲). با پلاک، جواب
+    # مستقیم یک خودروست و ردیف‌ها می‌مانند.
+    return _result(title, rows, total, truncated,
+                   summary_when_truncated=not plate)
 
 
 def _faults_by_subsystem(conn, params: dict) -> dict:
@@ -204,6 +217,10 @@ def _equipment_readiness(conn, params: dict) -> dict:
 
     برای نمودار آمادگی (gauge و روند) — هر ردیف یک خودرو است با
     آمادگی فعلی‌اش، وضعیتش و تعداد خرابی‌های بازش.
+
+    total قبلاً len(rows) بود — یعنی روی دیتابیس بزرگ همیشه ۵۰ نشان
+    می‌داد (راوند ۳۲: COUNT واقعی). لیست همه تجهیزها بی‌قید است، پس
+    بریده شد فقط خلاصه می‌دهد؛ لیست کامل از گزارش‌ساز می‌آید.
     """
     rows = _rows(conn,
         "SELECT e.plate AS plate, e.name AS name, u.name AS unit_name,"
@@ -215,9 +232,10 @@ def _equipment_readiness(conn, params: dict) -> dict:
         " LEFT JOIN evaluations ev ON ev.rowid = (SELECT MAX(rowid)"
         "  FROM evaluations WHERE plate = e.plate)"
         " ORDER BY e.rowid LIMIT 51")
-    total = len(rows)
+    total = conn.execute("SELECT COUNT(*) FROM equipment").fetchone()[0]
     rows, truncated = _cap(rows, total)
-    return _result("آمادگی فعلی تجهیزات", rows, total, truncated)
+    return _result("آمادگی فعلی تجهیزات", rows, total, truncated,
+                   summary_when_truncated=True)
 
 
 def _work_order_cost(conn, params: dict) -> dict:
@@ -419,12 +437,24 @@ def explain_query_plan(sql: str, params: tuple = ()) -> list[str]:
 
 # --- قالب‌بندی نتیجه برای چت ---
 def format_result(result: dict) -> str:
-    """نتیجه یک گزارش را به متن فارسی ساده تبدیل کن (برای ابزار چت)."""
+    """نتیجه یک گزارش را به متن فارسی ساده تبدیل کن (برای ابزار چت).
+
+    اگر نتیجه بریده شده و گزارش از نوع لیست بی‌قید بزرگ است
+    (summary_when_truncated)، ۵۰ ردیف اولِ یک مجموعه میلیونی را نشان
+    نمی‌دهم — فقط خلاصه با تعداد واقعی می‌دهم و می‌گویم لیست کامل از
+    گزارش‌ساز (build_report) و PDF می‌آید (راوند ۳۲). لیست‌های کوچک یا
+    محدود (یک پلاک، یک حکم کار، تجمیع‌ها) مثل قبل ردیف‌هایشان را دارند.
+    """
     if not result.get("ok"):
         return result.get("message", "گزارش اجرا نشد.")
     rows = result["rows"]
     if not rows:
         return f"{result['title']}: چیزی پیدا نشد."
+    if result.get("truncated") and result.get("summary_when_truncated"):
+        return (f"{result['title']} ({result['total']:,} ردیف):\n"
+                "فقط خلاصه می‌دهم — لیست کامل در چت جا نمی‌شود؛ "
+                "همان گزارش را با گزارش‌ساز (build_report) بگیر و "
+                "از دکمه «دانلود PDF گزارش» لیست کامل را دانلود کن.")
     lines = [f"{result['title']} ({result['total']} ردیف):"]
     for row in rows:
         parts = [str(value) if value not in ("", None) else "—"

@@ -24,7 +24,9 @@ def _normalize_digits(text: str) -> str:
     """ارقام فارسی/عربی متن را به لاتین برگردان (مثلا پلاک «۷۸۹» → «789»)."""
     return text.translate(_FA_DIGITS)
 
-# سقف ردیف — چت ۵۰ ردیف نشان می‌دهد (مثل بقیه گزارش‌ها)؛ PDF تا ۲۰۰ ردیف می‌گیرد.
+# سقف ردیف نمایش در چت — گزارش‌ساز در چت فقط خلاصه می‌دهد (راوند ۳۲)
+# و ردیف‌ها را فقط وقتی کاربر صریحاً خواست نشان می‌دهد (show_rows)؛
+# PDF سقف ندارد و همه ردیف‌های مطابق را می‌گیرد.
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 
@@ -246,11 +248,14 @@ def _coerce_value(column: dict, op: str, raw) -> object:
     return _normalize_digits(text) if column["key"] == "plate" else text
 
 
-def normalize_spec(raw: dict | None) -> dict:
+def normalize_spec(raw: dict | None, cap_limit: bool = True) -> dict:
     """ورودی خام (از ابزار چت یا API) را اعتبارسنجی و یکنواخت کن.
 
     برمی‌گرداند: {"entity", "filters": [{field, op, value}],
                   "sort_by", "sort_dir", "limit"}
+    cap_limit=False یعنی limit سقف ندارد — فقط مسیر PDF از آن استفاده
+    می‌کند (PDF همه ردیف‌ها را می‌گیرد و limit را نادیده می‌گیرد)؛
+    نمایش ردیف در چت همیشه با cap_limit=True است.
     """
     raw = raw or {}
     view = _view(raw.get("entity"))
@@ -280,13 +285,109 @@ def normalize_spec(raw: dict | None) -> dict:
         limit = int(raw.get("limit") or DEFAULT_LIMIT)
     except (TypeError, ValueError):
         raise ReportError("سقف ردیف (limit) باید عدد باشد.")
-    limit = max(1, min(limit, MAX_LIMIT))
+    limit = max(1, limit if not cap_limit else min(limit, MAX_LIMIT))
     return {
         "entity": str(raw.get("entity")).strip(),
         "filters": filters,
         "sort_by": sort_by or None,
         "sort_dir": sort_dir,
         "limit": limit,
+    }
+
+
+def view_info(entity: str) -> dict:
+    """عنوان و ستون‌های یک نما را بده — بدون اینکه به دیتابیس بزند."""
+    view = _view(entity)
+    return {
+        "title": view["title"],
+        "columns": [
+            {"key": c["key"], "label": c["label"], "kind": c["kind"]}
+            for c in view["columns"]
+        ],
+    }
+
+
+def _where_sql(spec: dict) -> tuple[str, list]:
+    """بخش WHERE و پارامترهایش را از روی spec بساز (مشترک همه مسیرها)."""
+    where, params = [], []
+    for f in spec["filters"]:
+        template = _OPS[f["op"]][0]
+        where.append(template.format(col=f'"{f["field"]}"'))
+        params.append(f["value"])
+    where_sql = f"WHERE {' AND '.join(where)}" if where else ""
+    return where_sql, params
+
+
+def _order_sql(spec: dict) -> str:
+    """بخش ORDER BY — NULLS LAST: تجهیز بدون ارزیابی همیشه آخر لیست
+    می‌آید، نه اول."""
+    if not spec["sort_by"]:
+        return ""
+    return (f'ORDER BY "{spec["sort_by"]}" '
+            f"{'ASC' if spec['sort_dir'] == 'asc' else 'DESC'} "
+            "NULLS LAST")
+
+
+def count_report_rows(spec: dict) -> int:
+    """فقط تعداد ردیف‌های مطابق را بشمار — هیچ ردیفی ساخته نمی‌شود.
+
+    همین است که چت برای خلاصه گزارش صدا می‌زند (راوند ۳۲): یک COUNT
+    ارزان به‌جای خواندن ردیف‌ها.
+    """
+    spec = normalize_spec(spec)
+    view = _view(spec["entity"])
+    where_sql, params = _where_sql(spec)
+    with db.connect() as conn:
+        return conn.execute(
+            f"SELECT COUNT(*) FROM ({view['sql']}) {where_sql}",
+            tuple(params)).fetchone()[0]
+
+
+def iter_report_rows(spec: dict, chunk_size: int = 500):
+    """همه ردیف‌های مطابق را دسته‌دسته بده — بدون LIMIT (راوند ۳۲، مسیر PDF).
+
+    ردیف‌ها یک‌جا با یک fetchall خوانده می‌شوند و بعد دسته‌دسته داده
+    می‌شوند؛ چرا نه کرسرِ باز: db.connect() قفل سراسری RLock را تا وقتی
+    اتصال باز است نگه می‌دارد — یک کرسرِ بازِ چنددقیقه‌ای برای PDF بزرگ،
+    همه درخواست‌های دیگر بک‌اند (چت، گریدها) را قفل می‌کرد — همان
+    خانواده هنگ راند ۲۹. ردیف‌ها (دیکشنری) کم‌حجم‌اند — اندازه‌گیری‌شده:
+    ۵٬۰۰۰ ردیف ~۷ مگابایت، یعنی ۶۳ هزار ردیف ~۸۸ مگابایت؛ هزینه واقعی
+    حافظه Paragraphهای reportlab است که همان‌ها دسته‌به‌دسته ساخته
+    می‌شوند (pdf_report._TableHolder) و هیچ‌وقت بیشتر از یک دسته در
+    حافظه نیستند (پیک حافظه کل PDF پنج‌هزار ردیفی: ۷۴ مگابایت، در برابر
+    ۱۵۸ مگابایت مسیر قدیمی). ترتیب همان sort_by است (NULLS LAST مثل بقیه مسیرها).
+    """
+    spec = normalize_spec(spec, cap_limit=False)
+    view = _view(spec["entity"])
+    where_sql, params = _where_sql(spec)
+    with db.connect() as conn:
+        cursor = conn.execute(
+            f"SELECT * FROM ({view['sql']}) {where_sql} {_order_sql(spec)}",
+            tuple(params))
+        columns = [d[0] for d in cursor.description] if cursor.description else []
+        rows = [dict(zip(columns, row)) for row in cursor.fetchall()]
+    for start in range(0, len(rows), chunk_size):
+        yield rows[start:start + chunk_size]
+
+
+def build_report_summary(spec: dict) -> dict:
+    """خلاصه گزارش: فقط تعداد واقعی + فیلترها + ستون‌ها — بدون هیچ ردیفی.
+
+    همین است که ابزار build_report در چت برمی‌گرداند (راوند ۳۲): کاربر
+    دامنه گزارش را می‌بیند (مثلا ۶۳٬۰۰۰ ردیف) و لیست کامل فقط در PDF است.
+    شکل خروجی مثل build_report است، با rows خالی.
+    """
+    spec = normalize_spec(spec)
+    info = view_info(spec["entity"])
+    return {
+        "ok": True,
+        "title": info["title"],
+        "columns": info["columns"],
+        "rows": [],
+        "total": count_report_rows(spec),
+        "truncated": False,
+        "spec": spec,
+        "filters_text": filters_summary(spec),
     }
 
 
@@ -307,31 +408,39 @@ def filters_summary(spec: dict) -> str:
     return "؛ ".join(parts) if parts else "بدون فیلتر"
 
 
-def build_report(spec: dict) -> dict:
+def build_report(spec: dict, include_rows: bool = True) -> dict:
     """گزارش را بساز: {"ok", "title", "columns", "rows", "total",
-    "truncated", "spec", "filters_text"} — rows دیکشنری با کلید ستون‌هاست."""
+    "truncated", "spec", "filters_text"} — rows دیکشنری با کلید ستون‌هاست.
+
+    include_rows=True (پیش‌فرض): رفتار قدیمی — ردیف‌ها تا limit خوانده
+    می‌شوند (برای تست‌ها و برای show_rows در چت). ابزار چت به‌طور پیش‌فرض
+    از build_report_summary استفاده می‌کند و این تابع را فقط وقتی صدا
+    می‌زند که کاربر صریحاً ردیف‌ها را در چت خواسته باشد.
+    """
     spec = normalize_spec(spec)
     view = _view(spec["entity"])
-    where, params = [], []
-    for f in spec["filters"]:
-        template = _OPS[f["op"]][0]
-        where.append(template.format(col=f'"{f["field"]}"'))
-        params.append(f["value"])
-    where_sql = f"WHERE {' AND '.join(where)}" if where else ""
+    where_sql, params = _where_sql(spec)
     base = f"SELECT * FROM ({view['sql']}) {where_sql}"
     with db.connect() as conn:
         total = conn.execute(
             f"SELECT COUNT(*) FROM ({view['sql']}) {where_sql}",
             tuple(params)).fetchone()[0]
-        order_sql = ""
-        if spec["sort_by"]:
-            # NULLS LAST: تجهیز بدون ارزیابی (آمادگی خالی) همیشه آخر لیست
-            # می‌آید، نه اول — وگرنه مرتب‌سازی صعودی با ردیف‌های خالی شروع می‌شود.
-            order_sql = (f'ORDER BY "{spec["sort_by"]}" '
-                         f"{'ASC' if spec['sort_dir'] == 'asc' else 'DESC'} "
-                         "NULLS LAST")
+        if not include_rows:
+            return {
+                "ok": True,
+                "title": view["title"],
+                "columns": [
+                    {"key": c["key"], "label": c["label"], "kind": c["kind"]}
+                    for c in view["columns"]
+                ],
+                "rows": [],
+                "total": total,
+                "truncated": False,
+                "spec": spec,
+                "filters_text": filters_summary(spec),
+            }
         cursor = conn.execute(
-            f"{base} {order_sql} LIMIT ?",
+            f"{base} {_order_sql(spec)} LIMIT ?",
             tuple(params) + (spec["limit"] + 1,))
         columns = [d[0] for d in cursor.description] if cursor.description else []
         rows = [dict(zip(columns, row)) for row in cursor.fetchall()]
@@ -364,6 +473,22 @@ def _format_value(kind: str, value) -> str:
         text = f"{number:,.0f}" if number.is_integer() else f"{number:,.2f}"
         return f"{text}٪" if kind == "percent" else text
     return str(value)
+
+
+def format_report_summary(result: dict) -> str:
+    """خلاصه گزارش را به متن فارسی برگردان — بدون هیچ ردیفی (راوند ۳۲).
+
+    همین متن در چت می‌آید: تعداد واقعی، فیلترها، ستون‌ها، و اینکه لیست
+    کامل فقط در PDF است.
+    """
+    if not result.get("ok"):
+        return result.get("message", "گزارش اجرا نشد.")
+    lines = [f"{result['title']} ({_format_value('number', result['total'])} ردیف):"]
+    if result.get("filters_text") and result["filters_text"] != "بدون فیلتر":
+        lines.append(f"فیلتر: {result['filters_text']}")
+    lines.append("ستون‌ها: " + " | ".join(c["label"] for c in result["columns"]))
+    lines.append("لیست کامل ردیف‌ها فقط در PDF گزارش است — دکمه «دانلود PDF گزارش» زیر این پیام.")
+    return "\n".join(lines)
 
 
 def format_report_text(result: dict) -> str:

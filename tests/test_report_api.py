@@ -4,9 +4,9 @@
     python -m unittest discover -s tests -v
 
 جریان واقعی را تست می‌کند: POST /api/chat با یک فراخوانی جعلی
-build_report از مدل → جواب چت باید لیست فیلتردار + spec گزارش را
-برگرداند؛ بعد POST /api/reports/pdf با همان spec باید PDF بدهد.
-هیچ فراخوانی واقعی به مدل (LLM) نمی‌شود.
+build_report از مدل → جواب چت باید خلاصه گزارش (تعداد واقعی، بدون ردیف)
++ spec گزارش را برگرداند؛ بعد POST /api/reports/pdf با همان spec باید
+PDF بدهد. هیچ فراخوانی واقعی به مدل (LLM) نمی‌شود.
 """
 import json
 import os
@@ -71,7 +71,8 @@ class ReportApiTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_01_chat_build_report_returns_spec(self):
-        """چت با build_report: جواب لیست فیلتردار + spec برای دکمه PDF."""
+        """چت با build_report: جواب خلاصه (تعداد واقعی، بدون ردیف) + spec
+        برای دکمه PDF — راوند ۳۲: ردیف‌ها در چت نمی‌آیند، فقط در PDF."""
         args = {"entity": "equipment",
                 "filters": [{"field": "readiness", "op": "lt", "value": 50}]}
         fake = _fake_response(_fake_message(
@@ -89,14 +90,19 @@ class ReportApiTest(unittest.TestCase):
         body = resp.json()
         # سید نمایشی: آخرین ارزیابی سمند ۱۲۳ آمادگی ۲۹٪ دارد (خرابی موتور،
         # غیر عملیاتی)؛ پژو ۴۵۶ بعد از بستن حکم کار ۱۰۰٪ است و پراید ۷۸۹
-        # اصلا ارزیابی ندارد، پس فقط ۱۲۳ زیر ۵۰٪ می‌آید.
-        self.assertIn("123", body["reply"])
-        self.assertIn("29٪", body["reply"])
+        # اصلا ارزیابی ندارد، پس فقط ۱۲۳ زیر ۵۰٪ است — ولی خلاصه فقط
+        # تعداد را می‌گوید و هیچ ردیفی (پلاک، آمادگی) در چت نمی‌آید.
+        self.assertIn("تجهیزها", body["reply"])
+        self.assertIn("1 ردیف", body["reply"])
+        self.assertNotIn("123", body["reply"])
+        self.assertNotIn("29٪", body["reply"])
         self.assertNotIn("789", body["reply"])
         self.assertNotIn("456", body["reply"])
         self.assertEqual(body["report"]["entity"], "equipment")
         self.assertEqual(body["report"]["filters"],
                          [{"field": "readiness", "op": "lt", "value": 50}])
+        # total روی spec می‌نشیند تا PDF بدون COUNT دوباره ساخته شود.
+        self.assertEqual(body["report"]["total"], 1)
 
     def test_02_pdf_endpoint_returns_pdf(self):
         """همان spec را به /api/reports/pdf بده → PDF فارسی برگردد."""

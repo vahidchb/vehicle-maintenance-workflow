@@ -28,8 +28,8 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import (Paragraph, SimpleDocTemplate, Spacer,
-                                Table, TableStyle)
+from reportlab.platypus import (Flowable, Paragraph, SimpleDocTemplate,
+                                Spacer, Table, TableStyle)
 
 from .dates import today_shamsi
 
@@ -234,6 +234,39 @@ def _table_style(n_body_rows: int) -> TableStyle:
     return TableStyle(commands)
 
 
+def _page_decor():
+    """دکور هر صفحه PDF: واترمارک خودرو + شماره صفحه پایین.
+
+    مشترک make_pdf و make_pdf_streaming است.
+    """
+    def page_decor(canvas, doc):
+        canvas.saveState()
+        watermark = _navy_watermark()
+        if watermark is not None:
+            data, img_w, img_h = watermark
+            page_w, page_h = landscape(A4)
+            # واترمارک از بالای قاب شروع می‌شود تا بدنه خودرو پشت جدول
+            # (بالای صفحه) بیفتد، نه فقط در فضای خالی زیر آن.
+            avail_w = page_w - 2 * 12 * mm
+            width = avail_w * 0.92
+            height = width * img_h / img_w
+            max_h = page_h * 0.85
+            if height > max_h:
+                height = max_h
+                width = height * img_w / img_h
+            canvas.drawImage(
+                ImageReader(BytesIO(data)),
+                (page_w - width) / 2, page_h - 12 * mm - height,
+                width=width, height=height, mask="auto")
+        text = _fa(f"گزارش‌ساز نت — صفحه {doc.page}")
+        canvas.setFont("Vazirmatn", 8)
+        canvas.setFillColor(MUTED)
+        canvas.drawCentredString(landscape(A4)[0] / 2, 10 * mm, text)
+        canvas.restoreState()
+
+    return page_decor
+
+
 def make_pdf(result: dict, fonts_dir: str | Path | None = None) -> bytes:
     """از نتیجه build_report یک PDF فارسی بساز و بایت‌هایش را برگردان."""
     _register_fonts(fonts_dir)
@@ -270,30 +303,7 @@ def make_pdf(result: dict, fonts_dir: str | Path | None = None) -> bytes:
 
     story.append(Spacer(1, 6 * mm))
 
-    def page_decor(canvas, doc):
-        canvas.saveState()
-        watermark = _navy_watermark()
-        if watermark is not None:
-            data, img_w, img_h = watermark
-            page_w, page_h = landscape(A4)
-            # واترمارک از بالای قاب شروع می‌شود تا بدنه خودرو پشت جدول
-            # (بالای صفحه) بیفتد، نه فقط در فضای خالی زیر آن.
-            avail_w = page_w - 2 * 12 * mm
-            width = avail_w * 0.92
-            height = width * img_h / img_w
-            max_h = page_h * 0.85
-            if height > max_h:
-                height = max_h
-                width = height * img_w / img_h
-            canvas.drawImage(
-                ImageReader(BytesIO(data)),
-                (page_w - width) / 2, page_h - 12 * mm - height,
-                width=width, height=height, mask="auto")
-        text = _fa(f"گزارش‌ساز نت — صفحه {doc.page}")
-        canvas.setFont("Vazirmatn", 8)
-        canvas.setFillColor(MUTED)
-        canvas.drawCentredString(landscape(A4)[0] / 2, 10 * mm, text)
-        canvas.restoreState()
+    page_decor = _page_decor()
 
     buffer = BytesIO()
     doc = SimpleDocTemplate(
@@ -302,4 +312,175 @@ def make_pdf(result: dict, fonts_dir: str | Path | None = None) -> bytes:
         topMargin=12 * mm, bottomMargin=14 * mm,
         title=result["title"], author="گزارش‌ساز نت")
     doc.build(story, onFirstPage=page_decor, onLaterPages=page_decor)
+    return buffer.getvalue()
+
+
+# --- PDF استریمینگ (راوند ۳۲): همه ردیف‌ها، بدون اینکه همه‌شان یکجا در حافظه بیایند ---
+# هر دسته ردیف یک Table جدا می‌شود و فقط وقتی قالب به آن می‌رسد ساخته
+# می‌شود (Table تنبل)؛ پس یک گزارش ۶۳ هزار ردیفی هیچ‌وقت بیشتر از یک
+# دسته Paragraph در حافظه ندارد. قالب reportlab فقط با همان پروتکل
+# عمومی Flowable کار می‌کند (wrap/draw/split) — پس ترتیب دسته‌ها همان
+# ترتیب کرسر دیتابیس است و هیچ دسته‌ای زودتر از نوبتش ساخته نمی‌شود
+# (keepWithNext همه صفر است؛ چیزی به جلو نگاه نمی‌کند).
+PDF_CHUNK_ROWS = 500
+
+
+class _TableHolder(Flowable):
+    """یک Table که یا آماده است یا با build ساخته می‌شود — اولین wrap.
+
+    build یک callable است که دسته بعدی ردیف‌ها را از لیست ردیف‌ها می‌گیرد و
+    Table آن را برمی‌گرداند (یا None اگر ردیفی نمانده باشد). جدولِ ساخته‌شده
+    کش می‌شود تا wrap/draw/split چندباره همان را ببینند.
+    """
+
+    def __init__(self, table=None, build=None):
+        super().__init__()
+        self._table = table
+        self._build = build
+
+    def _table_or_none(self):
+        if self._table is None and self._build is not None:
+            self._table = self._build()
+            self._build = None
+        return self._table
+
+    def wrap(self, avail_width, avail_height):
+        table = self._table_or_none()
+        if table is None:
+            return (avail_width, 0)
+        return table.wrap(avail_width, avail_height)
+
+    def draw(self):
+        table = self._table_or_none()
+        if table is not None:
+            table.drawOn(self.canv, 0, 0)
+
+    def split(self, avail_width, avail_height):
+        table = self._table_or_none()
+        if table is None:
+            return []
+        return [_TableHolder(table=part)
+                for part in table.split(avail_width, avail_height)]
+
+
+class _DeferredTotal(Flowable):
+    """خط «مجموع ردیف‌ها: N» در انتهای گزارش.
+
+    تعداد را موقعی می‌خواند که قالب به این خط می‌رسد — یعنی بعد از اینکه
+    همه دسته‌ها استریم شدند، پس عدد نهایی و درست است (حتی اگر زیرنویس
+    بالای صفحه از total قدیمیِ spec آمده باشد و دیتا وسط دانلود عوض شده باشد).
+    """
+
+    def __init__(self, count_fn, styles):
+        super().__init__()
+        self._count_fn = count_fn
+        self._styles = styles
+        self._para = None
+
+    def _ensure(self):
+        if self._para is None:
+            self._para = Paragraph(
+                _fa(f"مجموع ردیف‌ها: {_format_value('number', self._count_fn())}"),
+                self._styles["footer"])
+        return self._para
+
+    def wrap(self, avail_width, avail_height):
+        self._para = None  # هر بار تازه بساز؛ تعداد تا اینجا نهایی است
+        return self._ensure().wrap(avail_width, avail_height)
+
+    def draw(self):
+        self._ensure().drawOn(self.canv, 0, 0)
+
+    def split(self, avail_width, avail_height):
+        return []
+
+
+def _chunk_table(columns: list[dict], widths: list[float],
+                 styles: dict, rows: list[dict]) -> Table:
+    """یک دسته ردیف را به Table تبدیل کن — همان سلول‌ها و استایل make_pdf.
+
+    هر دسته سربرگ خودش را دارد (repeatRows=1) تا هر صفحه‌ای که دسته
+    روی آن می‌افتد سربرگ داشته باشد.
+    """
+    header = [Paragraph(_fa(c["label"]), styles["header"]) for c in columns]
+    body = [[
+        Paragraph(_fa(_format_value(c["kind"], row.get(c["key"]))),
+                  styles["cell"])
+        for c in columns
+    ] for row in rows]
+    table = Table([header] + body, colWidths=widths, repeatRows=1)
+    table.setStyle(_table_style(len(body)))
+    return table
+
+
+def make_pdf_streaming(spec: dict, total: int | None = None,
+                       fonts_dir: str | Path | None = None,
+                       chunk_size: int = PDF_CHUNK_ROWS) -> bytes:
+    """از یک spec گزارش، PDF فارسی بساز — همه ردیف‌های مطابق، بدون LIMIT.
+
+    total: تعداد واقعی ردیف‌ها برای زیرنویس؛ اگر داده نشد، یک COUNT زده
+    می‌شود (مسیر مستقیم API). وقتی از چت می‌آید، total همان COUNT چت است
+    و PDF هیچ COUNT دوباره‌ای نمی‌زند — کل کار: یک COUNT در چت + یک اسکن
+    کامل ردیف‌ها در PDF (نه دو اسکن).
+    """
+    from . import report_builder
+
+    _register_fonts(fonts_dir)
+    spec = report_builder.normalize_spec(spec, cap_limit=False)
+    if total is None:
+        total = report_builder.count_report_rows(spec)
+    info = report_builder.view_info(spec["entity"])
+    styles = _styles()
+
+    columns = list(reversed(info["columns"]))
+    page_width = landscape(A4)[0] - 2 * 12 * mm
+    weights = _column_weights(columns)
+    widths = [page_width * w / sum(weights) for w in weights]
+
+    story = [Paragraph(_fa(info["title"]), styles["title"])]
+    subtitle = " | ".join(part for part in [
+        report_builder.filters_summary(spec),
+        f"{total} ردیف",
+        today_shamsi(),
+    ] if part and part != "بدون فیلتر")
+    story.append(Paragraph(_fa(subtitle), styles["subtitle"]))
+
+    if total == 0:
+        story.append(Paragraph(_fa("چیزی پیدا نشد."), styles["empty"]))
+        row_iter = None
+    else:
+        row_iter = report_builder.iter_report_rows(spec, chunk_size)
+        state = {"streamed": 0}
+
+        def next_table():
+            try:
+                chunk = next(row_iter)
+            except StopIteration:
+                return None
+            state["streamed"] += len(chunk)
+            return _chunk_table(columns, widths, styles, chunk)
+
+        # یک holder اضافه‌تر از تقسیم total: اگر بین COUNT چت و ساخت PDF
+        # چند ردیف اضافه شده باشد، سرریز گم نمی‌شود (holder خالی ارتفاع صفر دارد).
+        n_chunks = (total + chunk_size - 1) // chunk_size + 1
+        for _ in range(n_chunks):
+            story.append(_TableHolder(build=next_table))
+        story.append(_DeferredTotal(lambda: state["streamed"], styles))
+        story.append(Spacer(1, 6 * mm))
+
+    page_decor = _page_decor()
+
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=landscape(A4),
+        leftMargin=12 * mm, rightMargin=12 * mm,
+        topMargin=12 * mm, bottomMargin=14 * mm,
+        title=info["title"], author="گزارش‌ساز نت")
+    try:
+        doc.build(story, onFirstPage=page_decor, onLaterPages=page_decor)
+    finally:
+        # ژنراتور ردیف‌ها را رها کن تا لیست ردیف‌ها آزاد شود — حتی اگر
+        # ساخت PDF وسط راه خطا داد.
+        if row_iter is not None:
+            row_iter.close()
     return buffer.getvalue()

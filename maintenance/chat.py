@@ -15,7 +15,7 @@ from . import (config, report_builder, session_memory, store, tool_select,
                vehicle_context, workflow)
 from .llm import ask
 from .memory import count_messages_tokens
-from .tools import run_tool
+from .tools import clear_build_report_entries, last_build_report_entries, run_tool
 
 SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهیزات خودرویی هستی. کوتاه، واضح و به فارسی جواب بده.
 
@@ -92,8 +92,10 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 فیلد دارند (پلاک، زیرمجموعه و...) را در extra نگذار.
 
 گزارش‌گیری: وقتی کاربر لیست چیزی را با شرط خواست، build_report را صدا بزن
-(نما و فیلدها و عملگرها در توضیح ابزار است)؛ بعد از اینکه لیست را نشان دادی،
-به کاربر بگو دکمه «دانلود PDF گزارش» زیر پیام هست تا همان لیست را به‌صورت PDF بگیرد.
+(نما و فیلدها و عملگرها در توضیح ابزار است)؛ build_report فقط خلاصه می‌دهد
+(چند ردیف پیدا شد + فیلترها) و ردیف‌ها را در چت نمی‌آورد — لیست کامل فقط
+در PDF است؛ به کاربر بگو دکمه «دانلود PDF گزارش» زیر پیام هست تا همان لیست را بگیرد.
+فقط وقتی کاربر صریحاً گفت ردیف‌ها را در چت نشان بده، build_report را با show_rows=true صدا بزن.
 وقتی گزارش یا آمار کلی خواست (بدون فیلتر خاص)، run_report را صدا بزن؛
 اول گزارش آماده را امتحان کن (نام‌ها در توضیح ابزار است). فقط وقتی هیچ‌کدام
 جواب نداد، با sql یک کوئری SELECT بنویس (فقط خواندنی؛ INSERT و UPDATE و DELETE ممنوع است). جدول‌ها:
@@ -299,6 +301,9 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
     حساب می‌شود (tool_select) — پس اگر در همین دور پلاک مشخص شد
     (مثلا جستجوی خودرو)، ابزار قدم بعدی همان خودرو هم در دسترس مدل است.
     """
+    # کانال spec+total گزارش‌ساز را پاک کن تا مقدار دور قبلِ همین نخ
+    # (نخ‌های threadpool بازیافت می‌شوند) به این دور نشت نکند.
+    clear_build_report_entries()
     # تاییدیه‌های قبلی را نگه دار تا فقط تاییدیه «جدید» این دور را برگردانیم
     seen_ids = {p["confirmation_id"] for p in store.list_pending_confirmations()}
 
@@ -405,7 +410,10 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
     reply = "\n\n".join(result for result in results if result)
     # اگر این دور گزارش‌ساز اجرا شد و موفق بود، spec آن را برگردان تا
     # API آن را به فرانت‌اند بدهد و دکمه «دانلود PDF» زیر پیام بیاید.
-    # spec از روی آرگومان‌های خود فراخوانی خوانده می‌شود، نه از متن جواب.
+    # spec از روی آرگومان‌های خود فراخوانی خوانده می‌شود، نه از متن جواب؛
+    # total (تعداد واقعی، از COUNT چت) هم رویش می‌نشیند تا PDF بدون
+    # COUNT دوباره ساخته شود — راوند ۳۲: کار چت یک COUNT، کار PDF یک
+    # اسکن کامل ردیف‌ها. اولین گزارش موفق این دور برنده است.
     report_spec = None
     for call, result in zip(msg.tool_calls, results):
         if call.function.name != "build_report":
@@ -422,6 +430,10 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
             # ValueError است) — دکمه PDF نمی‌آید. عمدا باریک است: یک
             # باگ واقعی (مثلا UnboundLocalError) نباید اینجا قایم شود.
             report_spec = None
+        else:
+            entries = last_build_report_entries()
+            if entries:
+                report_spec = {**report_spec, "total": entries[0]["total"]}
         break
     return {"reply": reply,
             "pending_confirmation": _new_confirmation(seen_ids),
