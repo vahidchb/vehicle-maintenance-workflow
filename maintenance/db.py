@@ -28,6 +28,8 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import query_log
+
 # ریشه پروژه = پوشه‌ای که maintenance/ داخل آن است.
 # با pathlib حساب می‌کنیم تا روی ویندوز هم درست کار کند.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -547,7 +549,11 @@ def connect():
                 migrate(conn)
                 conn.commit()
                 _initialized.add(str(path))
-            yield conn
+            # بعد از ساخته‌شدن جدول‌ها، اتصال ردیابی‌شده بده تا هر SQL
+            # (متن، پارامتر، زمان، ردیف، نقشه اجرا) در query_log ثبت
+            # شود (راوند ۳۴). migrate/scaffold همین اتصال، قبل از yield
+            # روی اتصال خام اجرا شد و ثبت نمی‌شود.
+            yield query_log.traced_connection(conn)
             conn.commit()
         except Exception:
             conn.rollback()

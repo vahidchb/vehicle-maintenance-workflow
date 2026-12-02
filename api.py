@@ -16,8 +16,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from maintenance import (config, pdf_report, report_builder, session_memory,
-                         store, tool_select, vehicle_context)
+from maintenance import (config, pdf_report, query_log, report_builder,
+                         session_memory, store, tool_select, vehicle_context)
 from maintenance.chat import SYSTEM_PROMPT, chat_one_turn
 from maintenance.dates import today_shamsi
 from maintenance.memory import count_messages_tokens
@@ -124,6 +124,19 @@ class ConfirmResponse(BaseModel):
 def health():
     """سلامتی API را برگردان؛ مدل هم نشان بده."""
     return {"status": "ok", "model": config.LLM_MODEL}
+
+
+@app.get("/api/debug/queries")
+def debug_queries(limit: int = 50):
+    """آخرین کوئری‌های اجرا شده — برای دیدن SQL و زمان و نقشه اجرا
+    (راوند ۳۴؛ جواب سؤال «کویری ها رو چجوری میشه ببینم؟»).
+
+    هر ورودی: sql، params، ms (میلی‌ثانیه)، rows، plan (خط‌های
+    EXPLAIN QUERY PLAN)، source (تابعی که کوئری را صدا زده)، ts.
+    ورودی‌های kind=optimization همان بازبینی مدل‌اند (SQL اصلی و بهینه
+    + هر دو نقشه + دلیل برگشت اگر بهینه رد شده باشد). تازه‌ترین اول.
+    """
+    return {"queries": query_log.recent(limit)}
 
 
 @app.post("/api/chat", response_model=ChatResponse)

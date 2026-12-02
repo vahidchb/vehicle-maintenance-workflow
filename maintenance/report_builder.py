@@ -11,7 +11,9 @@ JOIN و SQL درست برای مدل ضعیف خطاپذیر است. پس این
 پارامتر «?» فرستاده می‌شوند — تزریق SQL ممکن نیست.
 """
 
-from . import db
+import sqlite3
+
+from . import db, query_log, query_optimizer
 from .dates import normalize_shamsi_date
 
 # ارقام فارسی/عربی به لاتین — همان جدول tool_select است، اینجا تکرار شده
@@ -328,19 +330,83 @@ def _order_sql(spec: dict) -> str:
             "NULLS LAST")
 
 
+def _core_sql(spec: dict, view_sql: str) -> tuple[str, list]:
+    """کوئری هسته گزارش: SELECT * روی نما + WHERE — بدون ORDER BY/LIMIT.
+
+    همین متن است که مدل بازبینی می‌کند (راوند ۳۴)؛ COUNT و ردیف‌ها هر
+    دو از رویش ساخته می‌شوند: COUNT می‌شود
+    `SELECT COUNT(*) FROM (core)` و ردیف‌ها می‌شوند `core + ORDER BY`.
+    """
+    where_sql, params = _where_sql(spec)
+    return f"SELECT * FROM ({view_sql}) {where_sql}", params
+
+
+def _optimized_core(spec: dict) -> tuple[str, list, str]:
+    """کوئری هسته بهینه‌شده + پارامترها + کوئری هسته اصلی.
+
+    بازبینی مدل برای هر متن کوئری یک بار در هر پروسه انجام می‌شود (کش
+    در query_optimizer) — پس چت (COUNT) و PDF (ردیف‌ها) با همان spec
+    یک بازبینی مشترک دارند و گزارش تکراری مدل را دوباره صدا نمی‌زند.
+    اگر بازبینی خاموش یا ناموفق بود، کوئری اصلی برمی‌گردد.
+    """
+    view = _view(spec["entity"])
+    core_sql, params = _core_sql(spec, view["sql"])
+    columns = [c["key"] for c in view["columns"]]
+    info = query_optimizer.optimize(core_sql, columns, params)
+    return info["sql"], params, core_sql
+
+
+def _log_execution_fallback(original_core: str, attempted_sql: str,
+                            reason: str) -> None:
+    """برگشت موقع اجرا (نسخه بهینه خطا داد) را در لاگ کوئری ثبت کن."""
+    query_log.record(
+        attempted_sql, (), kind="optimization", source="report_builder",
+        extra={"original_sql": original_core,
+               "optimized_sql": attempted_sql,
+               "changed": True,
+               "original_plan": None,
+               "optimized_plan": None,
+               "review_ms": 0.0,
+               "fallback": reason},
+    )
+
+
+def _run_count(core_sql: str, params: list, original_core: str) -> int:
+    """COUNT روی کوئری هسته؛ اگر نسخه بهینه موقع اجرا خطا داد، به
+    کوئری اصلی برگرد (و کش منفی بگذار تا دوباره امتحان نشود)."""
+    try:
+        with db.connect() as conn:
+            return conn.execute(
+                f"SELECT COUNT(*) FROM ({core_sql})",
+                tuple(params)).fetchone()[0]
+    except sqlite3.Error as exc:
+        reason = f"خطای اجرا در COUNT: {exc}"
+        query_optimizer.mark_failed(original_core, reason)
+        _log_execution_fallback(original_core, core_sql, reason)
+        with db.connect() as conn:
+            return conn.execute(
+                f"SELECT COUNT(*) FROM ({original_core})",
+                tuple(params)).fetchone()[0]
+
+
+def _fetch_rows(core_sql: str, params: list, order_sql: str) -> list[dict]:
+    """همه ردیف‌های یک کوئری هسته را بخوان (با ORDER BY بیرونی)."""
+    with db.connect() as conn:
+        cursor = conn.execute(f"{core_sql} {order_sql}", tuple(params))
+        columns = [d[0] for d in cursor.description] if cursor.description else []
+        return [dict(zip(columns, row)) for row in cursor.fetchall()]
+
+
 def count_report_rows(spec: dict) -> int:
     """فقط تعداد ردیف‌های مطابق را بشمار — هیچ ردیفی ساخته نمی‌شود.
 
     همین است که چت برای خلاصه گزارش صدا می‌زند (راوند ۳۲): یک COUNT
-    ارزان به‌جای خواندن ردیف‌ها.
+    ارزان به‌جای خواندن ردیف‌ها. کوئری هسته پیش از اجرا با مدل بازبینی
+    و بهینه می‌شود (راوند ۳۴).
     """
     spec = normalize_spec(spec)
-    view = _view(spec["entity"])
-    where_sql, params = _where_sql(spec)
-    with db.connect() as conn:
-        return conn.execute(
-            f"SELECT COUNT(*) FROM ({view['sql']}) {where_sql}",
-            tuple(params)).fetchone()[0]
+    core_sql, params, original_core = _optimized_core(spec)
+    return _run_count(core_sql, params, original_core)
 
 
 def iter_report_rows(spec: dict, chunk_size: int = 500):
@@ -356,16 +422,19 @@ def iter_report_rows(spec: dict, chunk_size: int = 500):
     می‌شوند (pdf_report._TableHolder) و هیچ‌وقت بیشتر از یک دسته در
     حافظه نیستند (پیک حافظه کل PDF پنج‌هزار ردیفی: ۷۴ مگابایت، در برابر
     ۱۵۸ مگابایت مسیر قدیمی). ترتیب همان sort_by است (NULLS LAST مثل بقیه مسیرها).
+    کوئری هسته پیش از اجرا با مدل بازبینی و بهینه می‌شود (راوند ۳۴)؛
+    اگر نسخه بهینه موقع اجرا خطا داد، به کوئری اصلی برمی‌گردیم.
     """
     spec = normalize_spec(spec, cap_limit=False)
-    view = _view(spec["entity"])
-    where_sql, params = _where_sql(spec)
-    with db.connect() as conn:
-        cursor = conn.execute(
-            f"SELECT * FROM ({view['sql']}) {where_sql} {_order_sql(spec)}",
-            tuple(params))
-        columns = [d[0] for d in cursor.description] if cursor.description else []
-        rows = [dict(zip(columns, row)) for row in cursor.fetchall()]
+    core_sql, params, original_core = _optimized_core(spec)
+    order_sql = _order_sql(spec)
+    try:
+        rows = _fetch_rows(core_sql, params, order_sql)
+    except sqlite3.Error as exc:
+        reason = f"خطای اجرا در ردیف‌ها: {exc}"
+        query_optimizer.mark_failed(original_core, reason)
+        _log_execution_fallback(original_core, core_sql, reason)
+        rows = _fetch_rows(original_core, params, order_sql)
     for start in range(0, len(rows), chunk_size):
         yield rows[start:start + chunk_size]
 

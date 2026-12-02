@@ -43,6 +43,9 @@ KEEP_LAST_MESSAGES = int(get_setting("KEEP_LAST_MESSAGES", "4"))
 # فرستاده می‌شوند. با off همه ابزارها فرستاده می‌شوند — برای مقایسه
 # با/بدون انتخاب (A/B). پیش‌فرض روشن است.
 TOOL_SELECTION = get_setting("TOOL_SELECTION", "on")
+# بازبینی کوئری گزارش با مدل پیش از اجرا (query_optimizer.py، راوند ۳۴):
+# با off مدل کوئری را بازبینی نمی‌کند و همان SQL ساخته‌شده اجرا می‌شود.
+QUERY_REVIEW = get_setting("QUERY_REVIEW", "on")
 
 
 def check_config() -> list[str]:

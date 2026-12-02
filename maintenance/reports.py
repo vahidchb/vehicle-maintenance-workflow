@@ -16,7 +16,7 @@ import sqlite3
 import time
 from urllib.parse import quote
 
-from . import db
+from . import db, query_log
 
 # سقف ردیف هر گزارش — برای اینکه جواب گزارش، context را پر نکند.
 MAX_ROWS = 50
@@ -393,7 +393,7 @@ def run_sql(sql: str) -> dict:
         return 1 if time.monotonic() - started > SQL_TIMEOUT_SECONDS else 0
 
     try:
-        conn = _read_only_connection()
+        conn = query_log.traced_connection(_read_only_connection())
     except sqlite3.Error:
         return _error("دیتابیس پیدا نشد؛ اول برنامه را اجرا کن تا ساخته شود.")
     try:
