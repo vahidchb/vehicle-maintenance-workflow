@@ -82,7 +82,6 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 هیچ خرابی‌ای پاک نمی‌شود؛ با بستن حکم کار فقط وضعیتش «رفع شده» یا «منتقل شده» می‌شود.
 
 در هر مرحله شماره رهگیری را به کاربر بده.
-اگر کاربر لیست چیزی را خواست (مثلا لیست ارزیابی‌ها)، بگو گرید آن را نشان می‌دهد و خلاصه‌اش را بگو.
 اگر کاربر درباره یک قطعه یا جزء خودرو سوال کرد، با search_articles مقاله پیدا کن
 و با read_article متنش را بخوان و نشان بده.
 
@@ -91,14 +90,7 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 {"سطح روغن": "کم"} — کلید و مقدار هر دو رشته کوتاه باشند؛ چیزهایی که
 فیلد دارند (پلاک، زیرمجموعه و...) را در extra نگذار.
 
-گزارش‌گیری: وقتی کاربر لیست چیزی را با شرط خواست، build_report را صدا بزن
-(نما و فیلدها و عملگرها در توضیح ابزار است)؛ build_report فقط خلاصه می‌دهد
-(چند ردیف پیدا شد + فیلترها) و ردیف‌ها را در چت نمی‌آورد — لیست کامل فقط
-در PDF است؛ به کاربر بگو دکمه «دانلود PDF گزارش» زیر پیام هست تا همان لیست را بگیرد.
-فقط وقتی کاربر صریحاً گفت ردیف‌ها را در چت نشان بده، build_report را با show_rows=true صدا بزن.
-وقتی گزارش یا آمار کلی خواست (بدون فیلتر خاص)، run_report را صدا بزن؛
-اول گزارش آماده را امتحان کن (نام‌ها در توضیح ابزار است). فقط وقتی هیچ‌کدام
-جواب نداد، با sql یک کوئری SELECT بنویس (فقط خواندنی؛ INSERT و UPDATE و DELETE ممنوع است). جدول‌ها:
+گزارش‌گیری و لیست: هر وقت کاربر لیست/فهرست/گرید چیزی را خواست — «لیست بده»، «لیست کن»، «بده»، «بیار» (مثلا لیست تجهیزات، خرابی‌ها را بیاور) — build_report را صدا بزن (نما و فیلدها و عملگرها در توضیح ابزار است). build_report فقط یک خط می‌دهد (نام لیست + تعداد واقعی ردیف)؛ لیست کامل فقط در PDF است و دکمه «دانلود PDF گزارش» زیر پیام می‌آید. هیچ ردیفی در چت نشان نده — حتی «لیست را نشان بده» هم یعنی PDF، نه چت. برای لیست از ابزارهای جستجو استفاده نکن؛ جستجو فقط برای پیدا کردن یک خودرو/درخواست/ارزیابی مشخص است. «بگو» یعنی جواب در چت: «سوابق پلاک ۱۲۳ را بگو» را با run_report یا جستجو جواب بده و ردیف‌ها در چت می‌مانند. یک خودرو، یک حکم کار، یک عدد، یا آمار و تجمیع (تعداد، میانگین، آمادگی ٪) هم در چت جواب داده می‌شوند؛ فقط لیست چندردیفه PDF است. وقتی گزارش یا آمار کلی خواست (بدون فیلتر خاص)، run_report را صدا بزن؛ اول گزارش آماده را امتحان کن (نام‌ها در توضیح ابزار است). فقط وقتی هیچ‌کدام جواب نداد، با sql یک کوئری SELECT بنویس (فقط خواندنی؛ INSERT و UPDATE و DELETE ممنوع است). جدول‌ها:
 equipment(plate, name, kind, unit_code, date) | evaluations(plate, subsystem, note, date, created_by, summary, readiness, status) | faults(evaluation_id, plate, description, subsystem, status, severity, impact, bank_id)
 repair_requests(evaluation_id, fault_id, plate, status, date) | request_faults(request_id, fault_id)
 work_orders(request_id, plate, shop, garage_id, status, date, end_date) | work_order_mechanics(work_order_id, personnel_code, hours_normal, hours_overtime) | work_order_parts(work_order_id, part_name, quantity, unit_price)
@@ -414,26 +406,36 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
     # total (تعداد واقعی، از COUNT چت) هم رویش می‌نشیند تا PDF بدون
     # COUNT دوباره ساخته شود — راوند ۳۲: کار چت یک COUNT، کار PDF یک
     # اسکن کامل ردیف‌ها. اولین گزارش موفق این دور برنده است.
+    # راوند ۳۳: run_report هم اگر لیست بی‌قید را به build_report سپرده
+    # باشد، spec از همان کانال thread-local می‌آید.
     report_spec = None
     for call, result in zip(msg.tool_calls, results):
-        if call.function.name != "build_report":
+        if call.function.name not in ("build_report", "run_report"):
             continue
         if call.function.name in blocked:
             continue
         if result.startswith(report_builder.ERROR_PREFIX):
             continue
-        try:
-            report_spec = report_builder.normalize_spec(
-                json.loads(call.function.arguments or "{}"))
-        except (ValueError, TypeError):
-            # آرگومان‌های گزارش‌ساز نامعتبرند (ReportError زیرمجموعه
-            # ValueError است) — دکمه PDF نمی‌آید. عمدا باریک است: یک
-            # باگ واقعی (مثلا UnboundLocalError) نباید اینجا قایم شود.
-            report_spec = None
+        if call.function.name == "build_report":
+            try:
+                report_spec = report_builder.normalize_spec(
+                    json.loads(call.function.arguments or "{}"))
+            except (ValueError, TypeError):
+                # آرگومان‌های گزارش‌ساز نامعتبرند (ReportError زیرمجموعه
+                # ValueError است) — دکمه PDF نمی‌آید. عمدا باریک است: یک
+                # باگ واقعی (مثلا UnboundLocalError) نباید اینجا قایم شود.
+                report_spec = None
+            else:
+                entries = last_build_report_entries()
+                if entries:
+                    report_spec = {**report_spec, "total": entries[0]["total"]}
         else:
+            # run_report: لیست بی‌قید از build_report آمده (راوند ۳۳) —
+            # spec روی کانال thread-local نشسته است.
             entries = last_build_report_entries()
             if entries:
-                report_spec = {**report_spec, "total": entries[0]["total"]}
+                report_spec = {**entries[0]["spec"],
+                               "total": entries[0]["total"]}
         break
     return {"reply": reply,
             "pending_confirmation": _new_confirmation(seen_ids),

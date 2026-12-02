@@ -5,8 +5,9 @@
 
 قانون‌های وحید (۲۰۲۶-۱۲-۰۲): (۱) PDF گزارش پیجینگ ندارد — همه ردیف‌های
 مطابق می‌آیند؛ (۲) تا کاربر نخواسته، ردیف‌های PDF در چت لود نمی‌شوند —
-چت فقط خلاصه می‌دهد (COUNT) و PDF یک اسکن کامل می‌کند، نه دو اسکن؛
-(۳) لیست/گرید فقط در PDF است، نه در چت (مگر کاربر صریحاً در چت بخواهد).
+چت فقط برچسب یک‌خطی می‌دهد (COUNT) و PDF یک اسکن کامل می‌کند، نه دو اسکن؛
+(۳) لیست/گرید فقط در PDF است، نه در چت (راوند ۳۳: حتی «لیست را نشان بده»
+هم یعنی PDF — show_rows حذف شد).
 """
 import io
 import json
@@ -67,14 +68,13 @@ class Round32Test(unittest.TestCase):
         tools.clear_build_report_entries()
         self.tmp.cleanup()
 
-    # (الف) چت فقط خلاصه می‌دهد — تعداد واقعی، بدون هیچ ردیفی
+    # (الف) چت فقط برچسب یک‌خطی می‌دهد — تعداد واقعی، بدون هیچ ردیفی (راوند ۳۳)
     def test_a_build_report_summary_no_rows(self):
-        """build_report در چت: خلاصه با تعداد واقعی (۶۰) و هیچ ردیفی."""
+        """build_report در چت: فقط «تجهیزها — 60 ردیف»، هیچ ردیفی."""
         with db.connect() as conn:
             _seed_many_equipment(conn, 60)
         text = tools.build_report("equipment")
-        self.assertIn("60 ردیف", text)
-        self.assertIn("لیست کامل ردیف‌ها فقط در PDF گزارش است", text)
+        self.assertEqual(text, "تجهیزها — 60 ردیف")
         self.assertNotIn("T-0001", text)
         self.assertNotIn("خودرو 1", text)
         entries = tools.last_build_report_entries()
@@ -83,13 +83,16 @@ class Round32Test(unittest.TestCase):
         self.assertEqual(entries[0]["spec"]["entity"], "equipment")
 
     def test_a_run_report_bulk_is_summary(self):
-        """run_report بی‌قید (خرابی همه خودروها، ۶۰ تا): خلاصه، نه ۵۰ ردیف اول."""
+        """run_report بی‌قید (خرابی همه خودروها، ۶۰ تا): برچسب PDF، نه ۵۰ ردیف اول."""
         with db.connect() as conn:
             _seed_many_faults(conn, 60)
         text = tools.run_report(report="faults_by_vehicle")
-        self.assertIn("60 ردیف", text)
-        self.assertIn("فقط خلاصه می‌دهم", text)
+        self.assertEqual(text, "خرابی‌ها — 60 ردیف")
         self.assertNotIn("FLT-001", text)
+        entries = tools.last_build_report_entries()
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["total"], 60)
+        self.assertEqual(entries[0]["spec"]["entity"], "faults")
 
     def test_a_equipment_readiness_real_total(self):
         """آمادگی تجهیزات: total واقعی (۶۰) نه ۵۰ — باگ قدیمی len(rows)."""
@@ -101,14 +104,6 @@ class Round32Test(unittest.TestCase):
         text = reports.format_result(result)
         self.assertIn("60 ردیف", text)
         self.assertNotIn("T-0001", text)
-
-    def test_a_show_rows_loads_one_page_on_request(self):
-        """show_rows=true (فقط وقتی کاربر صریحاً خواست): یک صفحه ردیف در چت."""
-        with db.connect() as conn:
-            _seed_many_equipment(conn, 60)
-        text = tools.build_report("equipment", limit=3, show_rows=True)
-        self.assertIn("T-0001", text)
-        self.assertIn("فقط 3 ردیف اول نشان داده شد", text)
 
     def test_a_first_build_report_wins(self):
         """دو build_report در یک دور: اولین spec+total برای دکمه PDF می‌ماند."""
@@ -194,25 +189,6 @@ class Round32Test(unittest.TestCase):
         self.assertEqual(len(selects), 1)
         self.assertIn("COUNT(*)", selects[0])
         self.assertNotIn("LIMIT", selects[0])
-
-    def test_c_show_rows_does_fetch_rows(self):
-        """شاهد کنترل: show_rows=true واقعاً ردیف می‌خواند (LIMIT دارد)."""
-        with db.connect() as conn:
-            _seed_many_equipment(conn, 60)
-        real_connect = db.connect
-        seen = []
-
-        @contextmanager
-        def traced_connect():
-            with real_connect() as conn:
-                conn.set_trace_callback(seen.append)
-                yield conn
-
-        with patch.object(report_builder.db, "connect", traced_connect):
-            tools.build_report("equipment", show_rows=True)
-        selects = [s for s in seen if s.strip().upper().startswith("SELECT")]
-        self.assertTrue(any("LIMIT" in sql for sql in selects),
-                        f"expected a LIMIT row fetch, saw: {selects}")
 
     # (د) سوال مستقیم (غیرگزارشی) هنوز ردیف‌ها را در چت می‌دهد
     def test_d_direct_question_still_returns_rows(self):

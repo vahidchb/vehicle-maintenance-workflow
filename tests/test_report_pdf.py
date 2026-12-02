@@ -57,23 +57,26 @@ class ReportPdfTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def _pdf(self, spec):
+        """PDF استریمینگ (مسیر تولیدی راوند ۳۲) از یک spec — total را COUNT می‌زند."""
+        return pdf_report.make_pdf_streaming(
+            spec, total=report_builder.count_report_rows(spec))
+
     def test_missing_fonts_error_is_persian_and_actionable(self):
         empty_dir = Path(self.tmp.name) / "no-fonts"
         empty_dir.mkdir()
-        result = report_builder.build_report({
-            "entity": "equipment",
-            "filters": [{"field": "readiness", "op": "lt", "value": 50}]})
+        spec = {"entity": "equipment",
+                "filters": [{"field": "readiness", "op": "lt", "value": 50}]}
         with self.assertRaises(pdf_report.FontMissingError) as ctx:
-            pdf_report.make_pdf(result, fonts_dir=empty_dir)
+            pdf_report.make_pdf_streaming(spec, total=1, fonts_dir=empty_dir)
         self.assertIn("download_fonts.py", str(ctx.exception))
 
     @unittest.skipUnless(FONTS_PRESENT,
                          "فونت وزیرمتن در data/fonts نیست — اول python scripts/download_fonts.py")
     def test_pdf_is_valid_and_one_page(self):
-        result = report_builder.build_report({
-            "entity": "equipment",
-            "filters": [{"field": "readiness", "op": "lt", "value": 50}]})
-        data = pdf_report.make_pdf(result)
+        spec = {"entity": "equipment",
+                "filters": [{"field": "readiness", "op": "lt", "value": 50}]}
+        data = self._pdf(spec)
         self.assertTrue(data.startswith(b"%PDF-"), "بایت‌ها با %PDF شروع نمی‌شوند")
         self.assertGreater(len(data), 3000)
         pages = len(re.findall(rb"/Type\s*/Page[^s]", data))
@@ -84,10 +87,9 @@ class ReportPdfTest(unittest.TestCase):
     @unittest.skipUnless(FONTS_PRESENT,
                          "فونت وزیرمتن در data/fonts نیست — اول python scripts/download_fonts.py")
     def test_pdf_empty_result_still_valid(self):
-        result = report_builder.build_report({
-            "entity": "equipment",
-            "filters": [{"field": "name", "op": "eq", "value": "خودرویی که نیست"}]})
-        data = pdf_report.make_pdf(result)
+        spec = {"entity": "equipment",
+                "filters": [{"field": "name", "op": "eq", "value": "خودرویی که نیست"}]}
+        data = self._pdf(spec)
         self.assertTrue(data.startswith(b"%PDF-"))
         self.assertGreater(len(data), 1000)
 
@@ -107,9 +109,11 @@ class ReportPdfTest(unittest.TestCase):
                          " VALUES ('WO-1', 'لاستیک بارز', 1, 1500000)")
             conn.execute("INSERT INTO work_order_mechanics (work_order_id, personnel_code, hours_normal, hours_overtime)"
                          " VALUES ('WO-1', 'PER-2', 2, 0)")
-        result = report_builder.build_report({"entity": "work_orders"})
-        self.assertEqual(result["rows"][0]["total_cost"], 1860000)
-        data = pdf_report.make_pdf(result)
+        rows = [row for chunk in report_builder.iter_report_rows(
+            {"entity": "work_orders"}) for row in chunk]
+        self.assertEqual(rows[0]["total_cost"], 1860000)
+        data = pdf_report.make_pdf_streaming(
+            {"entity": "work_orders"}, total=len(rows))
         self.assertTrue(data.startswith(b"%PDF-"))
         self.assertGreater(len(data), 3000)
 
@@ -170,8 +174,7 @@ class ReportPdfTest(unittest.TestCase):
     @unittest.skipUnless(PHOTO_PRESENT,
                          "عکس خودرو در frontend/public نیست — واترمارک ساخته نمی‌شود")
     def test_pdf_contains_watermark_image(self):
-        result = report_builder.build_report({"entity": "equipment"})
-        data = pdf_report.make_pdf(result)
+        data = self._pdf({"entity": "equipment"})
         self.assertIn(b"/Subtype /Image", data)
 
     @unittest.skipUnless(FONTS_PRESENT,
@@ -183,8 +186,7 @@ class ReportPdfTest(unittest.TestCase):
         self.addCleanup(setattr, pdf_report, "CAR_PHOTO_CANDIDATES", old_candidates)
         self.addCleanup(setattr, pdf_report, "_watermark_cache",
                         pdf_report._CACHE_UNSET)
-        result = report_builder.build_report({"entity": "equipment"})
-        data = pdf_report.make_pdf(result)
+        data = self._pdf({"entity": "equipment"})
         self.assertTrue(data.startswith(b"%PDF-"))
         self.assertNotIn(b"/Subtype /Image", data)
 
@@ -203,10 +205,9 @@ class ReportPdfTest(unittest.TestCase):
                     "INSERT INTO evaluations (tracking, plate, date, readiness, status, summary)"
                     " VALUES (?, ?, '1405/09/09', 100, 'عملیاتی', '')",
                     (f"EV-X{i}", f"9{i:03d}"))
-        result = report_builder.build_report(
-            {"entity": "equipment", "limit": 200})
-        self.assertGreater(result["total"], 60)
-        data = pdf_report.make_pdf(result)
+        spec = {"entity": "equipment"}
+        self.assertGreater(report_builder.count_report_rows(spec), 60)
+        data = self._pdf(spec)
         pages = len(re.findall(rb"/Type\s*/Page[^s]", data))
         self.assertGreaterEqual(pages, 2)
         self.assertIn(b"/Subtype /Image", data)

@@ -452,7 +452,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "build_report",
-            "description": "گزارش‌ساز: لیست فیلتردار از یک نما بگیر — وقتی کاربر لیست چیزی را با شرط خواست (مثلا تجهیزهای یگان اصفهان با آمادگی زیر ۵۰٪، یا حکم کارهای یک تعمیرگاه با جمع هزینه بالای فلان). فیلترها با AND ترکیب می‌شوند؛ تاریخ شمسی YYYY/MM/DD و آمادگی و هزینه عدد هستند. پیش‌فرض فقط خلاصه می‌دهد (چند ردیف پیدا شد + فیلترها + ستون‌ها) و ردیف‌ها را در چت نمی‌آورد — لیست کامل فقط در PDF گزارش است (دکمه دانلود زیر پیام). فقط وقتی کاربر صریحاً گفت ردیف‌ها را در چت نشان بده، show_rows=true بگذار تا یک صفحه از ردیف‌ها در چت بیاید. نما و فیلدهایش: equipment (تجهیزها: plate پلاک، name نام خودرو، unit یگان، readiness آمادگی ٪، status وضعیت، eval_date تاریخ ارزیابی، open_faults خرابی باز)، evaluations (ارزیابی‌ها: tracking شماره، plate، vehicle خودرو، date تاریخ، subsystem زیرمجموعه، readiness، status، created_by ثبت‌کننده، faults تعداد خرابی)، faults (خرابی‌ها: tracking، plate، vehicle، description شرح خرابی، subsystem، severity دسته، impact تاثیر، status، eval_date)، requests (درخواست‌ها: tracking شماره درخواست، plate، vehicle، date تاریخ، created_by، status، faults خرابی‌ها، evaluation_id)، work_orders (حکم کارها: tracking شماره حکم کار، request_id درخواست، plate، vehicle، garage تعمیرگاه، date تاریخ صدور، end_date تاریخ پایان، status، total_cost جمع هزینه). عملگرها: eq مساوی، ne غیر از، lt کمتر از، le حداکثر، gt بیشتر از، ge حداقل، contains شامل، starts_with شروع با.",
+            "description": "گزارش‌ساز — تنها راه گرفتن لیست/فهرست/گرید: هر وقت کاربر لیست چیزی را خواست («لیست بده»، «لیست کن»، «بده»، «بیار») این ابزار را صدا بزن — مثلا تجهیزهای یگان اصفهان با آمادگی زیر ۵۰٪، یا حکم کارهای یک تعمیرگاه با جمع هزینه بالای فلان. فقط یک خط برمی‌گرداند: نام لیست + تعداد واقعی ردیف (مثلا «تجهیزها — 63,000 ردیف»)؛ هیچ ردیفی در چت نمی‌آید — لیست کامل فقط در PDF گزارش است و دکمه دانلود زیر پیام می‌آید. فیلترها با AND ترکیب می‌شوند؛ تاریخ شمسی YYYY/MM/DD و آمادگی و هزینه عدد هستند. نما و فیلدهایش: equipment (تجهیزها: plate پلاک، name نام خودرو، unit یگان، readiness آمادگی ٪، status وضعیت، eval_date تاریخ ارزیابی، open_faults خرابی باز)، evaluations (ارزیابی‌ها: tracking شماره، plate، vehicle خودرو، date تاریخ، subsystem زیرمجموعه، readiness، status، created_by ثبت‌کننده، faults تعداد خرابی)، faults (خرابی‌ها: tracking، plate، vehicle، description شرح خرابی، subsystem، severity دسته، impact تاثیر، status، eval_date)، requests (درخواست‌ها: tracking شماره درخواست، plate، vehicle، date تاریخ، created_by، status، faults خرابی‌ها، evaluation_id)، work_orders (حکم کارها: tracking شماره حکم کار، request_id درخواست، plate، vehicle، garage تعمیرگاه، date تاریخ صدور، end_date تاریخ پایان، status، total_cost جمع هزینه). عملگرها: eq مساوی، ne غیر از، lt کمتر از، le حداکثر، gt بیشتر از، ge حداقل، contains شامل، starts_with شروع با.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -460,8 +460,6 @@ TOOLS = [
                     "filters": {"type": "array", "description": "فیلترها، هر کدام {field, op, value}؛ خالی یعنی همه ردیف‌ها", "items": {"type": "object", "properties": {"field": {"type": "string"}, "op": {"type": "string"}, "value": {}}, "required": ["field", "op", "value"]}},
                     "sort_by": {"type": "string", "description": "فیلد مرتب‌سازی (یکی از فیلدهای همان نما)؛ خالی یعنی ترتیب ثبت"},
                     "sort_dir": {"type": "string", "description": "asc صعودی یا desc نزولی (پیش‌فرض asc)"},
-                    "limit": {"type": "integer", "description": "سقف ردیفِ نمایش در چت (فقط وقتی show_rows=true؛ پیش‌فرض 50، حداکثر 200). روی PDF اثری ندارد — PDF همیشه همه ردیف‌ها را می‌گیرد."},
-                    "show_rows": {"type": "boolean", "description": "true یعنی ردیف‌ها را هم در چت نشان بده — فقط وقتی کاربر صریحاً گفت لیست را در چت ببیند (مثلا «لیست را نشان بده»). پیش‌فرض false یعنی فقط خلاصه."},
                 },
                 "required": ["entity"],
             },
@@ -773,6 +771,18 @@ def clear_build_report_entries() -> None:
     _report_context.entries = []
 
 
+# لیست‌های بی‌قیدِ بزرگ که از گزارش آماده می‌آیند — راوند ۳۳ به‌جای
+# اجرای SQL گزارش آماده، همان لیست از گزارش‌ساز (build_report) می‌آید
+# تا برچسب یک‌خطی + دکمه PDF بچسبد. تجمیع‌ها و جواب‌های محدود
+# (یک پلاک، یک حکم کار) دست نمی‌خورند.
+_LIST_REPORTS_TO_BUILD_REPORT = {
+    "pending_approvals": {"entity": "requests",
+                          "filters": [{"field": "status", "op": "eq",
+                                       "value": "در انتظار تایید"}]},
+    "equipment_readiness": {"entity": "equipment"},
+}
+
+
 def run_report(report: str = "", plate: str = "", work_order: str = "", sql: str = "") -> str:
     """گزارش از دیتابیس بگیر: یا یک گزارش آماده، یا یک کوئری SELECT آزاد.
 
@@ -780,10 +790,22 @@ def run_report(report: str = "", plate: str = "", work_order: str = "", sql: str
     گزارش‌های خودرویی، work_order برای هزینه حکم کار). اگر sql داده شد،
     کوئری آزاد با گاردریل اجرا می‌شود. SQL فقط در reports.py زندگی
     می‌کند، نه اینجا.
+
+    استثنا (راوند ۳۳): لیست‌های بی‌قیدِ بزرگ (درخواست‌های در انتظار تایید،
+    خرابی همه خودروها، آمادگی همه تجهیزها) اصلا SQL گزارش آماده را اجرا
+    نمی‌کنند — همان لیست از build_report می‌آید تا فقط یک خط (نام لیست +
+    تعداد واقعی) در چت بیاید و لیست کامل فقط در PDF باشد.
     """
     if sql:
         return reports.format_result(reports.run_sql(sql))
     if report:
+        name = (report or "").strip()
+        if name == "faults_by_vehicle" and not (plate or "").strip():
+            return build_report(entity="faults")
+        mapped = _LIST_REPORTS_TO_BUILD_REPORT.get(name)
+        if mapped is not None:
+            return build_report(entity=mapped["entity"],
+                                filters=mapped.get("filters"))
         params = {}
         if plate:
             params["plate"] = plate
@@ -795,26 +817,21 @@ def run_report(report: str = "", plate: str = "", work_order: str = "", sql: str
 
 
 def build_report(entity: str = "", filters=None, sort_by: str = "",
-                 sort_dir: str = "asc", limit: int = 50,
-                 show_rows: bool = False) -> str:
+                 sort_dir: str = "asc") -> str:
     """گزارش فیلتردار بساز (گزارش‌ساز)؛ خطا با پیشوند ERROR_PREFIX برمی‌گردد
     تا chat.py بفهمد گزارش ساخته نشده و دکمه PDF را نشان ندهد.
 
-    پیش‌فرض (show_rows=False) فقط خلاصه است: تعداد واقعی + فیلترها +
-    ستون‌ها — هیچ ردیفی در چت نمی‌آید (راوند ۳۲). show_rows=True یک صفحه
-    (تا limit، حداکثر ۲۰۰) از ردیف‌ها را هم در چت می‌آورد — فقط وقتی
-    کاربر صریحاً گفت لیست را در چت ببیند. spec نرمال‌شده + total در
-    کانال thread-local می‌رود تا chat.py آن را روی دکمه PDF بگذارد.
+    همیشه فقط یک خط برمی‌گرداند: نام لیست + تعداد واقعی ردیف — هیچ
+    ردیفی در چت نمی‌آید (راوند ۳۳؛ show_rows راوند ۳۲ حذف شد: «لیست را
+    نشان بده» هم یعنی PDF، نه چت). لیست کامل فقط در PDF است. spec
+    نرمال‌شده + total در کانال thread-local می‌رود تا chat.py آن را روی
+    دکمه PDF بگذارد.
     """
     try:
         spec = {"entity": entity, "filters": filters,
-                "sort_by": sort_by, "sort_dir": sort_dir, "limit": limit}
-        if show_rows:
-            result = report_builder.build_report(spec, include_rows=True)
-            text = report_builder.format_report_text(result)
-        else:
-            result = report_builder.build_report_summary(spec)
-            text = report_builder.format_report_summary(result)
+                "sort_by": sort_by, "sort_dir": sort_dir}
+        result = report_builder.build_report_summary(spec)
+        text = report_builder.format_report_summary(result)
     except report_builder.ReportError as exc:
         return f"{report_builder.ERROR_PREFIX} {exc}"
     _note_build_report(result["spec"], result["total"])
@@ -1035,7 +1052,7 @@ def run_tool(name: str, arguments: str) -> str:
     if name == "run_report":
         return run_report(report=args.get("report", ""), plate=args.get("plate", ""), work_order=args.get("work_order", ""), sql=args.get("sql", ""))
     if name == "build_report":
-        return build_report(entity=args.get("entity", ""), filters=args.get("filters"), sort_by=args.get("sort_by", ""), sort_dir=args.get("sort_dir", "asc"), limit=args.get("limit", 50), show_rows=bool(args.get("show_rows", False)))
+        return build_report(entity=args.get("entity", ""), filters=args.get("filters"), sort_by=args.get("sort_by", ""), sort_dir=args.get("sort_dir", "asc"))
     if name == "search_repair_request":
         return search_repair_request(args.get("query", ""))
     if name == "search_evaluation":

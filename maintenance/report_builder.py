@@ -24,9 +24,9 @@ def _normalize_digits(text: str) -> str:
     """ارقام فارسی/عربی متن را به لاتین برگردان (مثلا پلاک «۷۸۹» → «789»)."""
     return text.translate(_FA_DIGITS)
 
-# سقف ردیف نمایش در چت — گزارش‌ساز در چت فقط خلاصه می‌دهد (راوند ۳۲)
-# و ردیف‌ها را فقط وقتی کاربر صریحاً خواست نشان می‌دهد (show_rows)؛
-# PDF سقف ندارد و همه ردیف‌های مطابق را می‌گیرد.
+# چت هیچ ردیفی نمی‌گیرد (راوند ۳۳): جواب چت فقط یک خط است (نام لیست +
+# تعداد واقعی ردیف) و لیست کامل فقط در PDF است. PDF سقف ندارد و همه
+# ردیف‌های مطابق را می‌گیرد.
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 
@@ -254,8 +254,8 @@ def normalize_spec(raw: dict | None, cap_limit: bool = True) -> dict:
     برمی‌گرداند: {"entity", "filters": [{field, op, value}],
                   "sort_by", "sort_dir", "limit"}
     cap_limit=False یعنی limit سقف ندارد — فقط مسیر PDF از آن استفاده
-    می‌کند (PDF همه ردیف‌ها را می‌گیرد و limit را نادیده می‌گیرد)؛
-    نمایش ردیف در چت همیشه با cap_limit=True است.
+    می‌کند (PDF همه ردیف‌ها را می‌گیرد و limit را نادیده می‌گیرد).
+    limit در چت هیچ کاربردی ندارد — چت هیچ ردیفی نشان نمی‌دهد (راوند ۳۳).
     """
     raw = raw or {}
     view = _view(raw.get("entity"))
@@ -408,59 +408,6 @@ def filters_summary(spec: dict) -> str:
     return "؛ ".join(parts) if parts else "بدون فیلتر"
 
 
-def build_report(spec: dict, include_rows: bool = True) -> dict:
-    """گزارش را بساز: {"ok", "title", "columns", "rows", "total",
-    "truncated", "spec", "filters_text"} — rows دیکشنری با کلید ستون‌هاست.
-
-    include_rows=True (پیش‌فرض): رفتار قدیمی — ردیف‌ها تا limit خوانده
-    می‌شوند (برای تست‌ها و برای show_rows در چت). ابزار چت به‌طور پیش‌فرض
-    از build_report_summary استفاده می‌کند و این تابع را فقط وقتی صدا
-    می‌زند که کاربر صریحاً ردیف‌ها را در چت خواسته باشد.
-    """
-    spec = normalize_spec(spec)
-    view = _view(spec["entity"])
-    where_sql, params = _where_sql(spec)
-    base = f"SELECT * FROM ({view['sql']}) {where_sql}"
-    with db.connect() as conn:
-        total = conn.execute(
-            f"SELECT COUNT(*) FROM ({view['sql']}) {where_sql}",
-            tuple(params)).fetchone()[0]
-        if not include_rows:
-            return {
-                "ok": True,
-                "title": view["title"],
-                "columns": [
-                    {"key": c["key"], "label": c["label"], "kind": c["kind"]}
-                    for c in view["columns"]
-                ],
-                "rows": [],
-                "total": total,
-                "truncated": False,
-                "spec": spec,
-                "filters_text": filters_summary(spec),
-            }
-        cursor = conn.execute(
-            f"{base} {_order_sql(spec)} LIMIT ?",
-            tuple(params) + (spec["limit"] + 1,))
-        columns = [d[0] for d in cursor.description] if cursor.description else []
-        rows = [dict(zip(columns, row)) for row in cursor.fetchall()]
-    truncated = len(rows) > spec["limit"]
-    rows = rows[:spec["limit"]]
-    return {
-        "ok": True,
-        "title": view["title"],
-        "columns": [
-            {"key": c["key"], "label": c["label"], "kind": c["kind"]}
-            for c in view["columns"]
-        ],
-        "rows": rows,
-        "total": total,
-        "truncated": truncated,
-        "spec": spec,
-        "filters_text": filters_summary(spec),
-    }
-
-
 def _format_value(kind: str, value) -> str:
     """مقدار را برای متن چت خوش‌خوان کن (ارقام لاتین، مثل بقیه گزارش‌ها)."""
     if value in ("", None):
@@ -476,37 +423,13 @@ def _format_value(kind: str, value) -> str:
 
 
 def format_report_summary(result: dict) -> str:
-    """خلاصه گزارش را به متن فارسی برگردان — بدون هیچ ردیفی (راوند ۳۲).
+    """خلاصه گزارش را به متن فارسی برگردان — فقط یک خط (راوند ۳۳).
 
-    همین متن در چت می‌آید: تعداد واقعی، فیلترها، ستون‌ها، و اینکه لیست
-    کامل فقط در PDF است.
+    همین یک خط در چت می‌آید: نام لیست + تعداد واقعی ردیف
+    (مثلا «تجهیزها — 63,000 ردیف»). هیچ فیلتر، ستون یا ردیفی ندارد —
+    لیست کامل فقط در PDF است و دکمه دانلود زیر پیام می‌آید.
     """
     if not result.get("ok"):
         return result.get("message", "گزارش اجرا نشد.")
-    lines = [f"{result['title']} ({_format_value('number', result['total'])} ردیف):"]
-    if result.get("filters_text") and result["filters_text"] != "بدون فیلتر":
-        lines.append(f"فیلتر: {result['filters_text']}")
-    lines.append("ستون‌ها: " + " | ".join(c["label"] for c in result["columns"]))
-    lines.append("لیست کامل ردیف‌ها فقط در PDF گزارش است — دکمه «دانلود PDF گزارش» زیر این پیام.")
-    return "\n".join(lines)
-
-
-def format_report_text(result: dict) -> str:
-    """نتیجه گزارش‌ساز را به متن فارسی ساده تبدیل کن (برای ابزار چت)."""
-    if not result.get("ok"):
-        return result.get("message", "گزارش اجرا نشد.")
-    rows = result["rows"]
-    title = result["title"]
-    if not rows:
-        return f"{title}: چیزی پیدا نشد."
-    columns = result["columns"]
-    lines = [f"{title} ({result['total']} ردیف):"]
-    if result.get("filters_text") and result["filters_text"] != "بدون فیلتر":
-        lines.append(f"فیلتر: {result['filters_text']}")
-    lines.append("ستون‌ها: " + " | ".join(c["label"] for c in columns))
-    for row in rows:
-        parts = [_format_value(c["kind"], row.get(c["key"])) for c in columns]
-        lines.append("- " + " | ".join(parts))
-    if result["truncated"]:
-        lines.append(f"… فقط {len(rows)} ردیف اول نشان داده شد.")
-    return "\n".join(lines)
+    return (f"{result['title']} — "
+            f"{_format_value('number', result['total'])} ردیف")

@@ -17,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from maintenance import db, report_builder, store
-from maintenance.report_builder import ReportError, build_report, normalize_spec
+from maintenance.report_builder import ReportError, normalize_spec
 
 
 def _seed(conn):
@@ -70,7 +70,13 @@ class ReportBuilderTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def _run(self, entity, filters=None, **kw):
-        return build_report({"entity": entity, "filters": filters or [], **kw})
+        # راوند ۳۳: build_report ردیف نمی‌خواند — ردیف‌ها از iter_report_rows
+        # (همان SQL نما + مرتب‌سازی) می‌آیند و total از COUNT.
+        spec = {"entity": entity, "filters": filters or [], **kw}
+        rows = [row for chunk in report_builder.iter_report_rows(spec)
+                for row in chunk]
+        total = report_builder.count_report_rows(spec)
+        return {"rows": rows, "total": total, "truncated": False}
 
     def _plates(self, result):
         return [row["plate"] for row in result["rows"]]
@@ -167,28 +173,36 @@ class ReportBuilderTest(unittest.TestCase):
         result = self._run("equipment", sort_by="readiness", sort_dir="asc")
         self.assertEqual(self._plates(result), ["789", "123", "456"])
 
-    def test_limit_and_truncated(self):
-        result = self._run("equipment", limit=2)
-        self.assertEqual(len(result["rows"]), 2)
-        self.assertEqual(result["total"], 3)
-        self.assertTrue(result["truncated"])
+    def test_limit_is_capped_by_normalize_spec(self):
+        # راوند ۳۳: limit دیگر در چت کاربردی ندارد (ردیف نشان داده نمی‌شود)،
+        # ولی spec هنوز اعتبارسنجی می‌شود — سقف ۲۰۰ و پیش‌فرض ۵۰.
+        self.assertEqual(
+            normalize_spec({"entity": "equipment", "limit": 500})["limit"], 200)
+        self.assertEqual(
+            normalize_spec({"entity": "equipment"})["limit"], 50)
 
     def test_empty_result(self):
         result = self._run("equipment", [
             {"field": "name", "op": "eq", "value": "خودرویی که نیست"}])
         self.assertEqual(result["rows"], [])
-        text = report_builder.format_report_text(result)
-        self.assertIn("چیزی پیدا نشد", text)
+        self.assertEqual(result["total"], 0)
+        summary = report_builder.build_report_summary(
+            {"entity": "equipment",
+             "filters": [{"field": "name", "op": "eq",
+                          "value": "خودرویی که نیست"}]})
+        self.assertEqual(
+            report_builder.format_report_summary(summary), "تجهیزها — 0 ردیف")
 
-    # --- متن نمایشی ---
-    def test_format_text_has_filters_and_header(self):
-        result = self._run("equipment", [
-            {"field": "readiness", "op": "lt", "value": 50}])
-        text = report_builder.format_report_text(result)
-        self.assertIn("تجهیزها (1 ردیف)", text)
-        self.assertIn("آمادگی ٪ کمتر از 50", text)
-        self.assertIn("ستون‌ها: پلاک", text)
-        self.assertIn("789", text)
+    # --- متن نمایشی (راوند ۳۳: فقط یک خط) ---
+    def test_format_summary_is_one_line_label(self):
+        summary = report_builder.build_report_summary(
+            {"entity": "equipment",
+             "filters": [{"field": "readiness", "op": "lt", "value": 50}]})
+        text = report_builder.format_report_summary(summary)
+        self.assertEqual(text, "تجهیزها — 1 ردیف")
+        self.assertNotIn("آمادگی", text)
+        self.assertNotIn("ستون", text)
+        self.assertNotIn("789", text)
 
     # --- خطاها و امنیت ---
     def test_unknown_entity(self):

@@ -235,10 +235,7 @@ def _table_style(n_body_rows: int) -> TableStyle:
 
 
 def _page_decor():
-    """دکور هر صفحه PDF: واترمارک خودرو + شماره صفحه پایین.
-
-    مشترک make_pdf و make_pdf_streaming است.
-    """
+    """دکور هر صفحه PDF: واترمارک خودرو + شماره صفحه پایین."""
     def page_decor(canvas, doc):
         canvas.saveState()
         watermark = _navy_watermark()
@@ -265,54 +262,6 @@ def _page_decor():
         canvas.restoreState()
 
     return page_decor
-
-
-def make_pdf(result: dict, fonts_dir: str | Path | None = None) -> bytes:
-    """از نتیجه build_report یک PDF فارسی بساز و بایت‌هایش را برگردان."""
-    _register_fonts(fonts_dir)
-    styles = _styles()
-
-    # جدول راست‌به‌چپ: ستون‌ها را برعکس می‌کنیم تا ستون اول سمت راست باشد.
-    columns = list(reversed(result["columns"]))
-    page_width = landscape(A4)[0] - 2 * 12 * mm
-    weights = _column_weights(columns)
-    widths = [page_width * w / sum(weights) for w in weights]
-
-    story = [Paragraph(_fa(result["title"]), styles["title"])]
-    subtitle = " | ".join(part for part in [
-        result.get("filters_text") or "",
-        f"{result['total']} ردیف",
-        today_shamsi(),
-    ] if part and part != "بدون فیلتر")
-    story.append(Paragraph(_fa(subtitle), styles["subtitle"]))
-
-    if not result["rows"]:
-        story.append(Paragraph(_fa("چیزی پیدا نشد."), styles["empty"]))
-    else:
-        header = [Paragraph(_fa(c["label"]), styles["header"]) for c in columns]
-        body = []
-        for row in result["rows"]:
-            body.append([
-                Paragraph(_fa(_format_value(c["kind"], row.get(c["key"]))),
-                          styles["cell"])
-                for c in columns
-            ])
-        table = Table([header] + body, colWidths=widths, repeatRows=1)
-        table.setStyle(_table_style(len(body)))
-        story.append(table)
-
-    story.append(Spacer(1, 6 * mm))
-
-    page_decor = _page_decor()
-
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(
-        buffer, pagesize=landscape(A4),
-        leftMargin=12 * mm, rightMargin=12 * mm,
-        topMargin=12 * mm, bottomMargin=14 * mm,
-        title=result["title"], author="گزارش‌ساز نت")
-    doc.build(story, onFirstPage=page_decor, onLaterPages=page_decor)
-    return buffer.getvalue()
 
 
 # --- PDF استریمینگ (راوند ۳۲): همه ردیف‌ها، بدون اینکه همه‌شان یکجا در حافظه بیایند ---
@@ -397,7 +346,7 @@ class _DeferredTotal(Flowable):
 
 def _chunk_table(columns: list[dict], widths: list[float],
                  styles: dict, rows: list[dict]) -> Table:
-    """یک دسته ردیف را به Table تبدیل کن — همان سلول‌ها و استایل make_pdf.
+    """یک دسته ردیف را به Table تبدیل کن — همان سلول‌ها و استایل PDF.
 
     هر دسته سربرگ خودش را دارد (repeatRows=1) تا هر صفحه‌ای که دسته
     روی آن می‌افتد سربرگ داشته باشد.
