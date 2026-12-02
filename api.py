@@ -227,7 +227,7 @@ def download_report_pdf(spec: ReportSpec):
 
 @app.get("/api/reports/jobs/{job_id}")
 def report_job_status(job_id: str):
-    """وضعیت یک جاب PDF: queued/rendering/ready/failed + پیشرفت.
+    """وضعیت یک جاب گزارش: preparing/rendering/ready/failed + پیشرفت.
 
     ردیف‌های ساخته‌شده و ثانیه‌های گذشته همین‌جا می‌آید؛ فرانت‌اند هر
     یک ثانیه می‌پرسد تا وقتی ready یا failed شود.
@@ -241,11 +241,12 @@ def report_job_status(job_id: str):
 
 @app.get("/api/reports/jobs/{job_id}/file")
 def report_job_file(job_id: str):
-    """فایل PDF تمام‌شده یک جاب — لینک مستقیم سرور (نه blob).
+    """فایل تمام‌شده یک جاب — لینک مستقیم سرور (نه blob).
 
     فقط وقتی جاب ready است؛ هنوز آماده نیست → 409، ناشناخته → 404.
     Content-Disposition همان اسم فایل گزارش است تا مرورگر و IDM آن را
-    با اسم درست ذخیره کنند و resume هم کار کند.
+    با اسم درست ذخیره کنند و resume هم کار کند. نوع فایل از فرمت جاب
+    می‌آید (PDF یا CSV — راوند ۳۷).
     """
     status = report_jobs.get_job_status(job_id)
     if status is None:
@@ -259,14 +260,44 @@ def report_job_file(job_id: str):
     path, filename = report_jobs.job_file(job_id)
     if path is None:
         raise HTTPException(status_code=404,
-                            detail="فایل PDF گزارش پیدا نشد.")
+                            detail="فایل گزارش پیدا نشد.")
+    media_type = ("text/csv" if status.get("format") == "csv"
+                  else "application/pdf")
     return FileResponse(
-        path, media_type="application/pdf",
+        path, media_type=media_type,
         headers={"Content-Disposition":
-                 "attachment; filename=\"report.pdf\"; "
+                 "attachment; filename=\"report\"; "
                  f"filename*=UTF-8''{quote(filename)}"})
 
 
+@app.post("/api/reports/csv")
+def download_report_csv(spec: ReportSpec):
+    """همان گزارش‌ساز را به CSV بده — مسیر سریع گزارش بزرگ (راوند ۳۷).
+
+    بدنه همان spec گزارش است (entity + filters + sort + total)؛ CSV
+    همه ردیف‌های مطابق را می‌گیرد — بدون LIMIT. total را چت با COUNT
+    حساب کرده؛ اگر نبود، خودش COUNT می‌زند. برخلاف PDF فوری که
+    بایت‌ها را با blob برمی‌گرداند، CSV همیشه لینک مستقیم سرور است
+    (راوند ۳۷ — IDM نمی‌تواند blob بگیرد): گزارش کوچک (تا ۲۰۰۰ ردیف)
+    همان‌جا نوشته می‌شود و ۲۰۰ با وضعیت ready + file_url برمی‌گردد؛
+    گزارش بزرگ جاب پس‌زمینه می‌شود و ۲۰۲ با شناسه جاب — فرانت‌اند با
+    GET /api/reports/jobs/<id> پیشرفت را می‌پرسد و وقتی آماده شد،
+    فایل را از GET .../file با لینک مستقیم می‌گیرد. CSV با BOM است
+    (utf-8-sig) تا اکسل فارسی را درست نشان بدهد.
+    """
+    try:
+        report_builder.view_info(spec.entity)
+        total = spec.total
+        if total is None:
+            total = report_builder.count_report_rows(spec.model_dump())
+        if total > report_jobs.INSTANT_MAX_ROWS:
+            status = report_jobs.create_job(spec.model_dump(), total,
+                                            fmt="csv")
+            return JSONResponse(status_code=202, content=status)
+        status = report_jobs.create_ready_csv_job(spec.model_dump(), total)
+        return JSONResponse(status_code=200, content=status)
+    except report_builder.ReportError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 @app.post("/api/confirm-repair-request", response_model=ConfirmResponse)
 def confirm_repair_request(req: ConfirmRequest):
     """تاییدیه در انتظار درخواست تعمیراتی را تایید یا رد کن.

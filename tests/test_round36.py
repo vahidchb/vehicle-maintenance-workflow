@@ -128,7 +128,7 @@ class Round36Test(unittest.TestCase):
             self.assertEqual(big.status_code, 202, big.text)
             job = big.json()
             self.assertEqual(job["total"], 2501)
-            self.assertIn(job["status"], ("queued", "rendering"))
+            self.assertIn(job["status"], ("preparing", "rendering"))
             self.assertTrue(job["job_id"])
             self._kill_job_worker(job["job_id"])
 

@@ -2,10 +2,14 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
-// وضعیت یک جاب PDF پس‌زمینه (راوند ۳۶) — جواب GET /api/reports/jobs/<id>
+// وضعیت یک جاب گزارش پس‌زمینه (راوند ۳۶: PDF؛ راوند ۳۷: CSV) — جواب
+// GET /api/reports/jobs/<id>
 export interface ReportJob {
   job_id: string;
-  status: 'queued' | 'rendering' | 'ready' | 'failed';
+  // preparing (راوند ۳۷ — به‌جای queued قدیمی): جاب ساخته شده ولی
+  // ورکر هنوز استارت نخورده؛ کاربر «در حال آماده‌سازی…» را می‌بیند.
+  status: 'preparing' | 'rendering' | 'ready' | 'failed';
+  format: 'pdf' | 'csv';
   entity: string | null;
   title: string | null;
   total: number;
@@ -133,9 +137,19 @@ export class ApiService {
     });
   }
 
-  // وضعیت یک جاب PDF پس‌زمینه (راوند ۳۶): پیشرفت + آماده/ناموفق.
+  // وضعیت یک جاب گزارش پس‌زمینه (راوند ۳۶: PDF؛ راوند ۳۷: CSV):
+  // پیشرفت + آماده/ناموفق.
   getReportJob(jobId: string): Observable<ReportJob> {
     return this.http.get<ReportJob>(`${this.base}/reports/jobs/${jobId}`);
+  }
+
+  // همان گزارش چت را به CSV بده (راوند ۳۷) — جواب همیشه JSON است:
+  // گزارش کوچک ۲۰۰ با جاب ready + file_url؛ گزارش بزرگ ۲۰۲ با جاب.
+  // (برخلاف PDF که بایت برمی‌گرداند — CSV همیشه لینک مستقیم است.)
+  downloadReportCsv(spec: ReportSpec): Observable<HttpResponse<ReportJob>> {
+    return this.http.post<ReportJob>(`${this.base}/reports/csv`, spec, {
+      observe: 'response',
+    });
   }
 
   // لینک مستقیم فایل PDF تمام‌شده یک جاب (راوند ۳۶) — URL واقعی روی

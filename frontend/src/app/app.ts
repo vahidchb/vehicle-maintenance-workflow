@@ -30,6 +30,10 @@ interface ChatMessage {
   // دانلود جاب می‌شود و پیشرفت/آماده‌بودنش همین‌جا نگه داشته می‌شود؛
   // دکمه سربرگ هم از همین می‌خواند (آخرین پیام دارای گزارش).
   reportJob?: ReportJob;
+  // جاب CSV همین پیام (راوند ۳۷) — مثل reportJob ولی برای دانلود
+  // CSV؛ خطایش هم جدا است تا دانلود PDF و CSV همدیگر را پاک نکنند.
+  csvJob?: ReportJob;
+  csvError?: string;
 }
 
 // یک گروه از سوابق یک خودرو، برای مودال گاراژ
@@ -282,6 +286,10 @@ export class App {
   // را از همین می‌خواند (جاب روی همان پیام ذخیره می‌شود).
   latestChatReportJob = computed(() => this.latestChatReport()?.reportJob);
   latestArticleReportJob = computed(() => this.latestArticleReport()?.reportJob);
+  // راوند ۳۷: جاب CSV آخرین گزارش هر چت — دکمه «دانلود CSV» سربرگ
+  // از همین می‌خواند (مثل جاب PDF، ولی برای CSV).
+  latestChatCsvJob = computed(() => this.latestChatReport()?.csvJob);
+  latestArticleCsvJob = computed(() => this.latestArticleReport()?.csvJob);
 
   // --- مودال تایید درخواست تعمیراتی ---
   pendingConfirmation = signal<PendingConfirmation | null>(null);
@@ -553,13 +561,59 @@ export class App {
     this.startReportDownload(spec, setHeaderError, setReportJob);
   }
 
+  // راوند ۳۷: دانلود CSV همان گزارشی که بات نشان داده (دکمه زیر پیام).
+  // مثل downloadReport ولی برای CSV — جاب و خطای CSV جدا از PDF است.
+  downloadReportCsv(msg: ChatMessage) {
+    const spec = msg.report;
+    if (!spec || this.reportDownloading()) return;
+    const inMain = this.messages().includes(msg);
+    const setCsvError = (text: string | undefined) => {
+      const update = (list: ChatMessage[]) =>
+        list.map((m) => (m === msg ? { ...m, csvError: text } : m));
+      if (inMain) this.messages.update(update);
+      else this.articleMessages.update(update);
+    };
+    const setCsvJob = (job: ReportJob | undefined) => {
+      const update = (list: ChatMessage[]) =>
+        list.map((m) => (m.report === spec ? { ...m, csvJob: job } : m));
+      if (inMain) this.messages.update(update);
+      else this.articleMessages.update(update);
+    };
+    this.startCsvDownload(spec, setCsvError, setCsvJob);
+  }
+
+  // راوند ۳۷: دانلود CSV آخرین گزارش از دکمه سربرگ چت (مثل
+  // downloadLatestReport ولی برای CSV؛ خطا زیر همان دکمه سربرگ).
+  downloadLatestCsv() {
+    const inArticles = this.view() === 'articles';
+    const msg = inArticles ? this.latestArticleReport() : this.latestChatReport();
+    const spec = msg?.report;
+    if (!spec || !msg || this.reportDownloading()) return;
+    const setHeaderError = (text: string | undefined) => {
+      if (inArticles) this.articleHeaderReportError.set(text ?? '');
+      else this.headerReportError.set(text ?? '');
+    };
+    const setCsvJob = (job: ReportJob | undefined) => {
+      const update = (list: ChatMessage[]) =>
+        list.map((m) => (m.report === spec ? { ...m, csvJob: job } : m));
+      if (inArticles) this.articleMessages.update(update);
+      else this.messages.update(update);
+    };
+    this.startCsvDownload(spec, setHeaderError, setCsvJob);
+  }
+
   // متن پیشرفت جاب زیر دکمه (راوند ۳۶): «در حال ساخت… 12,000 از
   // 63,000 ردیف — 45 ثانیه». ارقام لاتین با جداکننده هزارگان، مثل
   // برچسب «63,000 ردیف» خود چت.
+  // راوند ۳۷: وضعیت preparing یعنی ورکر هنوز دارد ایمپورت/استارت
+  // می‌کند — هنوز ردیفی ساخته نشده؛ فقط «در حال آماده‌سازی…» نشان بده.
   reportJobProgressText(job: ReportJob): string {
+    const secs = Math.round(job.elapsed_seconds);
+    if (job.status === 'preparing') {
+      return `در حال آماده‌سازی… — ${secs} ثانیه`;
+    }
     const done = job.rows_rendered.toLocaleString('en-US');
     const total = job.total.toLocaleString('en-US');
-    const secs = Math.round(job.elapsed_seconds);
     return `در حال ساخت… ${done} از ${total} ردیف — ${secs} ثانیه`;
   }
 
@@ -635,8 +689,44 @@ export class App {
     });
   }
 
-  // پیشرفت یک جاب PDF را هر یک ثانیه بپرس تا ready یا failed شود
-  // (راوند ۳۶). وقتی آماده شد، دکمه تبدیل به لینک مستقیم فایل می‌شود؛
+  // بدنه مشترک دانلود CSV (راوند ۳۷): برخلاف PDF، جواب همیشه JSON
+  // است — گزارش کوچک ۲۰۰ با جاب ready + file_url (فایل همان‌جا
+  // نوشته شده، لینک مستقیم سرور)؛ گزارش بزرگ ۲۰۲ با جاب و poll
+  // پیشرفت تا وقتی آماده شود (مثل PDF، با همان pollReportJob).
+  // هیچ blobای در کار نیست — IDM لینک مستقیم را می‌گیرد.
+  private startCsvDownload(spec: ReportSpec, setError: (text: string | undefined) => void, setJob: (job: ReportJob | undefined) => void) {
+    this.reportDownloading.set(true);
+    setError(undefined);
+    setJob(undefined);
+    this.api.downloadReportCsv(spec).subscribe({
+      next: (res) => {
+        const job = res.body as ReportJob | null;
+        if (!job || !job.job_id) {
+          setError('ساخت CSV ناموفق بود.');
+          this.reportDownloading.set(false);
+          return;
+        }
+        setJob(job);
+        if (job.status === 'ready') {
+          setError(undefined);
+          this.reportDownloading.set(false);
+        } else {
+          this.pollReportJob(job.job_id, setJob, setError);
+        }
+      },
+      error: (err) => {
+        if (err?.status === 0) {
+          setError('سرور در دسترس نیست (بک‌اند خاموش یا در حال ری‌استارت است) — دوباره تلاش کن.');
+        } else {
+          setError(err?.error?.detail || 'ساخت CSV ناموفق بود.');
+        }
+        this.reportDownloading.set(false);
+      },
+    });
+  }
+
+  // پیشرفت یک جاب گزارش (PDF یا CSV) را هر یک ثانیه بپرس تا ready یا failed شود
+  // (راوند ۳۶؛ راوند ۳۷ برای CSV هم همین را صدا می‌زند).
   // وقتی ناموفق شد، دلیلش زیر همان دکمه می‌آید. اگر وسط poll سرور
   // جواب ندهد (وضعیت ۰)، poll می‌ایستد و خطای «سرور در دسترس نیست»
   // می‌آید — کاربر با یک کلیک دوباره دانلود را می‌زند (جاب تازه).

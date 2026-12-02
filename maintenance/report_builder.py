@@ -13,7 +13,29 @@ JOIN و SQL درست برای مدل ضعیف خطاپذیر است. پس این
 
 import sqlite3
 
-from . import db, query_log, query_optimizer
+from . import db, query_log
+
+# ایمپورت تنبل بهینه‌ساز (راوند ۳۷ — باگ spawn ویندوز): query_optimizer
+# در زنجیره‌اش llm و openai را می‌کشد (ایمپورت سنگین، چند ثانیه
+# سکوت)؛ اگر report_builder آن را در سطح ماژول ایمپورت کند، هر ورکر
+# spawn (ویندوز: فرزند کل زنجیره ماژول را از نو ایمپورت می‌کند) پیش
+# از اینکه بتواند sidecar را به «rendering» ببرد، ثانیه‌ها سکوت
+# می‌کند — و کاربر فکر می‌کند هنگ کرده و Ctrl+C می‌زند که کل بک‌اند
+# را می‌کشد. پس بهینه‌ساز فقط همان‌جا که لازم است ایمپورت می‌شود
+# (تابع _optimizer، با کش) — ایمپورتِ ماژولِ ورکر دیگر openai را
+# نمی‌کشد و در ~۱ ثانیه یا کمتر تمام می‌شود. مسیر درون‌پروسه‌ای
+# (چت/COUNT) رفتارش عین قبل است: اولین _optimized_core همان ایمپورت
+# را می‌کند و کشِ بازبینی query_optimizer هم سر جایش است.
+_optimizer_module = None
+
+
+def _optimizer():
+    """ماژول query_optimizer را با ایمپورت تنبل بده (کش‌شده)."""
+    global _optimizer_module
+    if _optimizer_module is None:
+        from . import query_optimizer
+        _optimizer_module = query_optimizer
+    return _optimizer_module
 from .dates import normalize_shamsi_date
 
 # ارقام فارسی/عربی به لاتین — همان جدول tool_select است، اینجا تکرار شده
@@ -352,7 +374,7 @@ def _optimized_core(spec: dict) -> tuple[str, list, str]:
     view = _view(spec["entity"])
     core_sql, params = _core_sql(spec, view["sql"])
     columns = [c["key"] for c in view["columns"]]
-    info = query_optimizer.optimize(core_sql, columns, params)
+    info = _optimizer().optimize(core_sql, columns, params)
     return info["sql"], params, core_sql
 
 
@@ -381,7 +403,7 @@ def _run_count(core_sql: str, params: list, original_core: str) -> int:
                 tuple(params)).fetchone()[0]
     except sqlite3.Error as exc:
         reason = f"خطای اجرا در COUNT: {exc}"
-        query_optimizer.mark_failed(original_core, reason)
+        _optimizer().mark_failed(original_core, reason)
         _log_execution_fallback(original_core, core_sql, reason)
         with db.connect() as conn:
             return conn.execute(
@@ -432,11 +454,57 @@ def iter_report_rows(spec: dict, chunk_size: int = 500):
         rows = _fetch_rows(core_sql, params, order_sql)
     except sqlite3.Error as exc:
         reason = f"خطای اجرا در ردیف‌ها: {exc}"
-        query_optimizer.mark_failed(original_core, reason)
+        _optimizer().mark_failed(original_core, reason)
         _log_execution_fallback(original_core, core_sql, reason)
         rows = _fetch_rows(original_core, params, order_sql)
     for start in range(0, len(rows), chunk_size):
         yield rows[start:start + chunk_size]
+
+
+def _execute_with_fallback(conn, core_sql, original_core, params, order_sql):
+    """کوئری هسته را اجرا کن؛ اگر نسخه بهینه خطا داد، به اصلی برگرد.
+
+    مثل _fetch_rows ولی برای کرسرِ باز: خطا معمولا موقع execute یا
+    اولین fetch می‌آید، پس برگشت فقط همان‌جا معنا دارد — بعد از
+    اینکه اولین دسته ردیف بیرون رفت، دیگر نمی‌شود از اول شروع کرد.
+    """
+    try:
+        return conn.execute(f"{core_sql} {order_sql}", tuple(params))
+    except sqlite3.Error as exc:
+        reason = f"خطای اجرا در ردیف‌ها: {exc}"
+        _optimizer().mark_failed(original_core, reason)
+        _log_execution_fallback(original_core, core_sql, reason)
+        return conn.execute(f"{original_core} {order_sql}", tuple(params))
+
+
+def iter_report_rows_streaming(spec: dict, chunk_size: int = 1000):
+    """همه ردیف‌های مطابق را دسته‌دسته بده — با کرسرِ باز، بدون fetchall.
+
+    برخلاف iter_report_rows که همه ردیف‌ها را یک‌جا می‌خواند و بعد
+    دسته می‌دهد، اینجا اتصال تا پایان تکرار باز می‌ماند و ردیف‌ها با
+    fetchmany می‌آیند؛ حافظه با تعداد ردیف رشد نمی‌کند (فقط یک دسته
+    در حافظه است). برای CSV بزرگ (۵۰۰ هزار ردیف ≈ ۷۰۰MB دیکشنری با
+    fetchall) همین تفاوت است.
+
+    هشدار — فقط در پروسه ورکر (راوند ۳۶/۳۷): db.connect() قفل سراسری
+    RLock را تا وقتی اتصال باز است نگه می‌دارد؛ اگر این ژنراتور در
+    پروسه اصلی بک‌اند مصرف شود، چت و گریدها تا پایان استریم قفل
+    می‌مانند (همان خانواده هنگ راند ۲۹). مسیر همگام (sync) در api.py
+    فقط iter_report_rows را با سقف ۲۰۰۰ ردیف صدا می‌زند؛ بالای آن،
+    جاب پس‌زمینه در ورکر جدا استریم می‌کند.
+    """
+    spec = normalize_spec(spec, cap_limit=False)
+    core_sql, params, original_core = _optimized_core(spec)
+    order_sql = _order_sql(spec)
+    with db.connect() as conn:
+        cursor = _execute_with_fallback(
+            conn, core_sql, original_core, params, order_sql)
+        columns = [d[0] for d in cursor.description] if cursor.description else []
+        while True:
+            batch = cursor.fetchmany(chunk_size)
+            if not batch:
+                break
+            yield [dict(zip(columns, row)) for row in batch]
 
 
 def build_report_summary(spec: dict) -> dict:

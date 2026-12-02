@@ -288,7 +288,7 @@
           @if (latestChatReportJob(); as job) {
             @if (job.status === 'ready' && job.file_url) {
               <a class="report-download" [href]="reportJobFileUrl(job.job_id)" download>⬇ دانلود آخرین گزارش</a>
-            } @else if (job.status === 'queued' || job.status === 'rendering') {
+            } @else if (job.status === 'preparing' || job.status === 'rendering') {
               <button class="report-download" type="button" disabled>⬇ دانلود آخرین گزارش</button>
               <div class="report-progress">{{ reportJobProgressText(job) }}</div>
             } @else {
@@ -296,6 +296,19 @@
             }
           } @else {
             <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestReport()">⬇ دانلود آخرین گزارش</button>
+          }
+          <!-- راوند ۳۷: دکمه CSV سربرگ — همان آخرین گزارش، فرمت CSV. -->
+          @if (latestChatCsvJob(); as csvJob) {
+            @if (csvJob.status === 'ready' && csvJob.file_url) {
+              <a class="report-download" [href]="reportJobFileUrl(csvJob.job_id)" download>⬇ دانلود CSV</a>
+            } @else if (csvJob.status === 'preparing' || csvJob.status === 'rendering') {
+              <button class="report-download" type="button" disabled>⬇ دانلود CSV</button>
+              <div class="report-progress">{{ reportJobProgressText(csvJob) }}</div>
+            } @else {
+              <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestCsv()">⬇ دانلود CSV</button>
+            }
+          } @else {
+            <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestCsv()">⬇ دانلود CSV</button>
           }
           @if (headerReportError()) {
             <div class="report-error">⚠ {{ headerReportError() }}</div>
@@ -317,11 +330,23 @@
                 } @else {
                   <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReport(msg)">⬇ دانلود PDF گزارش</button>
                 }
-                @if (msg.reportJob && (msg.reportJob.status === 'queued' || msg.reportJob.status === 'rendering')) {
+                @if (msg.reportJob && (msg.reportJob.status === 'preparing' || msg.reportJob.status === 'rendering')) {
                   <div class="report-progress">{{ reportJobProgressText(msg.reportJob) }}</div>
                 }
                 @if (msg.reportError) {
                   <div class="report-error">⚠ {{ msg.reportError }}</div>
+                }
+                <!-- راوند ۳۷: دکمه CSV کنار PDF — همان spec، فرمت CSV. -->
+                @if (msg.csvJob?.status === 'ready' && msg.csvJob?.file_url) {
+                  <a class="report-download" [href]="reportJobFileUrl(msg.csvJob!.job_id)" download>⬇ دانلود CSV</a>
+                } @else {
+                  <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReportCsv(msg)">⬇ دانلود CSV</button>
+                }
+                @if (msg.csvJob && (msg.csvJob.status === 'preparing' || msg.csvJob.status === 'rendering')) {
+                  <div class="report-progress">{{ reportJobProgressText(msg.csvJob) }}</div>
+                }
+                @if (msg.csvError) {
+                  <div class="report-error">⚠ {{ msg.csvError }}</div>
                 }
               }
             </div>
@@ -361,7 +386,7 @@
           @if (latestArticleReportJob(); as job) {
             @if (job.status === 'ready' && job.file_url) {
               <a class="report-download" [href]="reportJobFileUrl(job.job_id)" download>⬇ دانلود آخرین گزارش</a>
-            } @else if (job.status === 'queued' || job.status === 'rendering') {
+            } @else if (job.status === 'preparing' || job.status === 'rendering') {
               <button class="report-download" type="button" disabled>⬇ دانلود آخرین گزارش</button>
               <div class="report-progress">{{ reportJobProgressText(job) }}</div>
             } @else {
@@ -369,6 +394,19 @@
             }
           } @else {
             <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestReport()">⬇ دانلود آخرین گزارش</button>
+          }
+          <!-- راوند ۳۷: دکمه CSV سربرگ — همان آخرین گزارش، فرمت CSV. -->
+          @if (latestArticleCsvJob(); as csvJob) {
+            @if (csvJob.status === 'ready' && csvJob.file_url) {
+              <a class="report-download" [href]="reportJobFileUrl(csvJob.job_id)" download>⬇ دانلود CSV</a>
+            } @else if (csvJob.status === 'preparing' || csvJob.status === 'rendering') {
+              <button class="report-download" type="button" disabled>⬇ دانلود CSV</button>
+              <div class="report-progress">{{ reportJobProgressText(csvJob) }}</div>
+            } @else {
+              <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestCsv()">⬇ دانلود CSV</button>
+            }
+          } @else {
+            <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestCsv()">⬇ دانلود CSV</button>
           }
           @if (articleHeaderReportError()) {
             <div class="report-error">⚠ {{ articleHeaderReportError() }}</div>
@@ -390,11 +428,23 @@
                 } @else {
                   <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReport(msg)">⬇ دانلود PDF گزارش</button>
                 }
-                @if (msg.reportJob && (msg.reportJob.status === 'queued' || msg.reportJob.status === 'rendering')) {
+                @if (msg.reportJob && (msg.reportJob.status === 'preparing' || msg.reportJob.status === 'rendering')) {
                   <div class="report-progress">{{ reportJobProgressText(msg.reportJob) }}</div>
                 }
                 @if (msg.reportError) {
                   <div class="report-error">⚠ {{ msg.reportError }}</div>
+                }
+                <!-- راوند ۳۷: دکمه CSV کنار PDF — همان spec، فرمت CSV. -->
+                @if (msg.csvJob?.status === 'ready' && msg.csvJob?.file_url) {
+                  <a class="report-download" [href]="reportJobFileUrl(msg.csvJob!.job_id)" download>⬇ دانلود CSV</a>
+                } @else {
+                  <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReportCsv(msg)">⬇ دانلود CSV</button>
+                }
+                @if (msg.csvJob && (msg.csvJob.status === 'preparing' || msg.csvJob.status === 'rendering')) {
+                  <div class="report-progress">{{ reportJobProgressText(msg.csvJob) }}</div>
+                }
+                @if (msg.csvError) {
+                  <div class="report-error">⚠ {{ msg.csvError }}</div>
                 }
               }
             </div>

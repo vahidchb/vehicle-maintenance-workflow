@@ -1,20 +1,26 @@
-"""جاب‌های پس‌زمینه ساخت PDF گزارش (راوند ۳۶).
+"""جاب‌های پس‌زمینه ساخت گزارش (راوند ۳۶: PDF؛ راوند ۳۷: CSV).
 
 چرا این فایل هست: رندر PDF بزرگ (۶۳ هزار ردیف) در پروسه بک‌اند،
 همان پروسه را کشت («سیستم کرش کرده بود») و دانلود با خطای وضعیت ۰
-(«سرور در دسترس نیست») مرد. اینجا رندر در یک پروسه جدا (ورکر
+(«سرور در دسترس نیست») مرد. اینجا ساخت گزارش در یک پروسه جدا (ورکر
 multiprocessing با start method برابر spawn) انجام می‌شود؛ اگر ورکر
 بمیرد (OOM، اکسپشن، kill)، بک‌اند زنده می‌ماند، چت جواب می‌دهد و جاب
-«ناموفق» می‌شود با دلیل — نه اینکه کل سیستم بیفتد.
+«ناموفق» می‌شود با دلیل — نه اینکه کل سیستم بیفتد. CSV هم همین جاب
+را دارد (راوند ۳۷) چون CSV بزرگ هم نباید چت را قفل کند.
 
 طرح:
 - هر جاب یک sidecar فایل JSON دارد (`data/report-jobs/<uuid>.json`) و
-  خروجی‌اش `data/report-jobs/<uuid>.pdf` است. sidecar تنها منبع حقیقت
-  است (نه dict در حافظه): وضعیت، پیشرفت (ردیف‌های ساخته‌شده)، PID
-  ورکر، خطا. فایل PDF با لینک مستقیم سرور داده می‌شود
-  (`GET /api/reports/jobs/<id>/file`) — نه blob؛ IDM نمی‌تواند blob
-  بگیرد («connecting to server» برای همیشه) ولی URL واقعی را می‌گیرد
-  و resume هم دارد.
+  خروجی‌اش `data/report-jobs/<uuid>.pdf` یا `<uuid>.csv` است. sidecar
+  تنها منبع حقیقت است (نه dict در حافظه): وضعیت، پیشرفت (ردیف‌های
+  ساخته‌شده)، PID ورکر، خطا، فرمت (pdf/csv). فایل با لینک مستقیم
+  سرور داده می‌شود (`GET /api/reports/jobs/<id>/file`) — نه blob؛
+  IDM نمی‌تواند blob بگیرد («connecting to server» برای همیشه) ولی
+  URL واقعی را می‌گیرد و resume هم دارد.
+- وضعیت‌ها: preparing (جاب ساخته شده، ورکر هنوز استارت نخورده یا
+  دارد ایمپورت می‌کند — راوند ۳۷: به‌جای queued قدیمی، تا هیچ‌وقت
+  پنجره سکوت نباشد؛ کاربر از ثانیه صفر «در حال آماده‌سازی…» را
+  می‌بیند) → rendering (ورکر شروع کرده؛ اولین کارش همین به‌روزرسانی
+  sidecar است، پیش از ایمپورت سنگین pdf_report) → ready | failed.
 - ورکر daemon است: با خاموش/ری‌استارت بک‌اند می‌میرد؛ جابِ در حال اجرا
   در poll بعدی «ناموفق» می‌شود با دلیل روشن («دوباره دانلود را بزن»).
   جابِ تمام‌شده (ready) فایلش روی دیسک است و بعد از ری‌استارت هم
@@ -26,8 +32,10 @@ multiprocessing با start method برابر spawn) انجام می‌شود؛ �
   موقع poll و موقع استارت بک‌اند). شناسه جاب uuid4 است — برای استفاده
   محلی به‌اندازه کافی حدس‌ناپذیر است.
 - آستانه مسیر فوری: INSTANT_MAX_ROWS = 2000 — گزارش‌های کوچک‌تر
-  همان‌جا در همان درخواست ساخته می‌شوند (مثل قبل)؛ بزرگ‌ترها جاب
-  می‌شوند. توجیه عدد در LEARN_FA §45 است.
+  همان‌جا در همان درخواست ساخته می‌شوند (PDF مثل قبل با blob؛ CSV
+  کوچک به‌صورت فایل ready در همان درخواست نوشته می‌شود تا لینک
+  مستقیم داشته باشد — راوند ۳۷)؛ بزرگ‌ترها جاب می‌شوند. توجیه عدد
+  در LEARN_FA §45 (برای PDF) و §46 (برای CSV) است.
 """
 
 import json
@@ -71,6 +79,15 @@ def _pdf_path(job_id: str) -> Path:
     return JOBS_DIR / f"{job_id}.pdf"
 
 
+def _csv_path(job_id: str) -> Path:
+    return JOBS_DIR / f"{job_id}.csv"
+
+
+def _job_file_path(job_id: str, fmt: str) -> Path:
+    """مسیر فایل خروجی جاب بر اساس فرمتش (pdf/csv)."""
+    return _csv_path(job_id) if fmt == "csv" else _pdf_path(job_id)
+
+
 def _read_sidecar(job_id: str) -> dict | None:
     try:
         return json.loads(_sidecar_path(job_id).read_text(encoding="utf-8"))
@@ -103,6 +120,7 @@ def _public_status(data: dict) -> dict:
     return {
         "job_id": job_id,
         "status": data["status"],
+        "format": data.get("format", "pdf"),
         "entity": data.get("entity"),
         "title": data.get("title"),
         "total": data.get("total"),
@@ -166,9 +184,13 @@ def _render_job_worker(job_id: str, spec: dict, total: int,
     در پروسه spawn اجرا می‌شود (تازه ایمپورت می‌شود، هیچ قفل یا اتصال
     پروسه پدر را به ارث نمی‌برد). هر اکسپشنی اینجا بگیرد، فقط همین
     جاب «ناموفق» می‌شود؛ بک‌اند اصلا خبر نمی‌شود جز از روی sidecar.
-    """
-    from . import pdf_report
 
+    ترتیب عمدی است (راوند ۳۷ — باگ سکوت ویندوز): اولین کار، بردن
+    sidecar به «rendering» است — پیش از ایمپورت سنگین pdf_report و
+    پیش از اینکه _optimized_core بهینه‌ساز (و زنجیره openai) را لود
+    کند؛ پس کاربر از ثانیه صفر پیشرفت می‌بیند و دیگر دلیلی ندارد
+    وسط ایمپورت Ctrl+C بزند.
+    """
     # ورکر در پروسه تازه ایمپورت شده؛ JOBS_DIR سراسری را روی همان
     # پوشه‌ای بگذار که پدر داده (در تست‌ها پوشه موقت است، وگرنه
     # sidecar را در جای پیش‌فرض می‌نوشت و پدر هیچ‌وقت آماده‌شدن را
@@ -184,6 +206,8 @@ def _render_job_worker(job_id: str, spec: dict, total: int,
 
     try:
         _update_sidecar(job_id, status="rendering", pid=os.getpid())
+        from . import pdf_report
+
         data = pdf_report.make_pdf_streaming(
             spec, total=total, fonts_dir=fonts_dir, progress_cb=progress)
         tmp_pdf = jobs_dir_path / f"{job_id}.pdf.tmp"
@@ -195,12 +219,65 @@ def _render_job_worker(job_id: str, spec: dict, total: int,
                         error=f"ساخت PDF ناموفق بود: {exc}")
 
 
-def create_job(spec: dict, total: int, fonts_dir: str | None = None) -> dict:
+def _csv_job_worker(job_id: str, spec: dict, total: int,
+                    db_path: str, jobs_dir: str) -> None:
+    """ورکر جدا: CSV را بساز و sidecar را به‌روز کن (راوند ۳۷).
+
+    مثل ورکر PDF ولی استریم واقعی: ردیف‌ها دسته‌دسته از کرسر باز
+    می‌آیند (iter_report_rows_streaming) و همان‌جا در فایل نوشته
+    می‌شوند — حافظه ورکر با تعداد ردیف رشد نمی‌کند (۵۰ هزار ردیف:
+    پیک ~۵۳MB؛ با fetchall ‏~۹۲MB؛ ۵۰۰ هزار ردیف با fetchall
+    ~۵۰۰MB+ می‌شد). ترتیب مثل ورکر PDF است: اول sidecar به
+    «rendering»، بعد نوشتن — تا پنجره سکوت نباشد.
+    """
+    from . import csv_report
+
+    global JOBS_DIR
+    JOBS_DIR = Path(jobs_dir)
+    jobs_dir_path = Path(jobs_dir)
+    store.set_db_path(db_path)
+
+    def progress(rows_written: int, total_rows: int) -> None:
+        _update_sidecar(job_id, status="rendering",
+                        rows_rendered=rows_written)
+
+    try:
+        _update_sidecar(job_id, status="rendering", pid=os.getpid())
+        tmp_csv = jobs_dir_path / f"{job_id}.csv.tmp"
+        with open(tmp_csv, "wb") as f:
+            written = csv_report.write_csv(
+                spec, total, f, progress_cb=progress)
+        os.replace(tmp_csv, jobs_dir_path / f"{job_id}.csv")
+        _update_sidecar(job_id, status="ready", rows_rendered=written)
+    except Exception as exc:  # noqa: BLE001 — دلیلش در sidecar می‌رود
+        _update_sidecar(job_id, status="failed",
+                        error=f"ساخت CSV ناموفق بود: {exc}")
+
+
+def _job_filename(fmt: str, spec: dict) -> str:
+    """اسم فایل خروجی جاب بر اساس فرمتش."""
+    if fmt == "csv":
+        from . import csv_report
+        return csv_report.csv_filename(spec)
+    title = report_builder.view_info(spec["entity"])["title"]
+    return f"گزارش-{title}-{today_shamsi()}.pdf"
+
+
+def create_job(spec: dict, total: int, fmt: str = "pdf",
+               fonts_dir: str | None = None) -> dict:
     """یک جاب بساز و ورکرش را استارت کن؛ فورا وضعیت را برگردان.
 
+    وضعیت اول «preparing» است (راوند ۳۷ — به‌جای «queued» قدیمی):
+    ورکر هنوز استارت نخورده یا دارد ایمپورت می‌کند، ولی کاربر از
+    همان ثانیه صفر «در حال آماده‌سازی…» را می‌بیند و هیچ پنجره
+    سکوتی نیست که فکر کند هنگ کرده است. ورکر با اولین کارش sidecar
+    را به «rendering» می‌برد.
+    fmt برابر «pdf» یا «csv» است (پیش‌فرض pdf — رفتار راند ۳۶ عینا).
     fonts_dir فقط برای تست است (فونت خراب → ورکر ناموفق می‌شود)؛
     در کار عادی همیشه فونت‌های data/fonts استفاده می‌شوند.
     """
+    if fmt not in ("pdf", "csv"):
+        raise ValueError(f"فرمت جاب باید pdf یا csv باشد، نه «{fmt}».")
     _reap_finished_workers()
     cleanup_report_jobs()
     job_id = str(uuid.uuid4())
@@ -208,10 +285,11 @@ def create_job(spec: dict, total: int, fonts_dir: str | None = None) -> dict:
     now = time.time()
     _write_sidecar(job_id, {
         "job_id": job_id,
-        "status": "queued",
+        "status": "preparing",
+        "format": fmt,
         "entity": spec["entity"],
         "title": title,
-        "filename": f"گزارش-{title}-{today_shamsi()}.pdf",
+        "filename": _job_filename(fmt, spec),
         "total": total,
         "rows_rendered": 0,
         "started_at": now,
@@ -220,14 +298,65 @@ def create_job(spec: dict, total: int, fonts_dir: str | None = None) -> dict:
         "error": None,
     })
     ctx = multiprocessing.get_context("spawn")
-    proc = ctx.Process(
-        target=_render_job_worker,
-        args=(job_id, spec, total, str(store.get_db_path()),
-              fonts_dir if fonts_dir is not None else str(_FONTS_DIR),
-              str(JOBS_DIR)),
-        daemon=True)
+    if fmt == "csv":
+        target, args = _csv_job_worker, (
+            job_id, spec, total, str(store.get_db_path()), str(JOBS_DIR))
+    else:
+        target, args = _render_job_worker, (
+            job_id, spec, total, str(store.get_db_path()),
+            fonts_dir if fonts_dir is not None else str(_FONTS_DIR),
+            str(JOBS_DIR))
+    proc = ctx.Process(target=target, args=args, daemon=True)
     proc.start()
     _update_sidecar(job_id, pid=proc.pid)
+    return _public_status(_read_sidecar(job_id))
+
+
+def create_ready_csv_job(spec: dict, total: int) -> dict:
+    """یک جاب CSV آماده بساز — مسیر فوری گزارش کوچک (راوند ۳۷).
+
+    CSV کوچک (≤ INSTANT_MAX_ROWS) در همان درخواست، در همین پروسه،
+    نوشته می‌شود — fetchall با سقف ۲۰۰۰ ردیف (~۳MB) و RLock فقط
+    همان مدت کوتاهِ خواندن نگه داشته می‌شود (مثل PDF فوری راند ۳۶).
+    فایل فورا روی دیسک است و sidecar از اول «ready» است، پس جواب
+    API یک لینک مستقیم سرور است (نه blob — فرانت‌اند همان لینک را
+    باز می‌کند). اگر نوشتن خطا داد، sidecar اصلا ساخته نمی‌شود و
+    خطا به صدا زننده برمی‌گردد.
+    """
+    from . import csv_report
+
+    _reap_finished_workers()
+    cleanup_report_jobs()
+    job_id = str(uuid.uuid4())
+    title = report_builder.view_info(spec["entity"])["title"]
+    now = time.time()
+    tmp_csv = JOBS_DIR / f"{job_id}.csv.tmp"
+    JOBS_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        with open(tmp_csv, "wb") as f:
+            written = csv_report.write_csv(spec, total, f,
+                                           use_streaming=False)
+    except Exception:
+        try:
+            tmp_csv.unlink()
+        except OSError:
+            pass
+        raise
+    os.replace(tmp_csv, JOBS_DIR / f"{job_id}.csv")
+    _write_sidecar(job_id, {
+        "job_id": job_id,
+        "status": "ready",
+        "format": "csv",
+        "entity": spec["entity"],
+        "title": title,
+        "filename": csv_report.csv_filename(spec),
+        "total": total,
+        "rows_rendered": written,
+        "started_at": now,
+        "updated_at": now,
+        "pid": None,
+        "error": None,
+    })
     return _public_status(_read_sidecar(job_id))
 
 
@@ -243,7 +372,7 @@ def get_job_status(job_id: str) -> dict | None:
     if data is None:
         return None
     status = data["status"]
-    if status in ("queued", "rendering"):
+    if status in ("preparing", "rendering"):
         if not _pid_alive(data.get("pid")):
             data = _update_sidecar(
                 job_id, status="failed",
@@ -255,10 +384,11 @@ def get_job_status(job_id: str) -> dict | None:
                 job_id, status="failed",
                 error="ساخت گزارش متوقف شد — ورکر ۱۰ دقیقه پیشرفتی "
                       "نداشت. دوباره دانلود را بزن.")
-    elif status == "ready" and not _pdf_path(job_id).is_file():
+    elif status == "ready" and not _job_file_path(
+            job_id, data.get("format", "pdf")).is_file():
         data = _update_sidecar(
             job_id, status="failed",
-            error="فایل PDF گزارش پیدا نشد (شاید پاک شده باشد). "
+            error="فایل گزارش پیدا نشد (شاید پاک شده باشد). "
                   "دوباره دانلود را بزن.")
     if data is None:
         return None
@@ -266,16 +396,20 @@ def get_job_status(job_id: str) -> dict | None:
 
 
 def job_file(job_id: str) -> tuple[Path | None, str | None]:
-    """(مسیر PDF، اسم فایل برای دانلود) — فقط وقتی جاب ready است."""
+    """(مسیر فایل، اسم فایل برای دانلود) — فقط وقتی جاب ready است.
+
+    فرمت از sidecar می‌آید (pdf → ‎.pdf، csv → ‎.csv).
+    """
     if not _valid_job_id(job_id):
         return None, None
     data = _read_sidecar(job_id)
     if data is None or data.get("status") != "ready":
         return None, None
-    path = _pdf_path(job_id)
+    path = _job_file_path(job_id, data.get("format", "pdf"))
     if not path.is_file():
         return None, None
-    return path, data.get("filename") or f"report-{job_id[:8]}.pdf"
+    ext = "csv" if data.get("format") == "csv" else "pdf"
+    return path, data.get("filename") or f"report-{job_id[:8]}.{ext}"
 
 
 def cleanup_report_jobs(max_age_seconds: int = JOB_TTL_SECONDS) -> int:
@@ -296,11 +430,12 @@ def cleanup_report_jobs(max_age_seconds: int = JOB_TTL_SECONDS) -> int:
             age = now - data.get("updated_at", data.get("started_at", now))
         if age <= max_age_seconds:
             continue
-        if (data is not None and data.get("status") in ("queued", "rendering")
+        if (data is not None and data.get("status") in ("preparing", "rendering")
                 and _pid_alive(data.get("pid"))):
             continue
-        for path in (sidecar, _pdf_path(job_id),
+        for path in (sidecar, _pdf_path(job_id), _csv_path(job_id),
                      JOBS_DIR / f"{job_id}.pdf.tmp",
+                     JOBS_DIR / f"{job_id}.csv.tmp",
                      JOBS_DIR / f"{job_id}.json.tmp"):
             try:
                 if path.is_file():
@@ -308,12 +443,13 @@ def cleanup_report_jobs(max_age_seconds: int = JOB_TTL_SECONDS) -> int:
                     deleted += 1
             except OSError:
                 pass
-    # فایل‌های یتیم (PDF بدون sidecar) که قدیمی‌اند.
-    for pdf in list(JOBS_DIR.glob("*.pdf")) + list(JOBS_DIR.glob("*.pdf.tmp")):
-        if not _sidecar_path(pdf.name.split(".")[0]).is_file():
+    # فایل‌های یتیم (خروجی بدون sidecar) که قدیمی‌اند.
+    for out in (list(JOBS_DIR.glob("*.pdf")) + list(JOBS_DIR.glob("*.pdf.tmp"))
+                + list(JOBS_DIR.glob("*.csv")) + list(JOBS_DIR.glob("*.csv.tmp"))):
+        if not _sidecar_path(out.name.split(".")[0]).is_file():
             try:
-                if now - pdf.stat().st_mtime > max_age_seconds:
-                    pdf.unlink()
+                if now - out.stat().st_mtime > max_age_seconds:
+                    out.unlink()
                     deleted += 1
             except OSError:
                 pass
