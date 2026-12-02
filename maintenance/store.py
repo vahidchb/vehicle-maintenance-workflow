@@ -444,8 +444,29 @@ def get_vehicle(plate: str) -> dict | None:
     return record
 
 
+def has_equipment() -> bool:
+    """آیا حداقل یک تجهیز ثبت شده؟ — فقط برای چک «دیتابیس خالی است؟»
+
+    یک ردیف با LIMIT 1 می‌خواند (~۰ میلی‌ثانیه)؛ هرگز کل جدول را
+    نمی‌خواند. راوند ۳۹: قبلاً seed_demo_data با list_vehicles() این
+    چک را می‌کرد — یعنی خواندن همه تجهیزها + GROUP BY روی همه
+    ارزیابی‌ها — و هر استارت بک‌اند روی دیتابیس واقعی ~۱۰ ثانیه طول
+    می‌کشید (list_vehicles ‏۲۷۵۰ms + latest_readiness_by_plate ‏۷۵۴۷ms).
+    """
+    with db.connect() as conn:
+        row = conn.execute("SELECT 1 FROM equipment LIMIT 1").fetchone()
+    return row is not None
+
+
 def list_vehicles() -> list[dict]:
-    """همه تجهیزها را برگردان (به ترتیب ثبت) — نام یگان و آمادگی فعلی هم همراهش است."""
+    """همه تجهیزها را برگردان (به ترتیب ثبت) — نام یگان و آمادگی فعلی هم همراهش است.
+
+    هشدار: کل جدول تجهیز + GROUP BY روی کل جدول ارزیابی را می‌خواند؛
+    روی دیتابیس بزرگ کند است (روی ۵۰۰ هزار تجهیز ~۱۰ ثانیه). برای
+    گریدها از list_records_page، برای یک پلاک از get_vehicle، و برای
+    چک «دیتابیس خالی است؟» از has_equipment استفاده کن — این تابع فقط
+    برای تست‌ها و جاهای غیرحساس مانده است.
+    """
     with db.connect() as conn:
         rows = conn.execute(
             "SELECT e.*, u.name AS unit_name FROM equipment e "
