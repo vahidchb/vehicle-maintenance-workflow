@@ -796,20 +796,21 @@ export class App {
     }
   }
 
-  // ساعت ثبت پیام — اگر مال امروز است فقط ساعت (۱۴:۳۲)، وگرنه روز/ماه + ساعت
+  // ساعت ثبت پیام — اگر مال امروز است فقط ساعت با ثانیه (۱۴:۳۲:۰۵)، وگرنه روز/ماه + ساعت با ثانیه
   messageTime(ts: string | undefined): string {
     if (!ts) return '';
     const d = new Date(ts);
     if (isNaN(d.getTime())) return '';
     const hh = String(d.getHours()).padStart(2, '0');
     const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
     const now = new Date();
     const sameDay =
       d.getFullYear() === now.getFullYear() &&
       d.getMonth() === now.getMonth() &&
       d.getDate() === now.getDate();
-    if (sameDay) return `${hh}:${mm}`;
-    return `${d.getDate()}/${d.getMonth() + 1} ${hh}:${mm}`;
+    if (sameDay) return `${hh}:${mm}:${ss}`;
+    return `${d.getDate()}/${d.getMonth() + 1} ${hh}:${mm}:${ss}`;
   }
 
   // کلاس بج وضعیت، بر اساس مقدار فیلد status
