@@ -207,6 +207,15 @@ class LazyToolsTest(unittest.TestCase):
         names = self._names("جست‌وجوی خرابی‌های موتور")
         self.assertIn("search_evaluation", names)
 
+    def test_give_verbs_are_search_hints(self):
+        """«بده/بیاور/بگو» هم سرنخ جستجوست — «ارزیابی‌ها را بیاور»."""
+        names = self._names("ارزیابی ها را بیاور")
+        self.assertIn("search_evaluation", names)
+        self.assertIn("build_report", names)
+        names = self._names("خرابی های غیر عملیاتی را بده")
+        self.assertIn("search_evaluation", names)
+        self.assertEqual(len(names), 14)  # core ‏۸ + جستجو ۶
+
     def test_plate_plus_history_gets_stage_and_search(self):
         """«سوابق پلاک 123»: هم ابزار مرحله، هم جستجو."""
         names = self._names("سوابق پلاک 123 را بگو")
