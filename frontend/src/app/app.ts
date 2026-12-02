@@ -248,6 +248,11 @@ export class App {
   input = signal('');
   loading = signal(false);
   reportDownloading = signal(false);
+  // راوند ۳۵: خطای دانلود از دکمه سربرگ — زیر همان دکمه در سربرگ نشان
+  // داده می‌شود، چون دکمه سربرگ به هیچ پیامی وصل نیست (چت اصلی و سرچ
+  // مقاله هر کدام خطای خودشان را دارند).
+  headerReportError = signal('');
+  articleHeaderReportError = signal('');
   tokens = signal(0);
   maxTokens = signal(4000);
   sessionId: string | null = null;
@@ -261,6 +266,14 @@ export class App {
   articleTokens = signal(0);
   articleMaxTokens = signal(4000);
   articleSessionId: string | null = null;
+
+  // راوند ۳۵: آخرین پیام دارای گزارش در هر چت — دکمه سربرگ همین را
+  // دانلود می‌کند (آخرین گزارش، نه اولین)؛ اگر هیچ پیامی گزارش ندارد
+  // undefined است و دکمه سربرگ غیرفعال می‌ماند.
+  latestChatReport = computed(() =>
+    [...this.messages()].reverse().find((m) => m.report));
+  latestArticleReport = computed(() =>
+    [...this.articleMessages()].reverse().find((m) => m.report));
 
   // --- مودال تایید درخواست تعمیراتی ---
   pendingConfirmation = signal<PendingConfirmation | null>(null);
@@ -494,6 +507,30 @@ export class App {
       if (inMain) this.messages.update(update);
       else this.articleMessages.update(update);
     };
+    this.startReportDownload(spec, setReportError);
+  }
+
+  // راوند ۳۵: دانلود آخرین گزارش از دکمه سربرگ چت. دکمه زیر پیامِ
+  // گزارش ممکن است با اسکرول از دید برود، یا پیام بعدی («گزارشش کن»)
+  // اصلا دکمه نداشته باشد؛ دکمه سربرگ همیشه آخرین گزارش همین چت را
+  // دانلود می‌کند و هیچ‌وقت منقضی نمی‌شود (تا وقتی پیام‌ها در حافظه
+  // مرورگر هستند — با ریلود صفحه تاریخچه چت پاک می‌شود). خطا زیر همان
+  // دکمه در سربرگ نشان داده می‌شود، چون به هیچ پیامی وصل نیست.
+  downloadLatestReport() {
+    const inArticles = this.view() === 'articles';
+    const msg = inArticles ? this.latestArticleReport() : this.latestChatReport();
+    const spec = msg?.report;
+    if (!spec || this.reportDownloading()) return;
+    const setHeaderError = (text: string | undefined) => {
+      if (inArticles) this.articleHeaderReportError.set(text ?? '');
+      else this.headerReportError.set(text ?? '');
+    };
+    this.startReportDownload(spec, setHeaderError);
+  }
+
+  // بدنه مشترک دانلود PDF: spec گزارش + تابعی که خطا را کجا بنویسد
+  // (زیر دکمه پیام، یا زیر دکمه سربرگ) را می‌گیرد.
+  private startReportDownload(spec: ReportSpec, setError: (text: string | undefined) => void) {
     this.reportDownloading.set(true);
     this.api.downloadReportPdf(spec).subscribe({
       next: (res) => {
@@ -508,14 +545,14 @@ export class App {
         // revoke را فوری صدا نزن: دانلود blob ناهمگام است و revoke فوری
         // می‌تواند دانلود (مخصوصا PDFهای بزرگ واترمارک‌دار) را خراب کند.
         setTimeout(() => URL.revokeObjectURL(url), 1000);
-        setReportError(undefined);
+        setError(undefined);
         this.reportDownloading.set(false);
       },
       error: (err) => {
         // خطای ۴۰۰ بدنه‌اش JSON است ولی چون جواب blob خواسته شده،
         // خطا هم به‌صورت Blob می‌رسد — اول متنش را بخوان.
         const fail = (detail: string) => {
-          setReportError(detail);
+          setError(detail);
           this.reportDownloading.set(false);
         };
         if (err?.error instanceof Blob) {

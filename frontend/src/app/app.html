@@ -280,6 +280,13 @@
             <div class="token-fill" [style.width.%]="tokenPercent()"></div>
           </div>
           <p class="tokens">توکن‌ها: {{ tokens() }} از {{ maxTokens() }}</p>
+          <!-- راوند ۳۵: دکمه همیشه‌ی دانلود آخرین گزارش — زیر پیامِ گزارش
+               ممکن است با اسکرول از دید برود یا پیام بعدی دکمه نداشته باشد؛
+               این دکمه همیشه هست و آخرین گزارش همین چت را دانلود می‌کند. -->
+          <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestReport()">⬇ دانلود آخرین گزارش</button>
+          @if (headerReportError()) {
+            <div class="report-error">⚠ {{ headerReportError() }}</div>
+          }
         </header>
 
         <div class="messages">
@@ -328,6 +335,11 @@
             <div class="token-fill" [style.width.%]="articleTokenPercent()"></div>
           </div>
           <p class="tokens">توکن‌ها: {{ articleTokens() }} از {{ articleMaxTokens() }}</p>
+          <!-- راوند ۳۵: مثل چت اصلی — دانلود آخرین گزارش همین چت (لیست جدا). -->
+          <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestReport()">⬇ دانلود آخرین گزارش</button>
+          @if (articleHeaderReportError()) {
+            <div class="report-error">⚠ {{ articleHeaderReportError() }}</div>
+          }
         </header>
 
         <div class="messages">
