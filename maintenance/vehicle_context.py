@@ -86,8 +86,11 @@ def _open_items_for_plate(plate: str) -> list[dict]:
     - درخواست با وضعیت «در انتظار تایید» → باز است.
     - تاییدیه در انتظار (مودال تایید باز است) → باز است.
     ترتیب: اول خرابی‌ها، بعد درخواست‌ها، بعد تاییدیه‌ها.
+
+    همه خواندن‌ها برای همین یک پلاک‌اند (ایندکس پلاک + جدول کوچک
+    تاییدیه‌ها)؛ قبلاً سه جدول کامل خوانده می‌شدند (راوند ۲۹).
     """
-    requests = [r for r in store.list_requests() if r["plate"] == plate]
+    requests = store.requests_for_plate(plate)
     pending = [p for p in store.list_pending_confirmations() if p["plate"] == plate]
     requested_faults: set[str] = set()
     for request in requests:
@@ -99,13 +102,7 @@ def _open_items_for_plate(plate: str) -> list[dict]:
             pending_faults.add(confirmation["fault_id"])
 
     items: list[dict] = []
-    for fault in store.list_faults():
-        if fault["plate"] != plate:
-            continue
-        # فقط خرابی‌های باز، «باز» حساب می‌شوند؛ «رفع شده» و
-        # «منتقل شده» تاریخچه‌اند، نه کار باز.
-        if fault.get("status", "باز") != "باز":
-            continue
+    for fault in store.open_faults_for_plate(plate):
         if fault["tracking"] in requested_faults or fault["tracking"] in pending_faults:
             continue
         items.append({
@@ -139,16 +136,19 @@ def _summary_for_plate(plate: str, vehicle: dict) -> str:
     راوند ۱۶: بازدید جدا حذف شد — شمارش بازدید دیگر نیست.
     راوند ۱۷: یگان فعلی خودرو هم در خلاصه می‌آید (یا «بدون یگان»).
     راوند ۱۹: آمادگی فعلی (درصد و وضعیت آخرین ارزیابی) هم در خلاصه می‌آید.
+    راوند ۲۹: شمارش‌ها با COUNT(*) ایندکس‌دار همان پلاک‌اند؛ قبلاً چهار
+    جدول کامل خوانده می‌شدند.
     """
-    evaluations = [e for e in store.list_evaluations() if e["plate"] == plate]
-    faults = [f for f in store.list_faults() if f["plate"] == plate]
-    requests = [r for r in store.list_requests() if r["plate"] == plate]
-    orders = [w for w in store.list_work_orders() if w["plate"] == plate]
-    pending_count = sum(1 for r in requests if r["status"] == "در انتظار تایید")
+    counts = store.plate_counts(plate)
+    evaluations = counts["evaluations"]
+    faults = counts["faults"]
+    requests = counts["requests"]
+    orders = counts["work_orders"]
+    pending_count = counts["pending_requests"]
     unit_name = (vehicle.get("unit_name") or "").strip()
     # نام یگان خودش «یگان اصفهان» است؛ پیشوند دوباره نگذار («یگان یگان اصفهان» نشود).
     unit_text = unit_name if unit_name else "بدون یگان"
-    latest = store.latest_readiness_by_plate().get(plate, {})
+    latest = store.latest_readiness_for_plate(plate)
     if latest:
         readiness_text = (f"آمادگی فعلی: {latest['readiness']}٪ · "
                           f"{latest['status']}؛ ")
@@ -156,10 +156,10 @@ def _summary_for_plate(plate: str, vehicle: dict) -> str:
         readiness_text = "بدون ارزیابی؛ آمادگی مشخص نیست؛ "
     return (
         f"{vehicle['name']}؛ {unit_text}؛ {readiness_text}"
-        f"{len(evaluations)} ارزیابی، "
-        f"{len(faults)} خرابی، {len(requests)} درخواست"
+        f"{evaluations} ارزیابی، "
+        f"{faults} خرابی، {requests} درخواست"
         + (f" ({pending_count} در انتظار تایید)" if pending_count else "")
-        + f"، {len(orders)} حکم کار."
+        + f"، {orders} حکم کار."
     )
 
 

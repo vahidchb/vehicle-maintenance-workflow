@@ -58,21 +58,20 @@ def _max_suffix(prefix: str) -> int:
 
     مثلا اگر در جدول تجهیز EQ-001 تا EQ-003 باشد، 3 برمی‌گرداند.
     اگر جدول خالی باشد یا پیشوند را نشناسیم، 0 برمی‌گرداند.
+
+    یک aggregate روی ستون است (بدون آوردن ردیف‌ها به پایتون)؛ قبلاً
+    همه مقدارهای ستون خوانده و در پایتون تجزیه می‌شدند — با ۶ میلیون
+    ردیف، هر next_tracking چند ثانیه طول می‌کشید (راوند ۲۹).
     """
     mapping = _PREFIX_TABLES.get(prefix)
     if mapping is None:
         return 0
     table, column = mapping
     with db.connect() as conn:
-        rows = conn.execute(f"SELECT {column} FROM {table}").fetchall()
-    biggest = 0
-    for row in rows:
-        try:
-            number = int(str(row[0]).rsplit("-", 1)[-1])
-        except (ValueError, IndexError):
-            continue
-        biggest = max(biggest, number)
-    return biggest
+        row = conn.execute(
+            f"SELECT MAX(CAST(substr({column}, instr({column}, '-') + 1)"
+            f" AS INTEGER)) FROM {table}").fetchone()
+    return row[0] or 0
 
 
 def next_tracking(prefix: str) -> str:
@@ -80,10 +79,43 @@ def next_tracking(prefix: str) -> str:
 
     از بزرگ‌ترین شماره‌ای که در دیتابیس هست ادامه می‌دهد،
     پس بعد از ری‌استارت هم شماره تکراری ساخته نمی‌شود.
+
+    شمارنده در حافظه نگه داشته می‌شود و فقط بار اول هر پیشوند از
+    دیتابیس خوانده می‌شود؛ قبلاً _max_suffix در هر فراخوانی کل ستون
+    را می‌خواند (راوند ۲۹). نویسنده بیرونی (سید) فقط با بک‌اند خاموش
+    اجرا می‌شود، پس شمارنده کهنه نمی‌شود؛ set_db_path و reset هم
+    شمارنده‌ها را صفر می‌کنند.
     """
     with db.lock:
-        _counters[prefix] = max(_counters.get(prefix, 0), _max_suffix(prefix)) + 1
+        if prefix not in _counters:
+            _counters[prefix] = _max_suffix(prefix)
+        _counters[prefix] += 1
         return f"{prefix}-{_counters[prefix]:03d}"
+
+
+# جدول‌هایی که ردیف‌هایشان هیچ‌وقت پاک نمی‌شوند و rowidشان یکنواخت
+# زیاد می‌شود — برای پیدا کردن ردیف‌های ساخته‌شده در همین دور چت،
+# بدون خواندن کل جدول (راوند ۲۹؛ جایگزین «مجموعه شناخته‌شده‌ها» در
+# chat.py که همه خرابی‌ها و ارزیابی‌ها را می‌خواند).
+_ROWID_TABLES = {"faults": "faults", "evaluations": "evaluations"}
+
+
+def max_rowid(table: str) -> int:
+    """بزرگ‌ترین rowid یک جدول؛ اگر خالی بود 0."""
+    name = _ROWID_TABLES[table]  # KeyError برای جدول نامعتبر
+    with db.connect() as conn:
+        row = conn.execute(f"SELECT MAX(rowid) FROM {name}").fetchone()
+    return row[0] or 0
+
+
+def rows_after(table: str, rowid: int) -> list[dict]:
+    """ردیف‌های ساخته‌شده بعد از rowid داده‌شده، به ترتیب ثبت."""
+    name = _ROWID_TABLES[table]  # KeyError برای جدول نامعتبر
+    with db.connect() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM {name} WHERE rowid > ? ORDER BY rowid",
+            (rowid,)).fetchall()
+    return [_record(r) for r in rows]
 
 
 def reset() -> None:
@@ -513,6 +545,92 @@ def _equipment_search_where(q: str | None) -> tuple[str, list]:
     return "WHERE (" + " OR ".join(terms) + ")", params
 
 
+# --- جستجوی SQL ابزارهای چت (راوند ۲۹) ---
+# قبلاً ابزارهای جستجو (search_vehicle و...) کل جدول را با list_* می‌خواندند
+# و در پایتون فیلتر می‌کردند — با ۵۰۰ هزار تجهیز / ۶ میلیون ارزیابی، هر
+# جستجو دقیقه‌ها طول می‌کشید. حالا جستجو در SQL انجام می‌شود و فقط
+# limit+1 ردیف برمی‌گردد (ردیف اضافه یعنی «موارد بیشتری هم هست»).
+# LIKE با ٪ اول نمی‌تواند از ایندکس استفاده کند، ولی با LIMIT زود
+# می‌ایستد: اگر تطابق زیاد باشد، بعد از چند ردیف تمام می‌شود؛ فقط
+# وقتی هیچ تطابقی نیست کل جدول یک بار اسکن می‌شود (فقط همان ستون‌ها).
+
+def _like_where(fields: list[str], q: str) -> tuple[str, list]:
+    """شرط WHERE برای جستجوی زیررشته‌ای روی چند ستون (با گونه‌های ارقام/حروف)."""
+    if not (q or "").strip():
+        return "", []
+    terms: list[str] = []
+    params: list = []
+    for field in fields:
+        for variant in _search_variants(q):
+            terms.append(f"{field} LIKE ? ESCAPE '\\'")
+            params.append(_like_param(variant))
+    return "WHERE (" + " OR ".join(terms) + ")", params
+
+
+def search_vehicles_like(query: str, limit: int = 10) -> list[dict]:
+    """تجهیزها با تطابق زیررشته روی پلاک/نام/نوع/یگان — حداکثر limit+1 ردیف."""
+    where, params = _like_where(["e.plate", "e.name", "e.kind", "u.name"], query)
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT e.*, u.name AS unit_name FROM equipment e "
+            "LEFT JOIN units u ON u.code = e.unit_code "
+            + where + " ORDER BY e.rowid LIMIT ?",
+            params + [limit + 1]).fetchall()
+    return [_record(r) for r in rows]
+
+
+def search_requests_like(query: str, limit: int = 10) -> list[dict]:
+    """درخواست‌ها با تطابق زیررشته روی رهگیری/پلاک/شرح/وضعیت — حداکثر limit+1 ردیف."""
+    where, params = _like_where(
+        ["tracking", "plate", "description", "status"], query)
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM repair_requests " + where
+            + " ORDER BY rowid LIMIT ?", params + [limit + 1]).fetchall()
+    return [_record(r) for r in rows]
+
+
+def search_evaluations_like(query: str, limit: int = 10) -> list[dict]:
+    """ارزیابی‌ها با تطابق زیررشته روی رهگیری/پلاک/خلاصه/زیرمجموعه/تاریخ."""
+    where, params = _like_where(
+        ["tracking", "plate", "summary", "subsystem", "date"], query)
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM evaluations " + where
+            + " ORDER BY rowid LIMIT ?", params + [limit + 1]).fetchall()
+    return [_record(r) for r in rows]
+
+
+def search_work_orders_like(query: str, limit: int = 10) -> list[dict]:
+    """حکم کارها با تطابق زیررشته روی رهگیری/پلاک/تعمیرگاه/قطعات/درخواست."""
+    where, params = _like_where(
+        ["tracking", "plate", "shop", "parts", "request_id"], query)
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM work_orders " + where
+            + " ORDER BY rowid LIMIT ?", params + [limit + 1]).fetchall()
+    return [_record(r) for r in rows]
+
+
+# جدول‌هایی که جستجوی دقیق پلاک (WHERE plate = ?) روی آن‌ها معتبر است.
+_PLATE_TABLES = {"evaluations": "evaluations", "faults": "faults",
+                 "requests": "repair_requests", "work_orders": "work_orders"}
+
+
+def records_by_plate(table: str, plate: str) -> list[dict]:
+    """ردیف‌های یک پلاک در یک جدول — با ایندکس پلاک (راوند ۲۹).
+
+    برای جستجوی دقیق پلاک در ابزارهای جستجو؛ تجهیزها از get_vehicle
+    می‌گذرند (جوین یگان + آمادگی را هم دارد).
+    """
+    name = _PLATE_TABLES[table]  # KeyError برای جدول نامعتبر
+    with db.connect() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM {name} WHERE plate = ? ORDER BY rowid",
+            (plate.strip(),)).fetchall()
+    return [_record(r) for r in rows]
+
+
 def _clamp_page(page, page_size) -> tuple[int, int]:
     """شماره صفحه و اندازه صفحه را به بازه معتبر ببر (پیش‌فرض ۱۲، سقف ۱۰۰)."""
     try:
@@ -838,6 +956,20 @@ def list_evaluations() -> list[dict]:
     return [_record(r) for r in rows]
 
 
+def evaluations_for_plate(plate: str) -> list[dict]:
+    """ارزیابی‌های یک پلاک، به ترتیب ثبت — با ایندکس پلاک (راوند ۲۹).
+
+    قبلاً workflow.current_stage همه ارزیابی‌ها (۶ میلیون ردیف) را
+    می‌خواند و در پایتون فیلتر می‌کرد؛ حالا فقط همین پلاک خوانده می‌شود.
+    """
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM evaluations WHERE plate = ? ORDER BY rowid",
+            (plate.strip(),),
+        ).fetchall()
+    return [_record(r) for r in rows]
+
+
 # --- دسته خرابی و آمادگی تجهیز (راوند ۱۹؛ اصلاح: تاثیر را مدل تعیین می‌کند) ---
 # هر خرابی یک دسته و یک تاثیر دارد: دسته را مدل از روی شرح کاربر قضاوت
 # می‌کند و تاثیر (چند درصد از آمادگی کم شود، ۰ تا ۱۰۰) را هم خودش از روی
@@ -894,6 +1026,47 @@ def latest_readiness_by_plate() -> dict[str, dict]:
         ).fetchall()
     return {r["plate"]: {"readiness": r["readiness"], "status": r["status"]}
             for r in rows}
+
+
+def latest_readiness_for_plate(plate: str) -> dict:
+    """آمادگی و وضعیت آخرین ارزیابی یک پلاک؛ اگر ارزیابی نداشت {} (راوند ۲۹).
+
+    همان کوئری ایندکس‌دار get_vehicle است، بدون خواندن رکورد خودرو —
+    برای خلاصه وضعیت کانتکس که فقط همین دو عدد را می‌خواهد.
+    """
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT readiness, status FROM evaluations WHERE plate = ? "
+            "ORDER BY rowid DESC LIMIT 1",
+            (plate.strip(),),
+        ).fetchone()
+    return {"readiness": row["readiness"], "status": row["status"]} if row is not None else {}
+
+
+def plate_counts(plate: str) -> dict:
+    """تعداد رکوردهای یک پلاک در هر جدول + درخواست‌های در انتظار تایید (راوند ۲۹).
+
+    پنج COUNT(*) ایندکس‌دار روی همان پلاک؛ قبلاً خلاصه وضعیت کانتکس
+    چهار جدول کامل (میلیون‌ها ردیف) را می‌خواند و در پایتون می‌شمرد.
+    """
+    plate = (plate or "").strip()
+    counts = {"evaluations": 0, "faults": 0, "requests": 0,
+              "work_orders": 0, "pending_requests": 0}
+    if not plate:
+        return counts
+    with db.connect() as conn:
+        for key, table in (("evaluations", "evaluations"),
+                           ("faults", "faults"),
+                           ("requests", "repair_requests"),
+                           ("work_orders", "work_orders")):
+            counts[key] = conn.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE plate = ?",
+                (plate,)).fetchone()[0]
+        counts["pending_requests"] = conn.execute(
+            "SELECT COUNT(*) FROM repair_requests WHERE plate = ? "
+            "AND status = 'در انتظار تایید'",
+            (plate,)).fetchone()[0]
+    return counts
 
 
 def recompute_evaluation_readiness(evaluation_id: str) -> dict | None:
@@ -1058,6 +1231,16 @@ def faults_for_evaluation(evaluation_id: str) -> list[dict]:
     return [_record(r) for r in rows]
 
 
+def open_faults_for_plate(plate: str) -> list[dict]:
+    """خرابی‌های «باز» یک پلاک، به ترتیب ثبت — با ایندکس پلاک (راوند ۲۹)."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM faults WHERE plate = ? AND status = 'باز' ORDER BY rowid",
+            (plate.strip(),),
+        ).fetchall()
+    return [_record(r) for r in rows]
+
+
 # --- درخواست تعمیراتی ---
 def add_repair_request(evaluation_id: str, fault_id: str = "", description: str = "",
                        date: str | None = None, created_by: str = "شما",
@@ -1152,6 +1335,28 @@ def faults_for_request(request_id: str) -> list[dict]:
     return faults
 
 
+def is_fault_requested(fault_id: str) -> bool:
+    """آیا این خرابی به درخواستی وصل شده؟ (راوند ۲۹).
+
+    هم واسط چندخرابی (request_faults) و هم ستون تکی قدیمی
+    (repair_requests.fault_id) چک می‌شوند؛ هر دو ایندکس دارند.
+    قبلاً برای همین سوال همه درخواست‌ها (۳ میلیون ردیف) خوانده می‌شدند.
+    """
+    fault_id = (fault_id or "").strip().upper()
+    if not fault_id:
+        return False
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM request_faults WHERE fault_id = ? LIMIT 1",
+            (fault_id,)).fetchone()
+        if row is not None:
+            return True
+        row = conn.execute(
+            "SELECT 1 FROM repair_requests WHERE fault_id = ? LIMIT 1",
+            (fault_id,)).fetchone()
+        return row is not None
+
+
 def get_request(tracking: str) -> dict | None:
     with db.connect() as conn:
         row = conn.execute(
@@ -1163,6 +1368,29 @@ def get_request(tracking: str) -> dict | None:
 def list_requests() -> list[dict]:
     with db.connect() as conn:
         rows = conn.execute("SELECT * FROM repair_requests ORDER BY rowid").fetchall()
+    return [_record(r) for r in rows]
+
+
+def requests_for_plate(plate: str) -> list[dict]:
+    """درخواست‌های یک پلاک، به ترتیب ثبت — با ایندکس پلاک (راوند ۲۹)."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM repair_requests WHERE plate = ? ORDER BY rowid",
+            (plate.strip(),),
+        ).fetchall()
+    return [_record(r) for r in rows]
+
+
+def requests_for_evaluation(evaluation_id: str) -> list[dict]:
+    """درخواست‌های یک ارزیابی — با ایندکس evaluation_id (راوند ۲۹).
+
+    قبلاً _requested_fault_ids_for_evaluation همه درخواست‌ها را می‌خواند.
+    """
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM repair_requests WHERE evaluation_id = ? ORDER BY rowid",
+            (evaluation_id.strip().upper(),),
+        ).fetchall()
     return [_record(r) for r in rows]
 
 
@@ -1667,6 +1895,19 @@ def get_work_order(tracking: str) -> dict | None:
 def list_work_orders() -> list[dict]:
     with db.connect() as conn:
         rows = conn.execute("SELECT * FROM work_orders ORDER BY rowid").fetchall()
+    return [_record(r) for r in rows]
+
+
+def work_orders_for_request(request_id: str) -> list[dict]:
+    """حکم کارهای یک درخواست، به ترتیب ثبت — با ایندکس request_id (راوند ۲۹).
+
+    قبلاً _open_work_order_for_request همه حکم کارها (۲ میلیون ردیف) را می‌خواند.
+    """
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM work_orders WHERE request_id = ? ORDER BY rowid",
+            (request_id.strip().upper(),),
+        ).fetchall()
     return [_record(r) for r in rows]
 
 

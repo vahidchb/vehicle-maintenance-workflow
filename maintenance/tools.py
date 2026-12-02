@@ -9,7 +9,9 @@
 و قطعه حکم کار و بستن حکم کار اضافه شدند.
 """
 import json
+
 from . import config, report_builder, reports, store, workflow
+from .plates import normalize_plate
 
 # معرفی ابزارها به مدل، با فرمت OpenAI function calling
 # extra (در ابزارهای ثبت): دیتای اضافی که کاربر گفته ولی فیلد ندارد؛
@@ -515,14 +517,49 @@ def _normalize_plate(text: str) -> str:
     return (text or "").strip().translate(_FA_DIGITS).replace("ي", "ی").replace("ك", "ک").replace(" ", "")
 
 
-def _exact_plate(records: list[dict], query: str) -> list[dict]:
-    """اگر پرسمان دقیقاً یک پلاک باشد، فقط رکوردهای همان پلاک را برگردان؛
-    وگرنه لیست خالی (تا جستجوی زیررشته‌ای مثل قبل کار کند)."""
-    normalized = _normalize_plate(query)
-    if not normalized:
+# سقف نتیجه جستجو در چت (راوند ۲۹): مدل با لیست بلند گم می‌شود و
+# توکن کانتکس هم بالا می‌رود. جستجوی دقیق یک پلاک سقف بالاتری دارد
+# (ردیف‌های یک پلاک ذاتاً کم‌اند).
+SEARCH_RESULT_LIMIT = 10
+EXACT_PLATE_LIMIT = 50
+
+
+def _exact_plate_candidates(query: str) -> list[str]:
+    """کاندیدهای پلاک برای جستجوی دقیق: خام، نرمال، بی‌خط.
+
+    همان ترتیب get_vehicle (راوند ۲۷/۲۸): خام اول تا همتای کانونی
+    (مثلاً «12ب34511» و «12ب345-11» هر دو ثبت شده باشند) خودروی
+    اشتباهی برنگردد. نرمال‌سازی خط‌تیره جامانده را هم درست می‌کند،
+    پس «12ب34511» حالا پلاک «12ب345-11» را پیدا می‌کند (قبلاً نه).
+    """
+    raw = _normalize_plate(query)
+    if not raw:
         return []
-    return [r for r in records
-            if _normalize_plate(str(r.get("plate", "") or "")) == normalized]
+    candidates = [raw]
+    for cand in (normalize_plate(query), normalize_plate(query).replace("-", "")):
+        if cand and cand not in candidates:
+            candidates.append(cand)
+    return candidates
+
+
+def _exact_plate_records(table: str, query: str) -> list[dict]:
+    """ردیف‌های پلاک دقیق در یک جدول (ایندکس پلاک)؛ اگر پرسمان پلاک نبود، []."""
+    for cand in _exact_plate_candidates(query):
+        found = store.records_by_plate(table, cand)
+        if found:
+            return found
+    return []
+
+
+def _cap(found: list, limit: int) -> tuple[list, bool]:
+    """اگر نتیجه از سقف بیشتر بود، اضافه‌ها را ببر و بگو بریده شد."""
+    if len(found) <= limit:
+        return found, False
+    return found[:limit], True
+
+
+def _truncated_note() -> str:
+    return "… و موارد بیشتری هم هست؛ پرسمان را دقیق‌تر کن (مثلاً پلاک کامل)."
 
 
 # --- ابزارهای ثبت: فقط پیام workflow را برمی‌گردانند ---
@@ -742,16 +779,30 @@ def build_report(entity: str = "", filters=None, sort_by: str = "",
     return report_builder.format_report_text(result)
 
 
-# --- ابزارهای جستجو در حافظه ---
+# --- ابزارهای جستجو در حافظه (راوند ۲۹: SQL + سقف نتیجه) ---
+# قبلاً هر چهار جستجو کل جدول را با list_* می‌خواندند و در پایتون فیلتر
+# می‌کردند. حالا اول پلاک دقیق با lookup ایندکس‌دار چک می‌شود، بعد
+# جستجوی زیررشته‌ای در SQL با LIMIT. نتیجه بریده‌شده با یادداشت می‌آید.
 def search_vehicle(query: str) -> str:
     """خودرو را با پلاک یا نام پیدا کن و مرحله فعلی‌اش را هم بگو.
 
     اگر پرسمان دقیقاً یک پلاک باشد (مثلا «10») فقط همان خودرو برمی‌گردد،
     نه لیستی از پلاک‌های شامل آن عدد (۱۰ نباید «100» و «101» را بیاورد).
     """
-    vehicles = store.list_vehicles()
-    found = _exact_plate(vehicles, query) or \
-        [v for v in vehicles if _matches(v, query, ["plate", "name", "kind"])]
+    found = []
+    truncated = False
+    record = store.get_record("equipment", query)
+    if record is not None:
+        found = [record]
+    else:
+        for cand in _exact_plate_candidates(query):
+            vehicle = store.get_vehicle(cand)
+            if vehicle is not None:
+                found = [vehicle]
+                break
+    if not found:
+        rows = store.search_vehicles_like(query, SEARCH_RESULT_LIMIT)
+        found, truncated = _cap(rows, SEARCH_RESULT_LIMIT)
     if not found:
         return "خودرویی پیدا نشد. اگر جدید است، اول با شماره پلاک ثبتش کن."
     lines = []
@@ -762,14 +813,25 @@ def search_vehicle(query: str) -> str:
             f"- {v['tracking']} | پلاک: {v['plate']} | {v['name']} | یگان: {unit_name}\n"
             f"  مرحله فعلی: {stage['stage_name']} — {stage['next_step']}"
         )
+    if truncated:
+        lines.append(_truncated_note())
     return "\n".join(lines)
 
 
 def search_repair_request(query: str) -> str:
     """درخواست‌های تعمیراتی را جستجو کن."""
-    requests = store.list_requests()
-    found = _exact_plate(requests, query) or [r for r in requests
-             if _matches(r, query, ["tracking", "plate", "description", "status"])]
+    found = []
+    truncated = False
+    record = store.get_request(query)
+    if record is not None:
+        found = [record]
+    else:
+        found = _exact_plate_records("requests", query)
+        if found:
+            found, truncated = _cap(found, EXACT_PLATE_LIMIT)
+        else:
+            rows = store.search_requests_like(query, SEARCH_RESULT_LIMIT)
+            found, truncated = _cap(rows, SEARCH_RESULT_LIMIT)
     if not found:
         return "درخواست تعمیراتی‌ای پیدا نشد."
     lines = []
@@ -778,26 +840,53 @@ def search_repair_request(query: str) -> str:
         fault_text = "، ".join(f["description"] for f in faults) if faults else "—"
         lines.append(f"- {r['tracking']} | پلاک: {r['plate']} | وضعیت: {r['status']} | "
                      f"تاریخ: {r.get('date') or '—'} | خرابی‌ها: {fault_text} | {r['description']}")
+    if truncated:
+        lines.append(_truncated_note())
     return "\n".join(lines)
 
 
 def search_evaluation(query: str) -> str:
     """ارزیابی‌ها را جستجو کن."""
-    evaluations = store.list_evaluations()
-    found = _exact_plate(evaluations, query) or [e for e in evaluations
-             if _matches(e, query, ["tracking", "plate", "summary", "subsystem", "date"])]
+    found = []
+    truncated = False
+    record = store.get_evaluation(query)
+    if record is not None:
+        found = [record]
+    else:
+        found = _exact_plate_records("evaluations", query)
+        if found:
+            found, truncated = _cap(found, EXACT_PLATE_LIMIT)
+        else:
+            rows = store.search_evaluations_like(query, SEARCH_RESULT_LIMIT)
+            found, truncated = _cap(rows, SEARCH_RESULT_LIMIT)
     if not found:
         return "ارزیابی‌ای پیدا نشد."
     lines = [f"- {e['tracking']} | پلاک: {e['plate']} | زیرمجموعه: {e.get('subsystem') or '—'} | "
              f"تاریخ: {e.get('date') or '—'} | {e['summary']}"
              for e in found]
+    if truncated:
+        lines.append(_truncated_note())
     return "\n".join(lines)
 
 
 def search_work_order(query: str) -> str:
-    """حکم‌های کار را جستجو کن."""
-    found = [w for w in store.list_work_orders()
-             if _matches(w, query, ["tracking", "plate", "shop", "parts", "request_id"])]
+    """حکم‌های کار را جستجو کن.
+
+    راوند ۲۹: مثل بقیه جستجوها، پلاک دقیق اول چک می‌شود (قبلاً فقط
+    زیررشته‌ای بود و «10» حکم کارهای پلاک «100» را هم می‌آورد).
+    """
+    found = []
+    truncated = False
+    record = store.get_work_order(query)
+    if record is not None:
+        found = [record]
+    else:
+        found = _exact_plate_records("work_orders", query)
+        if found:
+            found, truncated = _cap(found, EXACT_PLATE_LIMIT)
+        else:
+            rows = store.search_work_orders_like(query, SEARCH_RESULT_LIMIT)
+            found, truncated = _cap(rows, SEARCH_RESULT_LIMIT)
     if not found:
         return "حکم کاری پیدا نشد."
     lines = []
@@ -805,6 +894,8 @@ def search_work_order(query: str) -> str:
         cost = store.work_order_cost(w["tracking"])
         lines.append(f"- {w['tracking']} | پلاک: {w['plate']} | تعمیرگاه: {w['shop']} | "
                      f"وضعیت: {w['status']} | تاریخ: {w.get('date') or '—'} | هزینه: {cost['total']:,.0f}")
+    if truncated:
+        lines.append(_truncated_note())
     return "\n".join(lines)
 
 

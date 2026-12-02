@@ -47,8 +47,10 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 صدا نزن. قدم کاری را فقط وقتی انجام بده که همین پیام آن را خواسته باشد؛
 کاری که در پیام‌های قبلی نیمه‌تمام مانده، بهانه‌ای برای ابزار زدن در
 پیام جدید نیست — صبر کن تا کاربر خودش بگوید «ادامه بده» یا قدم بعدی را بخواهد.
-در هر دور فقط ابزارهای قدم فعلی را می‌بینی؛ اگر ابزاری را نداری،
-یعنی قدم قبلش هنوز انجام نشده — اول همان قدم را انجام بده.
+در هر دور فقط ابزارهای مربوط به همین پیام را می‌بینی (قدم فعلی خودرو و
+حوزه‌هایی که کاربر گفته: جستجو، یگان، تعمیرگاه، پرسنل). اگر ابزاری را نداری،
+یا قدم قبلش هنوز انجام نشده (اول همان قدم را انجام بده) یا کاربر آن حوزه را
+هنوز نگفته — در آن صورت از کاربر بپرس.
 
 ثبت خرابی: شرح کوتاه کاربر کافی است؛ همان را ثبت کن.
 هرگز علت خرابی، جزئیات یا دلیلش را نپرس. زیرمجموعه اختیاری است؛
@@ -216,37 +218,17 @@ def _new_confirmation(seen_ids: set[str]) -> dict | None:
     return None
 
 
-def _maybe_create_confirmation(fault: dict) -> dict | None:
-    """برای یک خرابی، تاییدیه درخواست تعمیراتی بساز؛ اگر قبلاً درخواست یا
-    تاییدیه‌ای برای این خرابی (یا این خودرو) هست، چیزی نساز و None برگردان."""
-    fault_id = fault["tracking"]
-    # اگر برای این خرابی قبلاً درخواست ثبت شده، تاییدیه جدید نساز
-    for request in store.list_requests():
-        if fault_id in store.fault_ids_for_request(request["tracking"]):
-            return None
-    # اگر برای این خرابی یا این خودرو تاییدیه در انتظار هست، تکراری نساز
-    for pending in store.list_pending_confirmations():
-        pending_ids = set(pending.get("fault_ids") or [])
-        if pending.get("fault_id"):
-            pending_ids.add(pending["fault_id"])
-        if fault_id in pending_ids or pending["plate"] == fault["plate"]:
-            return None
-    result = workflow.register_repair_request_step(fault["evaluation_id"], fault_id)
-    if not result.get("ok"):
-        return None
-    return result.get("summary")
-
-
-def _auto_create_confirmations(known_faults: set[str], known_evaluations: set[str]) -> dict | None:
+def _auto_create_confirmations(new_faults: list[dict], new_evaluations: list[dict]) -> dict | None:
     """خرابی‌های جدید یک ارزیابی را در یک تاییدیه گروه‌بندی کن.
 
     اگر در یک پاسخ چند register_fault برای یک ارزیابی اجرا شد، همه آن‌ها
     باید در یک پنجره تایید و بعداً در یک درخواست تعمیراتی قرار بگیرند.
+
+    راوند ۲۹: به‌جای «مجموعه شناخته‌شده‌ها» (که همه خرابی‌ها و ارزیابی‌ها
+    را می‌خواند تا تازه‌ها را پیدا کند)، فقط ردیف‌های ساخته‌شده در همین
+    دور داده می‌شوند (store.rows_after با rowid — ردیف‌ها هیچ‌وقت پاک
+    نمی‌شوند)؛ چک «درخواستی دارد؟» هم با lookup ایندکس‌دار است.
     """
-    requests = store.list_requests()
-    requested_ids: set[str] = set()
-    for request in requests:
-        requested_ids.update(store.fault_ids_for_request(request["tracking"]))
     pending_items = store.list_pending_confirmations()
     pending_ids: set[str] = set()
     for pending in pending_items:
@@ -254,14 +236,15 @@ def _auto_create_confirmations(known_faults: set[str], known_evaluations: set[st
         if pending.get("fault_id"):
             pending_ids.add(pending["fault_id"])
 
-    new_faults = [f for f in store.list_faults()
-                  if f["tracking"] not in known_faults
-                  and f.get("status", "باز") == "باز"
-                  and f["tracking"] not in requested_ids
-                  and f["tracking"] not in pending_ids]
+    def _unrequested(fault: dict) -> bool:
+        return (fault.get("status", "باز") == "باز"
+                and fault["tracking"] not in pending_ids
+                and not store.is_fault_requested(fault["tracking"]))
+
     grouped: dict[str, list[dict]] = {}
     for fault in new_faults:
-        grouped.setdefault(fault["evaluation_id"], []).append(fault)
+        if _unrequested(fault):
+            grouped.setdefault(fault["evaluation_id"], []).append(fault)
 
     for evaluation_id, faults in grouped.items():
         # اگر برای همان خودرو تاییدیه‌ای از قبل باز است، تاییدیه دوم نساز.
@@ -278,14 +261,12 @@ def _auto_create_confirmations(known_faults: set[str], known_evaluations: set[st
 
     # ارزیابی تازه ممکن است خرابی‌های بازِ منتقل‌شده داشته باشد؛ آن‌ها را
     # هم به‌صورت یک مجموعه واحد درخواست کن، نه فقط آخرین خرابی را.
-    for evaluation in store.list_evaluations():
-        if evaluation["tracking"] in known_evaluations:
-            continue
+    for evaluation in new_evaluations:
         if any(p.get("plate") == evaluation["plate"] for p in pending_items):
             continue
         eligible = [f for f in store.open_faults_for_evaluation(evaluation["tracking"])
-                    if f["tracking"] not in requested_ids
-                    and f["tracking"] not in pending_ids]
+                    if f["tracking"] not in pending_ids
+                    and not store.is_fault_requested(f["tracking"])]
         if eligible:
             created = workflow.register_repair_request_step(
                 evaluation["tracking"], fault_ids=[f["tracking"] for f in eligible]
@@ -406,8 +387,10 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
                 else:
                     seen = True
 
-    known_faults = {f["tracking"] for f in store.list_faults()}
-    known_evaluations = {e["tracking"] for e in store.list_evaluations()}
+    # مرز rowid برای تاییدیه خودکار: فقط ردیف‌های ساخته‌شده در همین دور
+    # تازه‌اند (راوند ۲۹؛ قبلاً همه خرابی‌ها/ارزیابی‌ها خوانده می‌شدند).
+    max_fault_rowid = store.max_rowid("faults")
+    max_evaluation_rowid = store.max_rowid("evaluations")
     results: list[str] = []
     for call in msg.tool_calls:
         name = call.function.name
@@ -429,7 +412,9 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
             if found is not None:
                 active_plate = found
 
-    _auto_create_confirmations(known_faults, known_evaluations)
+    _auto_create_confirmations(
+        store.rows_after("faults", max_fault_rowid),
+        store.rows_after("evaluations", max_evaluation_rowid))
     _refresh_active_plate(active_plate)
     reply = "\n\n".join(result for result in results if result)
     # اگر این دور گزارش‌ساز اجرا شد و موفق بود، spec آن را برگردان تا

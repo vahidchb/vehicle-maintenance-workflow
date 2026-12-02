@@ -9,14 +9,21 @@
 1. همیشه‌روشن (core): از هر حالتی معتبرند — جستجوی خودرو،
    ثبت تجهیز، سرچ مقاله، خواندن مقاله، گزارش، جستجوی بانک خرابی
    و ثبت یگان.
-2. جستجوهای فقط‌خواندنی: درخواست و ارزیابی و حکم کار و یگان و
-   تعمیرگاه و پرسنل — ارزان‌اند و از هر مرحله‌ای معتبرند.
+2. جستجوهای فقط‌خواندنی: وقتی پیام کاربر به جستجو/لیست/گزارش یا
+   یک شماره رهگیری یا یک حوزه (یگان، تعمیرگاه، پرسنل) اشاره کند.
 3. ابزار مرحله: فقط ابزار قدم بعدی خودروی فعال، از روی
    workflow.current_stage(plate) — مثلا اگر خودرو ثبت شده و
    ارزیابی ندارد، فقط register_evaluation اضافه می‌شود.
 
-اگر هیچ پلاکی در بحث نیست (حالت راه‌اندازی)، ابزارهای ثبت یگان و
-تعمیرگاه و پرسنل هم اضافه می‌شوند تا بشود اول آن‌ها را ثبت کرد.
+راوند ۲۹ (بارگذاری تنبل — اصل وحید): چت تازه که کانتکسی ندارد،
+هیچ‌چیز را از قبل لود نمی‌کند؛ با هر پیام، از روی حرف کاربر فهمیده
+می‌شود دارد درباره چه چیزی حرف می‌زند و فقط همان داده/ابزارها
+می‌آیند. پس دسته ۲ و ۳ فقط وقتی اضافه می‌شوند که پیام به آن‌ها
+اشاره کند؛ پیام سلام فقط core را می‌بیند.
+
+اگر هیچ پلاکی در بحث نیست، ابزارهای راه‌اندازی (ثبت تعمیرگاه و
+پرسنل و اتصال مکانیک به تعمیرگاه) فقط وقتی می‌آیند که پیام هم به
+آن حوزه اشاره کند و هم فعل ثبت/اضافه داشته باشد.
 
 خودروی فعال (active_plate) دو منبع دارد:
 - سشن: پلاکی که در دورهای قبلی با آن کار شده (در session_memory).
@@ -28,6 +35,7 @@
 بشود با/بدون انتخاب را با هم مقایسه کرد (A/B).
 """
 import json
+import re
 
 from . import config, store, workflow
 from .tools import TOOLS
@@ -92,9 +100,69 @@ def normalize_digits(text: str) -> str:
     return str(text or "").translate(_DIGITS)
 
 
-def _registered_plates() -> list[str]:
-    """پلاک همه خودروهای ثبت‌شده را برگردان."""
-    return [v["plate"] for v in store.list_vehicles()]
+def normalize_digits(text: str) -> str:
+    """ارقام فارسی/عربی متن را به لاتین برگردان."""
+    return str(text or "").translate(_DIGITS)
+
+
+# --- کاندیداهای پلاک از دل پیام (راوند ۲۹) ---
+# قبلاً detect_plate برای پیدا کردن پلاک، همه پلاک‌های ثبت‌شده
+# (۵۰۰ هزارتا) را با list_vehicles می‌خواند و زیررشته‌ای مقایسه
+# می‌کرد — هر پیام چت دو بار این کار را می‌کرد و دقیقه‌ها طول می‌کشید.
+# حالا برعکس است: از دل پیام، تکه‌های پلاک‌مانند درمی‌آیند و هر کدام
+# با یک lookup ایندکس‌دار (get_vehicle) چک می‌شوند؛ چیزی که در پیام
+# نیست، اصلاً خوانده نمی‌شود. پلاکِ «تازه» (هنوز ثبت نشده) پیدا نمی‌شود
+# — درست مثل قبل، چون قبلاً هم فقط پلاک‌های ثبت‌شده تطابق می‌خوردند.
+
+# حروف پلاک: حروف فارسی/عربی (الف، ب، ...). الگوها فاصله‌های احتمالی
+# بین بخش‌های پلاک را هم می‌خورند («12 ب 345 - 11»).
+_PLATE_LETTER = r"[\u0600-\u06FF]"
+_OFFICIAL_CANDIDATE_RE = re.compile(
+    r"\d{2,3}\s*" + _PLATE_LETTER + r"{1,4}\s*\d{3}\s*-\s*\d{2}")
+_DASHLESS_CANDIDATE_RE = re.compile(
+    r"\d{2,3}\s*" + _PLATE_LETTER + r"{1,4}\s*\d{3}\s*\d{2}")
+_DIGIT_RUN_RE = re.compile(r"\d+")
+
+# سقف کاندیدا: توکن‌های بیمارگونه (مثلاً یک رشته خیلی طولانی با رقم)
+# نباید هزاران lookup بسازند؛ بلندترین‌ها اول چک می‌شوند.
+_MAX_CANDIDATES = 300
+_MAX_TOKEN_SUBSTRINGS = 40
+
+
+def _plate_candidates(text: str) -> list[str]:
+    """تکه‌های پلاک‌مانند پیام را برگردان — بلندترین اول.
+
+    - شکل رسمی و بی‌خط (با فاصله‌های احتمالی بین بخش‌ها).
+    - همه زیررشته‌های دنباله‌های رقم (پلاک‌های فقط‌عددی مثل «123»).
+    - توکن‌های دارای رقم و زیررشته‌هایشان (شکل‌های غیررسمی مثل «1الف23»).
+    کاندیداها بعد از یکدست‌سازی ارقام/حروف‌اند؛ شکل خامِ با فاصله هم
+    نگه داشته می‌شود تا پلاکی که با فاصله ذخیره شده گم نشود.
+    """
+    normalized = normalize_digits(text).replace("ي", "ی").replace("ك", "ک")
+    found: set[str] = set()
+    for pattern in (_OFFICIAL_CANDIDATE_RE, _DASHLESS_CANDIDATE_RE):
+        for match in pattern.finditer(normalized):
+            found.add(match.group(0))
+            found.add("".join(match.group(0).split()))
+    for run in _DIGIT_RUN_RE.finditer(normalized):
+        digits = run.group(0)
+        for i in range(len(digits)):
+            for j in range(i + 2, len(digits) + 1):
+                found.add(digits[i:j])
+    for token in normalized.split():
+        token = token.strip("،.,:;()\"'«»؟!-")
+        if not token or not any(ch.isdigit() for ch in token):
+            continue
+        found.add(token)
+        if len(token) <= _MAX_TOKEN_SUBSTRINGS:
+            for i in range(len(token)):
+                if not token[i].isdigit():
+                    continue
+                for j in range(len(token), i + 1, -1):
+                    if token[j - 1].isdigit():
+                        found.add(token[i:j])
+    candidates = sorted(found, key=lambda c: (-len(c), c))
+    return candidates[:_MAX_CANDIDATES]
 
 
 def detect_plate(text: str, plates: list[str] | None = None) -> str | None:
@@ -103,19 +171,28 @@ def detect_plate(text: str, plates: list[str] | None = None) -> str | None:
     مقایسه با تطابق زیررشته (substring) است؛ اگر چند پلاک پیدا شد،
     بلندترین برنده است (تا پلاک کوتاه‌تر اشتباهی انتخاب نشود).
     پلاک‌های تک‌حرفی نادیده گرفته می‌شوند (همه‌جا پیدا می‌شوند).
+
+    راوند ۲۹: وقتی لیست پلاک داده نشد، به‌جای خواندن همه پلاک‌ها،
+    کاندیداهای پیام با lookup ایندکس‌دار چک می‌شوند (get_vehicle با
+    کاندیدهای نرمال‌سازی راوند ۲۷/۲۸: خام، نرمال، بی‌خط). اگر لیست
+    صریحاً داده شد، همان تطابق زیررشته‌ای قدیمی روی همان لیست است.
     """
-    if plates is None:
-        plates = _registered_plates()
-    normalized = normalize_digits(text)
-    best: str | None = None
-    for plate in plates:
-        plate = (plate or "").strip()
-        if len(plate) < 2:
-            continue
-        if normalize_digits(plate) in normalized:
-            if best is None or len(plate) > len(best):
-                best = plate
-    return best
+    if plates is not None:
+        normalized = normalize_digits(text)
+        best: str | None = None
+        for plate in plates:
+            plate = (plate or "").strip()
+            if len(plate) < 2:
+                continue
+            if normalize_digits(plate) in normalized:
+                if best is None or len(plate) > len(best):
+                    best = plate
+        return best
+    for candidate in _plate_candidates(text):
+        vehicle = store.get_vehicle(candidate)
+        if vehicle is not None:
+            return vehicle["plate"]
+    return None
 
 
 def plate_from_tool_call(name: str, arguments: str, result: str = "") -> str | None:
@@ -125,7 +202,8 @@ def plate_from_tool_call(name: str, arguments: str, result: str = "") -> str | N
     1. آرگومان plate (ابزارهای ثبت و گزارش).
     2. evaluation_id یا request_id در آرگومان‌ها (از دیتابیس پلاک را بگیر).
     3. پلاک در متن query یا نتیجه ابزار (مثلا جستجو با نام خودرو،
-       که پلاک در جوابش می‌آید).
+       که پلاک در جوابش می‌آید) — با detect_plate ایندکس‌دار؛ قبلاً
+       برای همین قدم همه پلاک‌ها خوانده می‌شدند (راوند ۲۹).
     """
     try:
         args = json.loads(arguments or "{}")
@@ -150,12 +228,11 @@ def plate_from_tool_call(name: str, arguments: str, result: str = "") -> str | N
         if request is not None:
             return request["plate"]
 
-    plates = _registered_plates()
     query = args.get("query") or ""
-    found = detect_plate(query, plates)
+    found = detect_plate(query)
     if found is not None:
         return found
-    return detect_plate(result, plates)
+    return detect_plate(result)
 
 
 def _evaluation_stage_tools(plate: str) -> list[str]:
@@ -175,13 +252,38 @@ def stage_tools(plate: str) -> list[str]:
         tools = _evaluation_stage_tools(plate)
     else:
         tools = list(_STAGE_TOOLS.get(stage_key, []))
-    if store.get_vehicle(plate) is not None and "set_equipment_unit" not in tools:
-        tools.append("set_equipment_unit")
-    if store.get_vehicle(plate) is not None and "update_equipment_plate" not in tools:
-        tools.append("update_equipment_plate")
-    if store.get_vehicle(plate) is not None and "assign_random_official_plates" not in tools:
-        tools.append("assign_random_official_plates")
+    if store.get_vehicle(plate) is not None:
+        for extra in ("set_equipment_unit", "update_equipment_plate",
+                      "assign_random_official_plates"):
+            if extra not in tools:
+                tools.append(extra)
     return tools
+
+
+# --- سرنخ‌های تنبل ابزار (راوند ۲۹) ---
+# پیام کاربر به کدام حوزه اشاره می‌کند؟ جستجو/لیست/گزارش، یک شماره
+# رهگیری، یا یک دامنه (یگان، تعمیرگاه، پرسنل). نیم‌فاصله و ي/ك یکدست
+# می‌شوند تا «جست‌وجو» و «جستوجو» یکی حساب شوند.
+_SEARCH_HINTS = ("گزارش", "لیست", "فهرست", "جستجو", "جستوجو", "سرچ",
+                 "پیدا", "نشان", "نمایش", "سوابق", "تاریخچه", "آمار")
+_SETUP_VERBS = ("ثبت", "اضافه", "جدید", "بساز", "ایجاد", "تعریف", "استخدام")
+# دامنه → ابزار جستجوی خودش. ابزارهای راه‌اندازی (SETUP_TOOLS) فقط وقتی
+# می‌آیند که هم دامنه گفته شده باشد و هم فعل ثبت/اضافه.
+_DOMAIN_SEARCH_TOOLS = {
+    "یگان": "search_unit",
+    "تعمیرگاه": "search_garage",
+    "گاراژ": "search_garage",
+    "پرسنل": "search_personnel",
+    "مکانیک": "search_personnel",
+    "تعمیرکار": "search_personnel",
+}
+_TRACKING_RE = re.compile(
+    r"\b(?:EQ|EV|FLT|REQ|WO|FB|GRG|PER)-\d+\b", re.IGNORECASE)
+
+
+def _hint_text(text: str) -> str:
+    """متن پیام برای تطبیق سرنخ: نیم‌فاصله حذف، ي/ك یکدست."""
+    return (text or "").replace("\u200c", "").replace("ي", "ی").replace("ك", "ک")
 
 
 def select_tools(messages: list[dict], active_plate: str | None = None,
@@ -191,14 +293,17 @@ def select_tools(messages: list[dict], active_plate: str | None = None,
     messages: مکالمه تا این لحظه (پلاک از آخرین پیام کاربر خوانده می‌شود).
     active_plate: پلاک خودروی فعلی سشن (از session_memory).
 
-    اگر پلاکی در پیام کاربر باشد، همان برنده است (تعویض خودرو وسط
-    مکالمه)؛ وگرنه پلاک سشن؛ اگر هیچ پلاکی نبود، فقط core + جستجوها.
+    تنبل (راوند ۲۹): همیشه core؛ جستجوها فقط وقتی پیام به جستجو/
+    لیست/گزارش یا یک شماره رهگیری یا یک حوزه اشاره کند؛ راه‌اندازی
+    فقط وقتی پیام هم حوزه (یگان/تعمیرگاه/پرسنل) و هم فعل ثبت/اضافه
+    داشته باشد؛ ابزار مرحله وقتی پلاکی در بحث است (منطق قبلی).
+    پیام سلام فقط core را می‌بیند (۸ ابزار به‌جای ۱۷).
     اگر TOOL_SELECTION=off باشد، همه ابزارها برگردانده می‌شوند.
     """
     if respect_switch and str(config.TOOL_SELECTION).strip().lower() in ("off", "0", "false", "no"):
         return list(TOOLS)
 
-    names: set[str] = set(CORE_TOOLS) | set(SEARCH_TOOLS)
+    names: set[str] = set(CORE_TOOLS)
 
     # پلاک را اول از آخرین پیام کاربر بگیر (تعویض خودرو)، بعد از سشن.
     user_text = ""
@@ -206,13 +311,20 @@ def select_tools(messages: list[dict], active_plate: str | None = None,
         if message.get("role") == "user":
             user_text = message.get("content") or ""
             break
+    hinted = _hint_text(user_text)
+    if any(hint in hinted for hint in _SEARCH_HINTS) or _TRACKING_RE.search(user_text):
+        names.update(SEARCH_TOOLS)
+    has_domain = False
+    for word, search_tool in _DOMAIN_SEARCH_TOOLS.items():
+        if word in hinted:
+            has_domain = True
+            names.add(search_tool)
+    if has_domain and any(verb in hinted for verb in _SETUP_VERBS):
+        names.update(SETUP_TOOLS)
+
     plate = detect_plate(user_text) or (active_plate or "").strip() or None
     if plate is not None and store.get_vehicle(plate) is not None:
         names.update(stage_tools(plate))
-    else:
-        # هیچ خودرویی در بحث نیست: حالت راه‌اندازی — ثبت یگان و
-        # تعمیرگاه و پرسنل هم مجاز است (پرسنل نت اول ثبت می‌شوند).
-        names.update(SETUP_TOOLS)
 
     # ترتیب نهایی همان ترتیب TOOLS است تا خروجی پایدار باشد.
     return [tool for tool in TOOLS if tool["function"]["name"] in names]

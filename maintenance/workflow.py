@@ -43,14 +43,18 @@ WORKFLOW_STAGES = [
 
 
 def current_stage(plate: str) -> dict:
-    """بگو یک خودرو الان در کدام مرحله workflow است و قدم بعدی چیست."""
+    """بگو یک خودرو الان در کدام مرحله workflow است و قدم بعدی چیست.
+
+    همه خواندن‌ها برای همین یک پلاک‌اند (ایندکس پلاک)؛ قبلاً سه جدول
+    کامل خوانده می‌شدند (راوند ۲۹).
+    """
     plate = plate.strip()
     vehicle = store.get_vehicle(plate)
     if vehicle is None:
         return {"stage_key": "equipment", "stage_name": "ثبت تجهیز",
                 "next_step": "اول تجهیز (خودرو) را با شماره پلاک ثبت کن."}
 
-    plate_evaluations = [e for e in store.list_evaluations() if e["plate"] == plate]
+    plate_evaluations = store.evaluations_for_plate(plate)
     if not plate_evaluations:
         return {"stage_key": "evaluation", "stage_name": "ثبت ارزیابی",
                 "next_step": "برای این خودرو یک ارزیابی ثبت کن (زیرمجموعه + خلاصه + خرابی‌ها)."}
@@ -62,13 +66,12 @@ def current_stage(plate: str) -> dict:
     # تازه است، نه درخواست دوباره همان خرابی‌ها روی ارزیابی قدیمی.
     requested_ids: set[str] = set()
     rejected_ids: set[str] = set()
-    for request in store.list_requests():
-        if request["plate"] == plate:
-            ids = store.fault_ids_for_request(request["tracking"])
-            if request.get("status") == "رد شده":
-                rejected_ids.update(ids)
-            else:
-                requested_ids.update(ids)
+    for request in store.requests_for_plate(plate):
+        ids = store.fault_ids_for_request(request["tracking"])
+        if request.get("status") == "رد شده":
+            rejected_ids.update(ids)
+        else:
+            requested_ids.update(ids)
     for pending in store.list_pending_confirmations():
         if pending["plate"] == plate:
             requested_ids.update(pending.get("fault_ids") or [])
@@ -83,8 +86,8 @@ def current_stage(plate: str) -> dict:
         return {"stage_key": "fault", "stage_name": "ثبت خرابی",
                 "next_step": f"برای خرابی‌های {ids} یک درخواست تعمیراتی ثبت کن."}
 
-    plate_requests = [r for r in store.list_requests()
-                      if r["plate"] == plate and r.get("status") != "رد شده"]
+    plate_requests = [r for r in store.requests_for_plate(plate)
+                      if r.get("status") != "رد شده"]
     if plate_requests:
         latest_request = plate_requests[-1]
         if latest_request["status"] != "تایید شده":
@@ -92,9 +95,8 @@ def current_stage(plate: str) -> dict:
                     "next_step": f"درخواست {latest_request['tracking']} در انتظار تایید است؛ "
                                  "آن را تایید یا رد کن."}
         # حکم کارهای لغوشده حساب نمی‌شوند — انگار حکمی صادر نشده است.
-        plate_orders = [w for w in store.list_work_orders()
-                        if w["request_id"] == latest_request["tracking"]
-                        and w.get("status") != "لغو شده"]
+        plate_orders = [w for w in store.work_orders_for_request(latest_request["tracking"])
+                        if w.get("status") != "لغو شده"]
         if not plate_orders:
             return {"stage_key": "approval", "stage_name": "تایید درخواست",
                     "next_step": f"درخواست {latest_request['tracking']} تایید شده؛ "
@@ -317,9 +319,8 @@ def _requested_fault_ids_for_evaluation(evaluation_id: str) -> set[str]:
     خواستی، با دادن fault_ids می‌شود.
     """
     ids: set[str] = set()
-    for request in store.list_requests():
-        if request["evaluation_id"] == evaluation_id.strip().upper():
-            ids.update(store.fault_ids_for_request(request["tracking"]))
+    for request in store.requests_for_evaluation(evaluation_id.strip().upper()):
+        ids.update(store.fault_ids_for_request(request["tracking"]))
     for pending in store.list_pending_confirmations():
         if pending["evaluation_id"] == evaluation_id.strip().upper():
             ids.update(pending.get("fault_ids") or [])
@@ -458,9 +459,8 @@ def approve_request_step(request_id: str) -> dict:
 
 def _open_work_order_for_request(request_id: str) -> dict | None:
     """حکم کار باز یک درخواست را بده (نه بسته‌شده، نه لغوشده)؛ اگر نبود None."""
-    for order in store.list_work_orders():
-        if (order["request_id"] == request_id.strip().upper()
-                and order.get("status") not in ("بسته شده", "لغو شده")):
+    for order in store.work_orders_for_request(request_id.strip().upper()):
+        if order.get("status") not in ("بسته شده", "لغو شده"):
             return order
     return None
 
