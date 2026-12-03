@@ -579,6 +579,22 @@ export class App {
     return this.api.reportJobFileUrl(jobId);
   }
 
+  // راوند ۴۵ — دانلود خودکار فایل یک جاب آماده: یک لینک موقت
+  // می‌سازد، رویش کلیک می‌کند و برمی‌دارد. همان کاری که لینک
+  // «دانلود» زیر پیام (app.html) با یک کلیک انجام می‌دهد — فقط بدون
+  // اینکه کاربر بعد از تمام‌شدن رندر دوباره بزند. اگر مرورگر دانلود
+  // خودکار را مسدود کند، همان لینک زیر پیام می‌ماند و با یک کلیک
+  // دانلود می‌شود (سرور Content-Disposition: attachment می‌دهد، پس
+  // کلیک برنامه‌ای مثل کلیک کاربر عمل می‌کند).
+  private triggerReportFileDownload(jobId: string): void {
+    const a = document.createElement('a');
+    a.href = this.reportJobFileUrl(jobId);
+    a.download = '';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
   // بدنه مشترک دانلود PDF: spec گزارش + تابعی که خطا را کجا بنویسد
   // (زیر دکمه همان پیام) را می‌گیرد.
   // راوند ۳۶ — دو جواب ممکن: گزارش کوچک همان‌جا PDF می‌دهد (مسیر
@@ -667,6 +683,11 @@ export class App {
         if (job.status === 'ready') {
           setError(undefined);
           this.reportDownloading.set(false);
+          // راوند ۴۵ — گزارش کوچک از اول آماده است: روی همان کلیک
+          // اول دانلود شود، نه اینکه کاربر دوباره لینک را بزند.
+          if (job.file_url) {
+            this.triggerReportFileDownload(job.job_id);
+          }
         } else {
           this.pollReportJob(job.job_id, setJob, setError);
         }
@@ -702,6 +723,11 @@ export class App {
         if (job.status === 'ready') {
           setError(undefined);
           this.reportDownloading.set(false);
+          // راوند ۴۵ — گزارش کوچک از اول آماده است: روی همان کلیک
+          // اول دانلود شود، نه اینکه کاربر دوباره لینک را بزند.
+          if (job.file_url) {
+            this.triggerReportFileDownload(job.job_id);
+          }
         } else {
           this.pollReportJob(job.job_id, setJob, setError);
         }
@@ -734,6 +760,12 @@ export class App {
               setError(job.error || 'ساخت گزارش ناموفق بود.');
             } else {
               setError(undefined);
+              // راوند ۴۵ — جاب آماده شد: دانلود را خودکار شروع کن؛
+              // لینک زیر پیام به‌عنوان پشتیبان می‌ماند (اگر مرورگر
+              // دانلود خودکار را مسدود کند).
+              if (job.file_url) {
+                this.triggerReportFileDownload(job.job_id);
+              }
             }
           }
         },
