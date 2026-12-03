@@ -87,17 +87,26 @@ def ensure_fonts(fonts_dir: str | Path | None = None) -> tuple[Path, Path]:
     return regular, bold
 
 
+# راوند ۴۰ — ورکر دائمی: این پرچم دیگر bool نیست، پوشه‌ای است که
+# فونت‌هایش ثبت شده (False یعنی هنوز ثبت نشده). در ورکر تک‌مصرفِ
+# راند ۳۶ تا ۳۸ هر جاب پروسه تازه داشت و «یک بار ثبت شد» کافی بود؛
+# ولی ورکر دائمی چند جاب را در یک پروسه می‌سازد و fonts_dir هر جاب
+# می‌تواند فرق کند (تست «فونت نیست» با پوشه خالی). پس اگر پوشه عوض
+# شد، فونت‌ها دوباره اعتبارسنجی و ثبت می‌شوند — پوشه خراب هنوز خطا
+# می‌دهد، حتی اگر جاب قبلی فونت خوب را ثبت کرده باشد. (تست‌ها هنوز
+# با `pdf_report._fonts_registered = False` کش را خالی می‌کنند.)
 _fonts_registered = False
 
 
 def _register_fonts(fonts_dir: str | Path | None = None) -> None:
     global _fonts_registered
-    if _fonts_registered:
+    directory = _fonts_dir(fonts_dir)
+    if _fonts_registered is not False and _fonts_registered == directory:
         return
     regular, bold = ensure_fonts(fonts_dir)
     pdfmetrics.registerFont(TTFont("Vazirmatn", str(regular)))
     pdfmetrics.registerFont(TTFont("Vazirmatn-Bold", str(bold)))
-    _fonts_registered = True
+    _fonts_registered = directory
 
 
 _CACHE_UNSET = object()

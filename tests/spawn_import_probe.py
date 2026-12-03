@@ -19,8 +19,12 @@ def _child(q):
     t0 = time.time()
     import maintenance.report_jobs  # noqa: F401
     dt = time.time() - t0
+    # راوند ۴۰: به‌جز openai، reportlab هم نباید لود شده باشد —
+    # زنجیره کرش چهارم از ایمپورت pdf_report در سطح ماژول report_jobs
+    # می‌آمد (report_jobs:59 ← pdf_report:34 ← reportlab.platypus).
     q.put({"import_s": round(dt, 2),
-           "openai_loaded": "openai" in sys.modules})
+           "openai_loaded": "openai" in sys.modules,
+           "reportlab_loaded": "reportlab" in sys.modules})
 
 
 def main():

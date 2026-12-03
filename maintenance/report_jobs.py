@@ -1,12 +1,27 @@
-"""جاب‌های پس‌زمینه ساخت گزارش (راوند ۳۶: PDF؛ راوند ۳۷: CSV).
+"""جاب‌های پس‌زمینه ساخت گزارش (راوند ۳۶: PDF؛ راوند ۳۷: CSV؛
+راوند ۴۰: ورکر دائمی).
 
 چرا این فایل هست: رندر PDF بزرگ (۶۳ هزار ردیف) در پروسه بک‌اند،
 همان پروسه را کشت («سیستم کرش کرده بود») و دانلود با خطای وضعیت ۰
-(«سرور در دسترس نیست») مرد. اینجا ساخت گزارش در یک پروسه جدا (ورکر
+(«سرور در دسترس نیست») مرد. پس ساخت گزارش در یک پروسه جدا (ورکر
 multiprocessing با start method برابر spawn) انجام می‌شود؛ اگر ورکر
 بمیرد (OOM، اکسپشن، kill)، بک‌اند زنده می‌ماند، چت جواب می‌دهد و جاب
 «ناموفق» می‌شود با دلیل — نه اینکه کل سیستم بیفتد. CSV هم همین جاب
 را دارد (راوند ۳۷) چون CSV بزرگ هم نباید چت را قفل کند.
+
+چرا ورکر دائمی (راوند ۴۰): راند ۳۶ تا ۳۸ برای هر جاب یک ورکر تازه
+spawn می‌کردند؛ روی ویندوز spawn فرزند را وادار می‌کند کل زنجیره
+ایمپورت را از نو از دیسک بخواند — چند ثانیه سکوت در ترمینال — و
+وحید چهار بار پشت سر هم Ctrl+C زد چون فکر کرد هنگ کرده و هر بار کل
+بک‌اند مرد (آخرین‌بار، لاگ ~۱۶:۳۵: ورکر موقع ایمپورت reportlab مرد؛
+قبل‌ترش openai — عقب‌انداختن ایمپورت سنگین فقط سکوت را جابه‌جا
+می‌کرد، نه حذف). پس حالا یک ورکر دائمی هست: یک بار موقع استارت
+بک‌اند بالا می‌آید، ایمپورت‌های سنگین را یک بار می‌کند و برای همه
+جاب‌ها زنده می‌ماند؛ هر جاب فقط یک دیکشنری کوچک در صف می‌گذارد و در
+کمتر از یک ثانیه «rendering» می‌شود. سکوتِ spawn برای هر جاب حذف
+شده؛ و اگر ورکر بمیرد، بک‌اند همان لحظه جابِ در حال ساخت را «ناموفق»
+می‌کند و برای جاب بعدی یک ورکر تازه می‌سازد — دیگر هیچ مرگی نیاز به
+ری‌استارت بک‌اند ندارد.
 
 طرح:
 - هر جاب یک sidecar فایل JSON دارد (`data/report-jobs/<uuid>.json`) و
@@ -16,11 +31,32 @@ multiprocessing با start method برابر spawn) انجام می‌شود؛ �
   سرور داده می‌شود (`GET /api/reports/jobs/<id>/file`) — نه blob؛
   IDM نمی‌تواند blob بگیرد («connecting to server» برای همیشه) ولی
   URL واقعی را می‌گیرد و resume هم دارد.
-- وضعیت‌ها: preparing (جاب ساخته شده، ورکر هنوز استارت نخورده یا
-  دارد ایمپورت می‌کند — راوند ۳۷: به‌جای queued قدیمی، تا هیچ‌وقت
-  پنجره سکوت نباشد؛ کاربر از ثانیه صفر «در حال آماده‌سازی…» را
-  می‌بیند) → rendering (ورکر شروع کرده؛ اولین کارش همین به‌روزرسانی
-  sidecar است، پیش از ایمپورت سنگین pdf_report) → ready | failed.
+- وضعیت‌ها: preparing (جاب ساخته شده و در صف ورکر است — ورکر یا
+  دارد گرم می‌شود (جاب اول بعد از استارت بک‌اند) یا مشغول جاب قبلی
+  است؛ کاربر از ثانیه صفر «در حال آماده‌سازی…» را با ثانیه‌های گذشته
+  می‌بیند) → rendering (ورکر جاب را برداشته؛ اولین کارش همین
+  به‌روزرسانی sidecar است) → ready | failed.
+- ورکر دائمی (`ensure_worker` + `_worker_main`): یک پروسه daemon که
+  موقع استارت بک‌اند (lifespan، بدون اینکه استارت را معطل کند) و
+  موقع اولین جاب بالا می‌آید. اول یک خط در ترمینال چاپ می‌کند
+  («[report-worker] started») و سیگنال «started» را می‌فرستد — پیش
+  از هر ایمپورت سنگین، تا ترمینال هیچ‌وقت ساکت نماند — بعد pdf_report
+  و csv_report را یک بار ایمپورت می‌کند (گرم‌شدن، ~۰٫۲ ثانیه) و
+  سیگنال «ready» را می‌فرستد، بعد در حلقه از صف جاب می‌گیرد. ایمپورت
+  سنگین در مسیر spawn ورکر نیست: `report_jobs` در سطح ماژول نه
+  pdf_report (reportlab) می‌خواهد نه openai — پروب spawn این را پین
+  می‌کند. ورکر SIGINT را نادیده می‌گیرد (Ctrl+C در ترمینال مال
+  بک‌اند است، نه ورکر) و هر ۵ ثانیه چک می‌کند پدرش زنده است یا نه
+  (POSIX: اگر پدر مرد و ورکر یتیم شد، خودش می‌میرد — برای وقتی که
+  پدر با SIGKILL مرده و atexit فرصت نکرده ورکر daemon را بکشد).
+- مرگ و تولد دوباره ورکر: بک‌اند مرگ ورکر را موقع ساخت جاب یا موقع
+  poll می‌فهمد (PID در sidecar + `is_alive`). جابِ در حال ساخت
+  «ناموفق» می‌شود با دلیل فارسی («دوباره دانلود را بزن») و همان لحظه
+  یک ورکر تازه ساخته می‌شود (با صف تازه — صف ورکر مرده را نمی‌شود
+  دوباره استفاده کرد: feeder-thread پدر با مرگ مصرف‌کننده می‌میرد و
+  putهای بعدی بی‌صدا گم می‌شوند؛ جاب‌های مانده در صف ورکر مرده هم
+  sidecar با PID مرده دارند و poll بعدی «ناموفق»شان می‌کند، پس هیچ
+  جابی بی‌صدا گم نمی‌شود) تا جاب بعدی بدون ری‌استارت بک‌اند کار کند.
 - راوند ۳۸ — بهینه‌سازی کوئری در پروسه API انجام می‌شود، نه در
   ورکر: create_job موقع ساخت جاب، prepare_report_query را صدا می‌زند
   و SQL آماده را هم در sidecar می‌گذارد و هم به ورکر می‌دهد؛ ورکر
@@ -34,7 +70,11 @@ multiprocessing با start method برابر spawn) انجام می‌شود؛ �
   قابل دانلود است. جایگزینِ daemon=False (ورکر زنده می‌ماند و بک‌اند
   جدید دوباره به آن وصل می‌شود) رد شد: خاموش‌کردن بک‌اند با CTRL+C
   تا پایان رندر گیر می‌کرد و re-attach پیچیدگی PID و zombie داشت؛
-  دانلود دوباره یک کلیک است و ارزش آن پیچیدگی را ندارد.
+  دانلود دوباره یک کلیک است و ارزش آن پیچیدگی را ندارد. (shutdown
+  صریح هم هست — `shutdown_worker` — ولی lifespan صدایش نمی‌زند:
+  daemon موقع خروج پروسه بک‌اند خودش می‌میرد و صدا زدنش در lifespan
+  فقط باعث می‌شد هر TestClient ورکر گرم را بکشد و جاب بعدی دوباره
+  spawn سرد بخواهد.)
 - فایل‌های جاب بعد از ۱ ساعت پاک می‌شوند (cleanup موقع ساخت جاب،
   موقع poll و موقع استارت بک‌اند). شناسه جاب uuid4 است — برای استفاده
   محلی به‌اندازه کافی حدس‌ناپذیر است.
@@ -48,15 +88,25 @@ multiprocessing با start method برابر spawn) انجام می‌شود؛ �
 import json
 import multiprocessing
 import os
+import queue as queue_module
 import re
+import signal
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
 
 from . import report_builder, store
 from .dates import today_shamsi
-from .pdf_report import _FONTS_DIR
+
+# راوند ۴۰: این ماژول در سطح ماژول نه pdf_report (reportlab) می‌خواهد
+# نه openai — ورکر دائمی با spawn بالا می‌آید و فرزند spawn این
+# ماژول را از نو ایمپورت می‌کند؛ اگر pdf_report اینجا بود، هر spawn
+# reportlab را می‌کشید (همان زنجیره کرش چهارم: report_jobs:59 ←
+# pdf_report:34 ← reportlab.platypus ← KeyboardInterrupt). فونت‌ها
+# فقط همان‌جا که لازم‌اند با ایمپورت تنبل خوانده می‌شوند
+# (_default_fonts_dir، در پروسه API که pdf_report از اول لود شده).
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 JOBS_DIR = PROJECT_ROOT / "data" / "report-jobs"
@@ -72,6 +122,33 @@ STALL_SECONDS = 600
 
 _JOB_ID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+
+
+def _default_fonts_dir() -> str:
+    """پوشه فونت‌های PDF — ایمپورت تنبل pdf_report (راوند ۴۰).
+
+    در پروسه API این ایمپورت مجانی است (api.py از اول pdf_report را
+    لود کرده)؛ ولی اگر در سطح ماژول report_jobs بود، هر فرزند spawn
+    reportlab را می‌کشید — همان زنجیره کرش چهارم.
+    """
+    from . import pdf_report
+    return str(pdf_report._FONTS_DIR)
+
+
+# --- ورکر دائمی (راوند ۴۰) -------------------------------------------
+# یک پروسه برای همه جاب‌ها، نه یک پروسه برای هر جاب. صف‌ها برای هر
+# ورکر تازه ساخته می‌شوند (به _spawn_worker_locked نگاه کن — صفِ
+# ورکر مرده را نمی‌شود دوباره استفاده کرد: feeder-thread پدر با مرگ
+# مصرف‌کننده می‌میرد و putهای بعدی بی‌صدا گم می‌شوند). قفل برای این
+# است که دو درخواست هم‌زمان (دو thread در uvicorn) دو ورکر نسازند.
+_WORKER_LOCK = threading.RLock()
+_worker_process = None
+_worker_job_queue = None
+_worker_status_queue = None
+_worker_pid = None
+_worker_started_at = None  # monotonic: کی spawn شد
+_worker_ready_at = None    # monotonic: کی «ready» فرستاد (گرم‌شدن تمام)
+_worker_spawn_count = 0
 
 
 def _valid_job_id(job_id: str | None) -> bool:
@@ -184,20 +261,298 @@ def _pid_alive(pid) -> bool:
     return True
 
 
+def _drain_status_queue() -> None:
+    """پیام‌های ورکر (started/ready/...) را بدون معطلی بخوان و وضعیت
+    ماژول را به‌روز کن. هر بار که ensure_worker یا worker_status یا
+    poll صدا زده می‌شود، این هم صدا زده می‌شود — پس صف وضعیت هیچ‌وقت
+    پر نمی‌شود (ورکر فقط ۲ پیام کوچک می‌فرستد)."""
+    global _worker_pid, _worker_ready_at
+    q = _worker_status_queue
+    if q is None:
+        return
+    try:
+        # SimpleQueue متد get_nowait ندارد — با empty() چک کن بعد get
+        # (پیام‌های کوچک در pipe اتمی‌اند؛ بین empty و get پیام گم
+        # نمی‌شود — اگر هم ورکر همان لحظه پیام گذاشت، دفعه بعد خوانده
+        # می‌شود).
+        while not q.empty():
+            msg = q.get()
+            if not isinstance(msg, dict):
+                continue
+            if msg.get("type") == "started":
+                _worker_pid = msg.get("pid")
+            elif msg.get("type") == "ready":
+                _worker_pid = msg.get("pid")
+                _worker_ready_at = time.monotonic()
+            elif msg.get("type") == "warmup_failed":
+                _worker_pid = msg.get("pid")
+    except queue_module.Empty:
+        pass
+    except (OSError, ValueError, EOFError):
+        pass
+
+
+def _spawn_worker_locked() -> bool:
+    """یک ورکر تازه بساز (قفل _WORKER_LOCK باید گرفته شده باشد).
+
+    صف‌ها فقط بار اول ساخته می‌شوند و بعد از مرگ ورکر دوباره استفاده
+    می‌شوند — جاب‌های منتظر در صف از بین نمی‌روند. ورکر daemon است:
+    با خروج پروسه بک‌اند می‌میرد (همان معنای راند ۳۶).
+    """
+    global _worker_process, _worker_job_queue, _worker_status_queue
+    global _worker_pid, _worker_started_at, _worker_ready_at
+    global _worker_spawn_count
+    try:
+        ctx = multiprocessing.get_context("spawn")
+        # راوند ۴۰ — صف‌ها برای هر ورکر تازه ساخته می‌شوند، نه اینکه
+        # از ورکر مرده به ارث برسند: وقتی مصرف‌کننده صف می‌میرد،
+        # feeder-thread پروسه پدر هم با BrokenPipe می‌میرد و putهای
+        # بعدی بی‌صدا به بافر می‌روند و هیچ‌وقت به ورکر تازه
+        # نمی‌رسند (تاییدشده در تست: ورکر گرم و بیکار، جاب برای همیشه
+        # «preparing» ماند و تست تا timeout نودثانیه‌ای poll کرد).
+        # جاب‌های مانده در صف ورکر مرده از بین می‌روند — ولی sidecar
+        # آن‌ها PID مرده را دارد و poll بعدی «ناموفق»شان می‌کند، پس
+        # هیچ جابی بی‌صدا گم نمی‌شود؛ جاب‌های تازه به صف ورکر تازه
+        # می‌روند.
+        _worker_job_queue = ctx.Queue()
+        _worker_status_queue = ctx.SimpleQueue()
+        proc = ctx.Process(target=_worker_main, args=(
+            _worker_job_queue, _worker_status_queue), daemon=True)
+        proc.start()
+    except Exception:
+        return False
+    _worker_process = proc
+    _worker_pid = proc.pid
+    _worker_started_at = time.monotonic()
+    _worker_ready_at = None
+    _worker_spawn_count += 1
+    return True
+
+
+def ensure_worker() -> bool:
+    """مطمئن شو ورکر دائمی زنده است؛ اگر مرده یا هنوز ساخته نشده،
+    یک ورکر تازه بساز. هیچ‌وقت معطلِ آماده‌شدن ورکر نمی‌شود (فقط
+    spawn می‌کند و برمی‌گردد) — استارت بک‌اند و ساخت جاب هیچ‌کدام
+    به‌خاطر ورکر کند نمی‌شوند؛ جاب در صف می‌ماند و ورکر وقتی گرم شد
+    برش می‌دارد. True یعنی یک پروسه ورکر زنده هست (آماده یا در حال
+    گرم‌شدن)؛ False یعنی spawn ناموفق بود.
+    """
+    global _worker_process, _worker_pid
+    with _WORKER_LOCK:
+        _drain_status_queue()
+        proc = _worker_process
+        if proc is not None and proc.is_alive():
+            return True
+        if proc is not None:
+            # مرده — reap کن تا zombie نماند، بعد تازه بساز.
+            try:
+                proc.join(timeout=0)
+            except Exception:
+                pass
+            _worker_process = None
+            _worker_pid = None
+        return _spawn_worker_locked()
+
+
+def worker_status() -> dict:
+    """وضعیت ورکر دائمی — برای تست و تشخیص: زنده است؟ گرم شده؟
+    چند بار ساخته شده؟ (ready یعنی گرم‌شدن تمام شده؛ ready_at -
+    started_at همان زمان spawn+گرم‌شدن است.)"""
+    with _WORKER_LOCK:
+        _drain_status_queue()
+        proc = _worker_process
+        alive = proc is not None and proc.is_alive()
+        now = time.monotonic()
+        return {
+            "alive": alive,
+            "ready": alive and _worker_ready_at is not None,
+            "pid": _worker_pid if alive else None,
+            "spawn_count": _worker_spawn_count,
+            "uptime_seconds": (
+                round(now - _worker_started_at, 2)
+                if alive and _worker_started_at is not None else None),
+            "ready_seconds": (
+                round(_worker_ready_at - _worker_started_at, 2)
+                if (alive and _worker_ready_at is not None
+                    and _worker_started_at is not None) else None),
+        }
+
+
+def shutdown_worker(timeout: float = 2.0) -> None:
+    """ورکر دائمی را تمیز خاموش کن: نگهبان None در صف، صبر کوتاه،
+    بعد terminate اگر هنوز زنده است. جاب‌های منتظر در صف رها
+    می‌شوند (sidecarشان «preparing» می‌ماند و poll بعدی، چون PID
+    مرده، آن‌ها را «ناموفق» می‌کند).
+
+    توجه: lifespan صدایش نمی‌زند — ورکر daemon است و موقع خروج
+    پروسه بک‌اند خودش می‌میرد؛ صدا زدنش در lifespan فقط باعث می‌شد
+    هر TestClient ورکر گرم را بکشد. این تابع برای خاموشی صریح (و
+    تست) است.
+    """
+    global _worker_process, _worker_pid, _worker_ready_at
+    with _WORKER_LOCK:
+        proc = _worker_process
+        if proc is None:
+            return
+        _worker_process = None
+        _worker_pid = None
+        _worker_ready_at = None
+        try:
+            if _worker_job_queue is not None:
+                _worker_job_queue.put(None)
+        except Exception:
+            pass
+        try:
+            proc.join(timeout=timeout)
+        except Exception:
+            pass
+        if proc.is_alive():
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+            try:
+                proc.join(timeout=timeout)
+            except Exception:
+                pass
+
+
+def _terminate_worker_locked() -> None:
+    """ورکر فعلی را بکش (قفل _WORKER_LOCK باید گرفته شده باشد) —
+    برای وقتی که گیر کرده و پیشرفت نمی‌نویسد. وضعیت ماژول پاک
+    می‌شود تا ensure_worker بعدی تازه بسازد. SIGTERM اول، بعد
+    kill اگر هنوز زنده بود."""
+    global _worker_process, _worker_pid, _worker_ready_at
+    proc = _worker_process
+    _worker_process = None
+    _worker_pid = None
+    _worker_ready_at = None
+    if proc is None:
+        return
+    try:
+        if proc.is_alive():
+            proc.terminate()
+    except Exception:
+        pass
+    try:
+        proc.join(timeout=5)
+    except Exception:
+        pass
+    if proc.is_alive():
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        try:
+            proc.join(timeout=5)
+        except Exception:
+            pass
+
+
+def _run_job_in_worker(job: dict) -> None:
+    """یک جاب را در ورکر دائمی اجرا کن — همان تابع‌های راند ۳۶/۳۷،
+    فقط دیگر spawn-target نیستند؛ حلقه ورکر صدایشان می‌زند. هر کدام
+    اول sidecar را به «rendering» می‌برند و بعد ایمپورت سنگین را
+    می‌کنند (که بعد از اولین جاب هر فرمت در کش است)."""
+    fmt = job.get("format", "pdf")
+    if fmt == "csv":
+        _csv_job_worker(job["job_id"], job["spec"], job["total"],
+                        job["db_path"], job["jobs_dir"],
+                        job.get("prepared"))
+    else:
+        _render_job_worker(job["job_id"], job["spec"], job["total"],
+                           job["db_path"], job.get("fonts_dir"),
+                           job["jobs_dir"], job.get("prepared"))
+
+
+def _worker_main(job_queue, status_queue) -> None:
+    """حلقه ورکر دائمی — در پروسه spawn جدا اجرا می‌شود.
+
+    ترتیب عمدی است (درس چهار کرش): اول SIGINT نادیده گرفته می‌شود،
+    بعد یک خط در ترمینال چاپ می‌شود و سیگنال «started» فرستاده
+    می‌شود — پیش از هر ایمپورت سنگین — بعد pdf_report و csv_report
+    یک بار ایمپورت می‌شوند (گرم‌شدن، ~۰٫۲ ثانیه) و سیگنال «ready»
+    می‌فرستد، بعد در حلقه از صف جاب می‌گیرد. پس نه spawn ورکر ساکت
+    است (ایمپورت سبک report_jobs ~۰٫۴ ثانیه) و نه جاب اول ساکت
+    می‌ماند (preparing با ثانیه‌های گذشته از ثانیه صفر دیده می‌شود).
+
+    یک جاب خراب هیچ‌وقت حلقه را نمی‌کشد: اکسپشن همان جاب را
+    «ناموفق» می‌کند و حلقه ادامه می‌دهد. نگهبان None یعنی خاموشی.
+    هر ۵ ثانیه که صف خالی است، چک می‌کند پدر زنده است یا نه (POSIX:
+    اگر پدر مرده باشد، ورکر به init وصل شده و ppid برابر ۱ است —
+    برای وقتی که پدر با SIGKILL مرده و atexit فرصت نکرده ورکر daemon
+    را بکشد؛ روی ویندوز getppid نیست و این چک رد می‌شود — آنجا بستن
+    ترمینال کل گروه کنسول را می‌کشد).
+    """
+    try:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+    except (ValueError, OSError):
+        pass
+    print(f"[report-worker] started pid={os.getpid()}", flush=True)
+    try:
+        status_queue.put({"type": "started", "pid": os.getpid()})
+    except Exception:
+        pass
+    # گرم‌شدن: ایمپورت‌های سنگین یک بار، بعد از سیگنال started.
+    try:
+        from . import csv_report, pdf_report  # noqa: F401
+    except Exception as exc:  # noqa: BLE001 — ورکر بی‌مصرف است؛ بمیر
+        print(f"[report-worker] warmup failed: {exc}", flush=True)
+        try:
+            status_queue.put({"type": "warmup_failed",
+                              "pid": os.getpid(), "error": str(exc)})
+        except Exception:
+            pass
+        return
+    try:
+        status_queue.put({"type": "ready", "pid": os.getpid()})
+    except Exception:
+        pass
+    print(f"[report-worker] ready pid={os.getpid()}", flush=True)
+    while True:
+        try:
+            job = job_queue.get(timeout=5)
+        except queue_module.Empty:
+            if os.name == "posix":
+                try:
+                    if os.getppid() == 1:
+                        print("[report-worker] parent gone, exiting",
+                              flush=True)
+                        return
+                except OSError:
+                    pass
+            continue
+        except (OSError, ValueError, EOFError):
+            return
+        if job is None:
+            return
+        if not isinstance(job, dict) or "job_id" not in job:
+            continue
+        try:
+            _run_job_in_worker(job)
+        except Exception as exc:  # noqa: BLE001 — یک جاب حلقه را نکشد
+            try:
+                _update_sidecar(
+                    job["job_id"], status="failed",
+                    error=f"ساخت گزارش ناموفق بود: {exc}")
+            except Exception:
+                pass
+
+
 def _render_job_worker(job_id: str, spec: dict, total: int,
                        db_path: str, fonts_dir: str | None,
                        jobs_dir: str, prepared: dict | None = None) -> None:
-    """ورکر جدا: PDF را بساز و sidecar را به‌روز کن.
+    """یک جاب PDF را بساز و sidecar را به‌روز کن.
 
-    در پروسه spawn اجرا می‌شود (تازه ایمپورت می‌شود، هیچ قفل یا اتصال
-    پروسه پدر را به ارث نمی‌برد). هر اکسپشنی اینجا بگیرد، فقط همین
-    جاب «ناموفق» می‌شود؛ بک‌اند اصلا خبر نمی‌شود جز از روی sidecar.
+    در ورکر دائمی اجرا می‌شود (حلقه `_worker_main` صدایش می‌زند)؛
+    هیچ قفل یا اتصال پروسه پدر را به ارث نمی‌برد. هر اکسپشنی اینجا
+    بگیرد، فقط همین جاب «ناموفق» می‌شود؛ بک‌اند اصلا خبر نمی‌شود جز
+    از روی sidecar.
 
     ترتیب عمدی است (راوند ۳۷ — باگ سکوت ویندوز): اولین کار، بردن
-    sidecar به «rendering» است — پیش از ایمپورت سنگین pdf_report و
-    پیش از اینکه _optimized_core بهینه‌ساز (و زنجیره openai) را لود
-    کند؛ پس کاربر از ثانیه صفر پیشرفت می‌بیند و دیگر دلیلی ندارد
-    وسط ایمپورت Ctrl+C بزند.
+    sidecar به «rendering» است — پیش از ایمپورت سنگین pdf_report؛ پس
+    کاربر از ثانیه صفر پیشرفت می‌بیند. (در ورکر دائمی ایمپورت
+    pdf_report بعد از اولین جاب در کش است و دیگر سکوت ندارد.)
 
     راوند ۳۸ — prepared: کوئری هسته آماده از پروسه API می‌آید؛ ورکر
     هیچ‌وقت بهینه‌ساز را صدا نمی‌زند (نه موقع spawn، نه موقع اولین
@@ -241,8 +596,9 @@ def _render_job_worker(job_id: str, spec: dict, total: int,
 def _csv_job_worker(job_id: str, spec: dict, total: int,
                     db_path: str, jobs_dir: str,
                     prepared: dict | None = None) -> None:
-    """ورکر جدا: CSV را بساز و sidecar را به‌روز کن (راوند ۳۷).
+    """یک جاب CSV را بساز و sidecar را به‌روز کن (راوند ۳۷).
 
+    در ورکر دائمی اجرا می‌شود (حلقه `_worker_main` صدایش می‌زند).
     مثل ورکر PDF ولی استریم واقعی: ردیف‌ها دسته‌دسته از کرسر باز
     می‌آیند (iter_report_rows_streaming) و همان‌جا در فایل نوشته
     می‌شوند — حافظه ورکر با تعداد ردیف رشد نمی‌کند (۵۰ هزار ردیف:
@@ -291,13 +647,14 @@ def _job_filename(fmt: str, spec: dict) -> str:
 
 def create_job(spec: dict, total: int, fmt: str = "pdf",
                fonts_dir: str | None = None) -> dict:
-    """یک جاب بساز و ورکرش را استارت کن؛ فورا وضعیت را برگردان.
+    """یک جاب بساز و به ورکر دائمی بسپار؛ فورا وضعیت را برگردان.
 
     وضعیت اول «preparing» است (راوند ۳۷ — به‌جای «queued» قدیمی):
-    ورکر هنوز استارت نخورده یا دارد ایمپورت می‌کند، ولی کاربر از
-    همان ثانیه صفر «در حال آماده‌سازی…» را می‌بیند و هیچ پنجره
-    سکوتی نیست که فکر کند هنگ کرده است. ورکر با اولین کارش sidecar
-    را به «rendering» می‌برد.
+    جاب در صف ورکر است؛ ورکر یا گرم شده و همان لحظه برش می‌دارد یا
+    دارد گرم می‌شود (جاب اول بعد از استارت بک‌اند) یا مشغول جاب
+    قبلی است — در هر سه حالت کاربر از همان ثانیه صفر
+    «در حال آماده‌سازی…» را با ثانیه‌های گذشته می‌بیند و هیچ پنجره
+    سکوتی نیست. ورکر با اولین کارش sidecar را به «rendering» می‌برد.
     fmt برابر «pdf» یا «csv» است (پیش‌فرض pdf — رفتار راند ۳۶ عینا).
     fonts_dir فقط برای تست است (فونت خراب → ورکر ناموفق می‌شود)؛
     در کار عادی همیشه فونت‌های data/fonts استفاده می‌شوند.
@@ -338,19 +695,29 @@ def create_job(spec: dict, total: int, fmt: str = "pdf",
                         error=f"گزارش ساخته نشد: {exc}")
         raise
     _update_sidecar(job_id, prepared=prepared)
-    ctx = multiprocessing.get_context("spawn")
-    if fmt == "csv":
-        target, args = _csv_job_worker, (
-            job_id, spec, total, str(store.get_db_path()), str(JOBS_DIR),
-            prepared)
-    else:
-        target, args = _render_job_worker, (
-            job_id, spec, total, str(store.get_db_path()),
-            fonts_dir if fonts_dir is not None else str(_FONTS_DIR),
-            str(JOBS_DIR), prepared)
-    proc = ctx.Process(target=target, args=args, daemon=True)
-    proc.start()
-    _update_sidecar(job_id, pid=proc.pid)
+    # راوند ۴۰ — ورکر دائمی: جاب فقط یک دیکشنری کوچک در صف ورکر
+    # می‌گذارد؛ ورکر گرم همان لحظه برش می‌دارد و sidecar را به
+    # «rendering» می‌برد. اگر ورکر مرده باشد، ensure_worker همان‌جا
+    # تازه‌اش را می‌سازد. spawn تازه فقط وقتی پیش می‌آید که ورکری
+    # هر جاب spawn تازه نمی‌خواهد — همان سکوتِ spawn بود که چهار بار
+    # Ctrl+C و مرگ بک‌اند را ساخت.
+    if not ensure_worker():
+        _update_sidecar(
+            job_id, status="failed",
+            error="ورکر ساخت گزارش بالا نیامد — دوباره دانلود را بزن.")
+        raise RuntimeError("ورکر ساخت گزارش بالا نیامد.")
+    _worker_job_queue.put({
+        "job_id": job_id,
+        "spec": spec,
+        "total": total,
+        "format": fmt,
+        "db_path": str(store.get_db_path()),
+        "fonts_dir": (fonts_dir if fonts_dir is not None
+                      else _default_fonts_dir()),
+        "jobs_dir": str(JOBS_DIR),
+        "prepared": prepared,
+    })
+    _update_sidecar(job_id, pid=_worker_pid)
     return _public_status(_read_sidecar(job_id))
 
 
@@ -421,11 +788,23 @@ def get_job_status(job_id: str) -> dict | None:
                 error="ساخت گزارش نیمه‌کاره متوقف شد — پروسه ساخت از بین "
                       "رفت (ری‌استارت بک‌اند یا کمبود حافظه). دوباره "
                       "دانلود را بزن.")
+            # راوند ۴۰ — مرگ ورکر دیگر نیاز به ری‌استارت بک‌اند
+            # ندارد: همین‌جا ورکر تازه ساخته می‌شود تا جاب بعدی کار
+            # کند.
+            ensure_worker()
         elif time.time() - data.get("updated_at", 0) > STALL_SECONDS:
+            # ورکر زنده است ولی ۱۰ دقیقه پیشرفتی نداشته — گیر کرده؛
+            # رندر واقعی هر ۵۰۰ ردیف (کمتر از یک ثانیه) پیشرفت
+            # می‌نویسد، پس سکوت ۱۰ دقیقه‌ای یعنی هنگ. ورکر را بکش و
+            # تازه‌اش را بساز تا صف جلو برود (جابِ گیرکرده «ناموفق»
+            # می‌شود).
+            with _WORKER_LOCK:
+                _terminate_worker_locked()
             data = _update_sidecar(
                 job_id, status="failed",
                 error="ساخت گزارش متوقف شد — ورکر ۱۰ دقیقه پیشرفتی "
                       "نداشت. دوباره دانلود را بزن.")
+            ensure_worker()
     elif status == "ready" and not _job_file_path(
             job_id, data.get("format", "pdf")).is_file():
         data = _update_sidecar(
