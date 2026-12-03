@@ -313,6 +313,19 @@
           } @else {
             <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestCsv()">⬇ دانلود CSV</button>
           }
+          <!-- راوند ۴۲: دکمه Excel سربرگ — همان آخرین گزارش، فرمت Excel. -->
+          @if (latestChatXlsxJob(); as xlsxJob) {
+            @if (xlsxJob.status === 'ready' && xlsxJob.file_url) {
+              <a class="report-download" [href]="reportJobFileUrl(xlsxJob.job_id)" download>⬇ دانلود Excel</a>
+            } @else if (xlsxJob.status === 'preparing' || xlsxJob.status === 'rendering') {
+              <button class="report-download" type="button" disabled>⬇ دانلود Excel</button>
+              <div class="report-progress">{{ reportJobProgressText(xlsxJob) }}</div>
+            } @else {
+              <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestXlsx()">⬇ دانلود Excel</button>
+            }
+          } @else {
+            <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestXlsx()">⬇ دانلود Excel</button>
+          }
           @if (headerReportError()) {
             <div class="report-error">⚠ {{ headerReportError() }}</div>
           }
@@ -350,6 +363,18 @@
                 }
                 @if (msg.csvError) {
                   <div class="report-error">⚠ {{ msg.csvError }}</div>
+                }
+                <!-- راوند ۴۲: دکمه Excel کنار PDF و CSV — همان spec، فرمت Excel. -->
+                @if (msg.xlsxJob?.status === 'ready' && msg.xlsxJob?.file_url) {
+                  <a class="report-download" [href]="reportJobFileUrl(msg.xlsxJob!.job_id)" download>⬇ دانلود Excel</a>
+                } @else {
+                  <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReportXlsx(msg)">⬇ دانلود Excel</button>
+                }
+                @if (msg.xlsxJob && (msg.xlsxJob.status === 'preparing' || msg.xlsxJob.status === 'rendering')) {
+                  <div class="report-progress">{{ reportJobProgressText(msg.xlsxJob) }}</div>
+                }
+                @if (msg.xlsxError) {
+                  <div class="report-error">⚠ {{ msg.xlsxError }}</div>
                 }
               }
             </div>
@@ -411,6 +436,19 @@
           } @else {
             <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestCsv()">⬇ دانلود CSV</button>
           }
+          <!-- راوند ۴۲: دکمه Excel سربرگ — همان آخرین گزارش، فرمت Excel. -->
+          @if (latestArticleXlsxJob(); as xlsxJob) {
+            @if (xlsxJob.status === 'ready' && xlsxJob.file_url) {
+              <a class="report-download" [href]="reportJobFileUrl(xlsxJob.job_id)" download>⬇ دانلود Excel</a>
+            } @else if (xlsxJob.status === 'preparing' || xlsxJob.status === 'rendering') {
+              <button class="report-download" type="button" disabled>⬇ دانلود Excel</button>
+              <div class="report-progress">{{ reportJobProgressText(xlsxJob) }}</div>
+            } @else {
+              <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestXlsx()">⬇ دانلود Excel</button>
+            }
+          } @else {
+            <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestXlsx()">⬇ دانلود Excel</button>
+          }
           @if (articleHeaderReportError()) {
             <div class="report-error">⚠ {{ articleHeaderReportError() }}</div>
           }
@@ -448,6 +486,18 @@
                 }
                 @if (msg.csvError) {
                   <div class="report-error">⚠ {{ msg.csvError }}</div>
+                }
+                <!-- راوند ۴۲: دکمه Excel کنار PDF و CSV — همان spec، فرمت Excel. -->
+                @if (msg.xlsxJob?.status === 'ready' && msg.xlsxJob?.file_url) {
+                  <a class="report-download" [href]="reportJobFileUrl(msg.xlsxJob!.job_id)" download>⬇ دانلود Excel</a>
+                } @else {
+                  <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReportXlsx(msg)">⬇ دانلود Excel</button>
+                }
+                @if (msg.xlsxJob && (msg.xlsxJob.status === 'preparing' || msg.xlsxJob.status === 'rendering')) {
+                  <div class="report-progress">{{ reportJobProgressText(msg.xlsxJob) }}</div>
+                }
+                @if (msg.xlsxError) {
+                  <div class="report-error">⚠ {{ msg.xlsxError }}</div>
                 }
               }
             </div>

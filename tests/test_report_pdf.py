@@ -125,22 +125,25 @@ class ReportPdfTest(unittest.TestCase):
             pdf_report.CAR_PHOTO_CANDIDATES[0].endswith("tara.jpg"))
 
     def test_table_rows_let_watermark_through(self):
-        """ردیف‌های داده پس‌زمینه مات ندارند؛ سربرگ قرمز مات می‌ماند."""
-        style = pdf_report._table_style(4)
-        commands = style.getCommands()
-        kinds = [c[0] for c in commands]
-        self.assertNotIn("ROWBACKGROUNDS", kinds)
-        for cmd in commands:
-            if cmd[0] != "BACKGROUND":
-                continue
-            start_row = cmd[1][1]
-            color = cmd[3]
-            if start_row == 0:
-                self.assertEqual(color, pdf_report.RED)
-                self.assertEqual(color.alpha, 1.0)
-            else:
-                self.assertLess(color.alpha, 1.0,
-                                "ردیف داده باید نیمه‌شفاف باشد تا واترمارک دیده شود")
+        """ردیف‌های داده پس‌زمینه مات ندارند؛ سربرگ قرمز مات می‌ماند.
+
+        راوند ۴۲ — TableStyle پلات‌پس حذف شد؛ قانون رنگ ردیف حالا
+        در pdf_report._row_fill است: ردیف‌های فرد هیچ پس‌زمینه‌ای
+        ندارند، ردیف‌های زوج نیمه‌شفاف‌اند (واترمارک دیده می‌شود)،
+        سربرگ قرمز مات است.
+        """
+        # سربرگ: قرمز مات
+        self.assertEqual(pdf_report.RED, pdf_report.RED)
+        self.assertEqual(pdf_report.RED.alpha, 1.0)
+        # ردیف‌های فرد: بدون پس‌زمینه؛ زوج: نیمه‌شفاف
+        self.assertIsNone(pdf_report._row_fill(1))
+        self.assertIsNone(pdf_report._row_fill(3))
+        for even in (2, 4):
+            tint = pdf_report._row_fill(even)
+            self.assertIsNotNone(tint)
+            self.assertLess(tint.alpha, 1.0,
+                            "ردیف داده باید نیمه‌شفاف باشد تا واترمارک دیده شود")
+        self.assertIs(pdf_report._row_fill(2), pdf_report._ROW_TINT)
 
     @unittest.skipUnless(PHOTO_PRESENT,
                          "عکس خودرو در frontend/public نیست — واترمارک ساخته نمی‌شود")

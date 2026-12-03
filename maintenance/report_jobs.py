@@ -1,5 +1,5 @@
 """جاب‌های پس‌زمینه ساخت گزارش (راوند ۳۶: PDF؛ راوند ۳۷: CSV؛
-راوند ۴۰: ورکر دائمی).
+راوند ۴۰: ورکر دائمی؛ راوند ۴۲: Excel).
 
 چرا این فایل هست: رندر PDF بزرگ (۶۳ هزار ردیف) در پروسه بک‌اند،
 همان پروسه را کشت («سیستم کرش کرده بود») و دانلود با خطای وضعیت ۰
@@ -25,9 +25,10 @@ spawn می‌کردند؛ روی ویندوز spawn فرزند را وادار �
 
 طرح:
 - هر جاب یک sidecar فایل JSON دارد (`data/report-jobs/<uuid>.json`) و
-  خروجی‌اش `data/report-jobs/<uuid>.pdf` یا `<uuid>.csv` است. sidecar
+  خروجی‌اش `data/report-jobs/<uuid>.pdf` یا `<uuid>.csv` یا
+  `<uuid>.xlsx` است. sidecar
   تنها منبع حقیقت است (نه dict در حافظه): وضعیت، پیشرفت (ردیف‌های
-  ساخته‌شده)، PID ورکر، خطا، فرمت (pdf/csv). فایل با لینک مستقیم
+  ساخته‌شده)، PID ورکر، خطا، فرمت (pdf/csv/xlsx). فایل با لینک مستقیم
   سرور داده می‌شود (`GET /api/reports/jobs/<id>/file`) — نه blob؛
   IDM نمی‌تواند blob بگیرد («connecting to server» برای همیشه) ولی
   URL واقعی را می‌گیرد و resume هم دارد.
@@ -41,7 +42,7 @@ spawn می‌کردند؛ روی ویندوز spawn فرزند را وادار �
   موقع اولین جاب بالا می‌آید. اول یک خط در ترمینال چاپ می‌کند
   («[report-worker] started») و سیگنال «started» را می‌فرستد — پیش
   از هر ایمپورت سنگین، تا ترمینال هیچ‌وقت ساکت نماند — بعد pdf_report
-  و csv_report را یک بار ایمپورت می‌کند (گرم‌شدن، ~۰٫۲ ثانیه) و
+  و csv_report و excel_report را یک بار ایمپورت می‌کند (گرم‌شدن، ~۰٫۲ ثانیه) و
   سیگنال «ready» را می‌فرستد، بعد در حلقه از صف جاب می‌گیرد. ایمپورت
   سنگین در مسیر spawn ورکر نیست: `report_jobs` در سطح ماژول نه
   pdf_report (reportlab) می‌خواهد نه openai — پروب spawn این را پین
@@ -80,8 +81,9 @@ spawn می‌کردند؛ روی ویندوز spawn فرزند را وادار �
   محلی به‌اندازه کافی حدس‌ناپذیر است.
 - آستانه مسیر فوری: INSTANT_MAX_ROWS = 2000 — گزارش‌های کوچک‌تر
   همان‌جا در همان درخواست ساخته می‌شوند (PDF مثل قبل با blob؛ CSV
-  کوچک به‌صورت فایل ready در همان درخواست نوشته می‌شود تا لینک
-  مستقیم داشته باشد — راوند ۳۷)؛ بزرگ‌ترها جاب می‌شوند. توجیه عدد
+  و Excel کوچک به‌صورت فایل ready در همان درخواست نوشته می‌شوند تا
+  لینک مستقیم داشته باشند — CSV راوند ۳۷، Excel راوند ۴۲)؛
+  بزرگ‌ترها جاب می‌شوند. توجیه عدد
   در LEARN_FA §45 (برای PDF) و §46 (برای CSV) است.
 """
 
@@ -168,9 +170,17 @@ def _csv_path(job_id: str) -> Path:
     return JOBS_DIR / f"{job_id}.csv"
 
 
+def _xlsx_path(job_id: str) -> Path:
+    return JOBS_DIR / f"{job_id}.xlsx"
+
+
 def _job_file_path(job_id: str, fmt: str) -> Path:
-    """مسیر فایل خروجی جاب بر اساس فرمتش (pdf/csv)."""
-    return _csv_path(job_id) if fmt == "csv" else _pdf_path(job_id)
+    """مسیر فایل خروجی جاب بر اساس فرمتش (pdf/csv/xlsx)."""
+    if fmt == "csv":
+        return _csv_path(job_id)
+    if fmt == "xlsx":
+        return _xlsx_path(job_id)
+    return _pdf_path(job_id)
 
 
 def _read_sidecar(job_id: str) -> dict | None:
@@ -181,11 +191,21 @@ def _read_sidecar(job_id: str) -> dict | None:
 
 
 def _write_sidecar(job_id: str, data: dict) -> None:
-    """sidecar را اتمی بنویس (فایل موقت + جایگزینی) تا poll نیمه‌کاره نخواند."""
+    """sidecar را اتمی بنویس (فایل موقت + جایگزینی) تا poll نیمه‌کاره نخواند.
+
+    راوند ۴۱ — اسم فایل موقت برای هر بار نوشتن یکتاست (PID پروسه +
+    تصادفی): دو نویسنده هم‌زمان برای یک جاب (مثلا create_job در
+    پروسه API و ورکر موقع «rendering») دیگر روی یک tmp مشترک
+    نمی‌نویسند. قبلا tmp ثابت `<id>.json.tmp` بود و جایگزینیِ دومی
+    با WinError 2 («فایل پیدا نشد») می‌مرد، چون اولی همان tmp را
+    برده بود (همان خطای CSV که وحید ۲۰۲۶-۱۲-۰۳ دید). os.replace
+    هنوز اتمی است و poll هیچ‌وقت sidecar نیمه‌کاره نمی‌خواند.
+    """
     JOBS_DIR.mkdir(parents=True, exist_ok=True)
     data = dict(data)
     data["updated_at"] = time.time()
-    tmp = JOBS_DIR / f"{job_id}.json.tmp"
+    tmp = JOBS_DIR / (f"{job_id}.json.tmp.{os.getpid()}."
+                      f"{uuid.uuid4().hex[:8]}")
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, _sidecar_path(job_id))
 
@@ -225,6 +245,52 @@ def _reap_finished_workers() -> None:
         pass
 
 
+# راوند ۴۱ — ثابت‌های Win32 برای چک زنده‌بودن PID بدون سیگنال
+# (به _pid_alive_windows نگاه کن).
+_WIN_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_WIN_STILL_ACTIVE = 259  # GetExitCodeProcess برای پروسه در حال اجرا
+_WIN_ERROR_ACCESS_DENIED = 5
+
+
+def _pid_alive_windows(pid: int) -> bool:
+    """روی ویندوز زنده‌بودن PID را فقط با OpenProcess چک کن — هرگز os.kill.
+
+    چرا os.kill ممنوع است: روی ویندوز `signal.CTRL_C_EVENT == 0` است،
+    پس `os.kill(pid, 0)` در CPython شاخه بررسی وجود پروسه را ندارد —
+    مستقیم `GenerateConsoleCtrlEvent(CTRL_C_EVENT, pid)` را صدا
+    می‌زند، یعنی یک رویداد Ctrl+C می‌فرستد؛ و چون pid یک شناسه گروه
+    پروسه نیست، ویندوز معمولا آن را مثل ۰ می‌فهمد (پخش به همه
+    پروسه‌های همان کنسول). نتیجه در عمل: اولین poll یک جاب در حال
+    رندر، سرور uvicorn را مرتب خاموش می‌کرد (لاگ ۲۰۲۶-۱۲-۰۳، دوبار:
+    کرش پنجم با CSV و خاموشی تارا با PDF — هر دو «poll با ۲۰۰
+    برگشت → بلافاصله خاموشی مرتب»)، در حالی که ورکر زنده می‌ماند
+    (SIGINT را نادیده می‌گیرد). ctypes فقط همین‌جا و فقط روی ویندوز
+    لمس می‌شود — `ctypes.windll` روی لینوکس اصلا وجود ندارد.
+
+    OpenProcess با PROCESS_QUERY_LIMITED_INFORMATION هیچ سیگنالی
+    نمی‌فرستد: هندل NULL یعنی پروسه نیست (به‌جز ERROR_ACCESS_DENIED
+    که یعنی پروسه هست ولی اجازه باز کردنش نیست — مثل PermissionError
+    در مسیر POSIX: زنده است)؛ وگرنه کد خروج STILL_ACTIVE یعنی در
+    حال اجراست. هندل همیشه بسته می‌شود.
+    """
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.OpenProcess(
+        _WIN_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        if kernel32.GetLastError() == _WIN_ERROR_ACCESS_DENIED:
+            return True
+        return False
+    try:
+        exit_code = ctypes.c_ulong(0)
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+            return True  # کد خروج خوانده نشد — زنده فرض کن، نه مرده
+        return exit_code.value == _WIN_STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def _pid_alive(pid) -> bool:
     """آیا ورکر با این PID هنوز زنده است؟
 
@@ -234,6 +300,10 @@ def _pid_alive(pid) -> bool:
     (مثلا بعد از ری‌استارت بک‌اند)، ChildProcessError می‌گیریم و سراغ
     os.kill می‌رویم؛ PID استفاده‌شده دوباره ممکن است زنده دیده شود،
     برای همین check گیرکردن (STALL_SECONDS) هم هست.
+
+    روی ویندوز هرگز os.kill صدا زده نمی‌شود — `os.kill(pid, 0)`
+    آنجا معادل فرستادن Ctrl+C به کل کنسول است (به
+    `_pid_alive_windows` نگاه کن)؛ به‌جای آن OpenProcess چک می‌شود.
     """
     if not pid:
         return False
@@ -241,6 +311,8 @@ def _pid_alive(pid) -> bool:
         pid = int(pid)
     except (TypeError, ValueError):
         return False
+    if os.name == "nt":
+        return _pid_alive_windows(pid)
     if os.name == "posix":
         try:
             done_pid, _status = os.waitpid(pid, os.WNOHANG)
@@ -459,6 +531,10 @@ def _run_job_in_worker(job: dict) -> None:
         _csv_job_worker(job["job_id"], job["spec"], job["total"],
                         job["db_path"], job["jobs_dir"],
                         job.get("prepared"))
+    elif fmt == "xlsx":
+        _xlsx_job_worker(job["job_id"], job["spec"], job["total"],
+                         job["db_path"], job["jobs_dir"],
+                         job.get("prepared"))
     else:
         _render_job_worker(job["job_id"], job["spec"], job["total"],
                            job["db_path"], job.get("fonts_dir"),
@@ -495,7 +571,7 @@ def _worker_main(job_queue, status_queue) -> None:
         pass
     # گرم‌شدن: ایمپورت‌های سنگین یک بار، بعد از سیگنال started.
     try:
-        from . import csv_report, pdf_report  # noqa: F401
+        from . import csv_report, excel_report, pdf_report  # noqa: F401
     except Exception as exc:  # noqa: BLE001 — ورکر بی‌مصرف است؛ بمیر
         print(f"[report-worker] warmup failed: {exc}", flush=True)
         try:
@@ -636,11 +712,56 @@ def _csv_job_worker(job_id: str, spec: dict, total: int,
                         openai_loaded=("openai" in sys.modules))
 
 
+def _xlsx_job_worker(job_id: str, spec: dict, total: int,
+                     db_path: str, jobs_dir: str,
+                     prepared: dict | None = None) -> None:
+    """یک جاب Excel را بساز و sidecar را به‌روز کن (راوند ۴۲).
+
+    در ورکر دائمی اجرا می‌شود (حلقه `_worker_main` صدایش می‌زند).
+    مثل ورکر CSV ولی با openpyxl در حالت write-only استریم می‌کند:
+    ردیف‌ها دسته‌دسته از کرسر باز می‌آیند
+    (iter_report_rows_streaming) و همان‌جا در فایل نوشته می‌شوند —
+    حافظه ورکر با تعداد ردیف رشد نمی‌کند. ترتیب مثل ورکر CSV است:
+    اول sidecar به «rendering»، بعد نوشتن — تا پنجره سکوت نباشد.
+
+    راوند ۳۸ — prepared: مثل ورکر CSV، کوئری هسته آماده از پروسه
+    API می‌آید و ورکر هیچ‌وقت بهینه‌ساز را صدا نمی‌زند؛ موقع
+    تمام‌شدن، «openai_loaded» در sidecar ثبت می‌شود.
+    """
+    from . import excel_report
+
+    global JOBS_DIR
+    JOBS_DIR = Path(jobs_dir)
+    jobs_dir_path = Path(jobs_dir)
+    store.set_db_path(db_path)
+
+    def progress(rows_written: int, total_rows: int) -> None:
+        _update_sidecar(job_id, status="rendering",
+                        rows_rendered=rows_written)
+
+    try:
+        _update_sidecar(job_id, status="rendering", pid=os.getpid())
+        tmp_xlsx = jobs_dir_path / f"{job_id}.xlsx.tmp"
+        with open(tmp_xlsx, "wb") as f:
+            written = excel_report.write_xlsx(
+                spec, total, f, progress_cb=progress, prepared=prepared)
+        os.replace(tmp_xlsx, jobs_dir_path / f"{job_id}.xlsx")
+        _update_sidecar(job_id, status="ready", rows_rendered=written,
+                        openai_loaded=("openai" in sys.modules))
+    except Exception as exc:  # noqa: BLE001 — دلیلش در sidecar می‌رود
+        _update_sidecar(job_id, status="failed",
+                        error=f"ساخت Excel ناموفق بود: {exc}",
+                        openai_loaded=("openai" in sys.modules))
+
+
 def _job_filename(fmt: str, spec: dict) -> str:
     """اسم فایل خروجی جاب بر اساس فرمتش."""
     if fmt == "csv":
         from . import csv_report
         return csv_report.csv_filename(spec)
+    if fmt == "xlsx":
+        from . import excel_report
+        return excel_report.xlsx_filename(spec)
     title = report_builder.view_info(spec["entity"])["title"]
     return f"گزارش-{title}-{today_shamsi()}.pdf"
 
@@ -655,12 +776,14 @@ def create_job(spec: dict, total: int, fmt: str = "pdf",
     قبلی است — در هر سه حالت کاربر از همان ثانیه صفر
     «در حال آماده‌سازی…» را با ثانیه‌های گذشته می‌بیند و هیچ پنجره
     سکوتی نیست. ورکر با اولین کارش sidecar را به «rendering» می‌برد.
-    fmt برابر «pdf» یا «csv» است (پیش‌فرض pdf — رفتار راند ۳۶ عینا).
+    fmt برابر «pdf» یا «csv» یا «xlsx» است (پیش‌فرض pdf — رفتار راند ۳۶
+    عینا؛ xlsx راوند ۴۲).
     fonts_dir فقط برای تست است (فونت خراب → ورکر ناموفق می‌شود)؛
     در کار عادی همیشه فونت‌های data/fonts استفاده می‌شوند.
     """
-    if fmt not in ("pdf", "csv"):
-        raise ValueError(f"فرمت جاب باید pdf یا csv باشد، نه «{fmt}».")
+    if fmt not in ("pdf", "csv", "xlsx"):
+        raise ValueError(
+            f"فرمت جاب باید pdf یا csv یا xlsx باشد، نه «{fmt}».")
     _reap_finished_workers()
     cleanup_report_jobs()
     job_id = str(uuid.uuid4())
@@ -706,6 +829,13 @@ def create_job(spec: dict, total: int, fmt: str = "pdf",
             job_id, status="failed",
             error="ورکر ساخت گزارش بالا نیامد — دوباره دانلود را بزن.")
         raise RuntimeError("ورکر ساخت گزارش بالا نیامد.")
+    # راوند ۴۱ — اول PID را در sidecar بنویس، بعد جاب را در صف بگذار:
+    # ورکر گرم همان لحظه که جاب را از صف برمی‌دارد sidecar را به
+    # «rendering» می‌برد؛ اگر put اول می‌آمد، دو نویسنده هم‌زمان
+    # (اینجا و ورکر) روی sidecar می‌نوشتند و جایگزینی tmp یکی‌شان
+    # با WinError 2 می‌مرد (همان خطای CSV). با این ترتیب، وقتی ورکر
+    # شروع می‌کند، PID از قبل در sidecar هست.
+    _update_sidecar(job_id, pid=_worker_pid)
     _worker_job_queue.put({
         "job_id": job_id,
         "spec": spec,
@@ -717,7 +847,6 @@ def create_job(spec: dict, total: int, fmt: str = "pdf",
         "jobs_dir": str(JOBS_DIR),
         "prepared": prepared,
     })
-    _update_sidecar(job_id, pid=_worker_pid)
     return _public_status(_read_sidecar(job_id))
 
 
@@ -759,6 +888,54 @@ def create_ready_csv_job(spec: dict, total: int) -> dict:
         "entity": spec["entity"],
         "title": title,
         "filename": csv_report.csv_filename(spec),
+        "total": total,
+        "rows_rendered": written,
+        "started_at": now,
+        "updated_at": now,
+        "pid": None,
+        "error": None,
+    })
+    return _public_status(_read_sidecar(job_id))
+
+
+def create_ready_xlsx_job(spec: dict, total: int) -> dict:
+    """یک جاب Excel آماده بساز — مسیر فوری گزارش کوچک (راوند ۴۲).
+
+    مثل create_ready_csv_job: Excel کوچک (≤ INSTANT_MAX_ROWS) در
+    همان درخواست، در همین پروسه، نوشته می‌شود — fetchall با سقف
+    ۲۰۰۰ ردیف (~۳MB) و RLock فقط همان مدت کوتاهِ خواندن نگه داشته
+    می‌شود. فایل فورا روی دیسک است و sidecar از اول «ready» است،
+    پس جواب API یک لینک مستقیم سرور است (نه blob — فرانت‌اند همان
+    لینک را باز می‌کند). اگر نوشتن خطا داد، sidecar اصلا ساخته
+    نمی‌شود و خطا به صدا زننده برمی‌گردد.
+    """
+    from . import excel_report
+
+    _reap_finished_workers()
+    cleanup_report_jobs()
+    job_id = str(uuid.uuid4())
+    title = report_builder.view_info(spec["entity"])["title"]
+    now = time.time()
+    tmp_xlsx = JOBS_DIR / f"{job_id}.xlsx.tmp"
+    JOBS_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        with open(tmp_xlsx, "wb") as f:
+            written = excel_report.write_xlsx(spec, total, f,
+                                              use_streaming=False)
+    except Exception:
+        try:
+            tmp_xlsx.unlink()
+        except OSError:
+            pass
+        raise
+    os.replace(tmp_xlsx, JOBS_DIR / f"{job_id}.xlsx")
+    _write_sidecar(job_id, {
+        "job_id": job_id,
+        "status": "ready",
+        "format": "xlsx",
+        "entity": spec["entity"],
+        "title": title,
+        "filename": excel_report.xlsx_filename(spec),
         "total": total,
         "rows_rendered": written,
         "started_at": now,
@@ -829,7 +1006,7 @@ def job_file(job_id: str) -> tuple[Path | None, str | None]:
     path = _job_file_path(job_id, data.get("format", "pdf"))
     if not path.is_file():
         return None, None
-    ext = "csv" if data.get("format") == "csv" else "pdf"
+    ext = {"csv": "csv", "xlsx": "xlsx"}.get(data.get("format"), "pdf")
     return path, data.get("filename") or f"report-{job_id[:8]}.{ext}"
 
 
@@ -854,10 +1031,18 @@ def cleanup_report_jobs(max_age_seconds: int = JOB_TTL_SECONDS) -> int:
         if (data is not None and data.get("status") in ("preparing", "rendering")
                 and _pid_alive(data.get("pid"))):
             continue
+        # راوند ۴۱ — tmpهای sidecar حالا اسم یکتا دارند
+        # (<id>.json.tmp.<pid>.<rand>)، پس با glob جمع می‌شوند؛ ورودی
+        # ثابت قدیمی (<id>.json.tmp) هم می‌ماند تا باقی‌مانده اجراهای
+        # پیش از رفع هم پاک شود.
+        json_tmps = list(JOBS_DIR.glob(f"{job_id}.json.tmp.*"))
         for path in (sidecar, _pdf_path(job_id), _csv_path(job_id),
+                     _xlsx_path(job_id),
                      JOBS_DIR / f"{job_id}.pdf.tmp",
                      JOBS_DIR / f"{job_id}.csv.tmp",
-                     JOBS_DIR / f"{job_id}.json.tmp"):
+                     JOBS_DIR / f"{job_id}.xlsx.tmp",
+                     JOBS_DIR / f"{job_id}.json.tmp",
+                     *json_tmps):
             try:
                 if path.is_file():
                     path.unlink()
@@ -866,7 +1051,10 @@ def cleanup_report_jobs(max_age_seconds: int = JOB_TTL_SECONDS) -> int:
                 pass
     # فایل‌های یتیم (خروجی بدون sidecar) که قدیمی‌اند.
     for out in (list(JOBS_DIR.glob("*.pdf")) + list(JOBS_DIR.glob("*.pdf.tmp"))
-                + list(JOBS_DIR.glob("*.csv")) + list(JOBS_DIR.glob("*.csv.tmp"))):
+                + list(JOBS_DIR.glob("*.csv")) + list(JOBS_DIR.glob("*.csv.tmp"))
+                + list(JOBS_DIR.glob("*.xlsx")) + list(JOBS_DIR.glob("*.xlsx.tmp"))
+                + list(JOBS_DIR.glob("*.json.tmp"))
+                + list(JOBS_DIR.glob("*.json.tmp.*"))):
         if not _sidecar_path(out.name.split(".")[0]).is_file():
             try:
                 if now - out.stat().st_mtime > max_age_seconds:

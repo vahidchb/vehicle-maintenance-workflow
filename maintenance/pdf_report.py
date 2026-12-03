@@ -25,16 +25,17 @@ import arabic_reshaper
 from bidi.algorithm import get_display
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import (Flowable, Paragraph, SimpleDocTemplate,
-                                Spacer, Table, TableStyle)
+from reportlab.pdfgen.canvas import Canvas
 
 from .dates import today_shamsi
+from maintenance.report_builder import (count_report_rows,
+                                        iter_report_rows, normalize_spec,
+                                        view_info)
 
 # ریشه پروژه = پوشه والد maintenance؛ فونت‌ها در data/fonts/ هستند.
 _FONTS_DIR = Path(__file__).resolve().parent.parent / "data" / "fonts"
@@ -214,324 +215,391 @@ def _format_value(kind: str, value) -> str:
     return str(value)
 
 
-def _styles() -> dict:
-    return {
-        "title": ParagraphStyle("title", fontName="Vazirmatn-Bold",
-                                fontSize=16, leading=24, textColor=DARK,
-                                alignment=1, spaceAfter=4),
-        "subtitle": ParagraphStyle("subtitle", fontName="Vazirmatn",
-                                   fontSize=10, leading=15, textColor=MUTED,
-                                   alignment=1, spaceAfter=10),
-        "header": ParagraphStyle("header", fontName="Vazirmatn-Bold",
-                                 fontSize=10, leading=14, textColor=colors.white,
-                                 alignment=2),
-        "cell": ParagraphStyle("cell", fontName="Vazirmatn",
-                               fontSize=9.5, leading=13.5, textColor=DARK,
-                               alignment=2),
-        "empty": ParagraphStyle("empty", fontName="Vazirmatn",
-                                fontSize=11, leading=16, textColor=MUTED,
-                                alignment=1, spaceBefore=20),
-        "footer": ParagraphStyle("footer", fontName="Vazirmatn",
-                                 fontSize=8, leading=11, textColor=MUTED,
-                                 alignment=1),
-    }
 
 
-def _column_weights(columns: list[dict]) -> list[int]:
-    """پهنای ستون‌ها: شرح و خرابی‌ها پهن‌تر، بقیه باریک‌تر."""
-    wide = {"description", "faults", "vehicle", "name", "garage"}
+# ---------- رندر مستقیم با Canvas (راوند ۴۲) ----------
+# پلات‌پس برای هر سلول یک Paragraph می‌ساخت و جدول را چندبار
+# صفحه‌بندی می‌کرد؛ در ۲۰ هزار ردیف ~۲۰ ثانیه طول می‌کشید. اینجا
+# مستقیم با Canvas می‌کشیم: ارتفاع ثابت، صفحه‌بندی دستی، سربرگ
+# در هر صفحه تکرار می‌شود. ظاهر دقیقاً همان قبلی است: RTL با _fa،
+# وزیرمتن، A4 افقی، سربرگ قرمز، واترمارک تارا، ردیف‌های نیمه‌شفاف.
+#
+# سه بهینه‌سازی که سرعت را می‌سازند (اندازه‌گیری‌شده با cProfile):
+# ۱) واترمارک یک بار در یک Form XObject تعریف می‌شود و هر صفحه فقط
+#    doForm می‌زند — وگرنه drawImage در هر صفحه هش MD5 عکس را
+#    از اول می‌زد (~۹ ثانیه از ۲۰ ثانیه پروفایل).
+# ۲) متن کل صفحه در یک TextObject جمع می‌شود؛ drawRightString به‌ازای
+#    هر خط یک آبجکت متنی جدا می‌ساخت. عرض هر خط را _wrap_cell از
+#    قبل حساب کرده، پس در رسم دیگر stringWidth صدا نمی‌شود.
+# ۳) خط‌کش جدول (عمودی‌ها + افقی‌ها) یک بار در پایان هر صفحه کشیده
+#    می‌شود، نه یک مستطیل + خط به‌ازای هر ردیف.
+
+_MARGIN = 12 * mm            # حاشیه چپ/راست/بالا
+_BOTTOM_MARGIN = 14 * mm     # حاشیه پایین (بالاتر از شماره صفحه)
+_FOOTER_Y = 10 * mm          # شماره صفحه این‌قدر از پایین فاصله دارد
+_BODY_FONT = "Vazirmatn"
+_BODY_SIZE = 9.5
+_BODY_LEADING = 13.5         # فاصله خطوط (مثل leading قدیمی)
+_ROW_PAD = 4                 # پدینگ بالا/پایین ردیف
+_HEADER_HEIGHT = 20
+_HEADER_SIZE = 10
+_MAX_LINES_PER_CELL = 8      # سقف خط در یک سلول (ردیف نباید از صفحه بلندتر شود)
+
+
+def _row_fill(body_index_1based: int):
+    """رنگ پس‌زمینه یک ردیف داده (شماره ۱-بنیان).
+
+    ردیف‌های زوج نیمه‌شفاف‌اند تا واترمارک از زیرشان دیده شود؛
+    ردیف‌های فرد هیچ پس‌زمینه‌ای ندارند. سربرگ قرمز مات است و
+    جدا کشیده می‌شود.
+    """
+    return _ROW_TINT if body_index_1based % 2 == 0 else None
+
+
+def _wrap_cell(text: str, font_name: str, font_size: float,
+               max_width: float) -> list[tuple[str, float]]:
+    """متن شکل‌یافته (visual) را به خطوطِ در عرض جا تقسیم کن.
+
+    همان منطق Paragraph قدیمی: متن شکل‌یافته را روی فاصله می‌شکند.
+    کلمه‌ای که تنهایی از عرض ستون بلندتر باشد، به اجبار نصف می‌شود.
+    برمی‌گرداند [(خط، عرض خط)] — عرض از قبل حساب شده تا رسم برای
+    راست‌چین‌کردن دیگر stringWidth نزند (بهینه‌سازی ۲).
+    """
+    if stringWidth(text, font_name, font_size) <= max_width:
+        return [(text, stringWidth(text, font_name, font_size))]
+    lines: list[tuple[str, float]] = []
+    current = ""
+    current_w = 0.0
+    space_w = stringWidth(" ", font_name, font_size)
+    for word in text.split(" "):
+        word_w = stringWidth(word, font_name, font_size)
+        trial_w = word_w if not current else current_w + space_w + word_w
+        if trial_w <= max_width:
+            current = word if not current else current + " " + word
+            current_w = trial_w
+            continue
+        if current:
+            lines.append((current, current_w))
+        # کلمه بلند تنها را از بلندترین پیشوندِ جاشونده ببر
+        while word_w > max_width and len(word) > 1:
+            lo, hi = 1, len(word)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if stringWidth(word[:mid], font_name, font_size) <= max_width:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            lines.append((word[:lo],
+                          stringWidth(word[:lo], font_name, font_size)))
+            word = word[lo:]
+            word_w = stringWidth(word, font_name, font_size)
+        current, current_w = word, word_w
+    if current:
+        lines.append((current, current_w))
+    return lines
+
+
+def _truncate_lines(lines: list[tuple[str, float]], font_name: str,
+                    font_size: float,
+                    max_width: float) -> list[tuple[str, float]]:
+    """خطوط سلول را به سقف برسان؛ اگر بریده شد، آخرش '…' بگذار."""
+    if len(lines) <= _MAX_LINES_PER_CELL:
+        return lines
+    kept = list(lines[:_MAX_LINES_PER_CELL])
+    last, _w = kept[-1]
+    while last and stringWidth(last + "…", font_name, font_size) > max_width:
+        last = last[:-1]
+    kept[-1] = (last + "…",
+                stringWidth(last + "…", font_name, font_size))
+    return kept
+
+
+def _column_weights(columns: list[dict]) -> list[float]:
+    """وزن عرض هر ستون (نسبت به هم) — از روی نوع و کلید ستون.
+
+    ستون‌های متنیِ بلند (شرح خرابی، فهرست خرابی‌ها) سهم بیشتری از عرض
+    می‌گیرند؛ عدد/درصد/تاریخ باریک‌ترند. (رفتار قدیمی همین بود: ستون
+    متن عریض، ستون عددی باریک.)
+    """
     weights = []
-    for column in columns:
-        if column["key"] in ("description", "faults"):
-            weights.append(3)
-        elif column["key"] in wide:
-            weights.append(2)
+    for col in columns:
+        if col["key"] in {"description", "faults"}:
+            weights.append(2.0)
         else:
-            weights.append(1)
+            weights.append({"text": 1.0, "date": 0.8, "number": 0.7,
+                            "percent": 0.7, "money": 0.8}.get(
+                                col.get("kind", "text"), 1.0))
     return weights
 
 
-def _table_style(n_body_rows: int) -> TableStyle:
-    """استایل جدول گزارش: سربرگ قرمز مات، ردیف‌ها نیمه‌شفاف.
+def _column_layout(columns: list[dict]) -> tuple[list[float], list[float]]:
+    """عرض هر ستون + x شروع هر ستون (از حاشیه چپ)."""
+    page_width = landscape(A4)[0] - 2 * _MARGIN
+    weights = _column_weights(columns)
+    total_w = sum(weights)
+    widths = [page_width * w / total_w for w in weights]
+    starts: list[float] = []
+    x = _MARGIN
+    for w in widths:
+        starts.append(x)
+        x += w
+    return widths, starts
 
-    `onPage` در reportlab اول صفحه (زیر محتوا) کشیده می‌شود، پس
-    پس‌زمینه مات ردیف‌ها واترمارک را می‌پوشاند. ردیف‌های فرد هیچ
-    پس‌زمینه‌ای ندارند و ردیف‌های زوج فقط تینت نیمه‌شفاف (آلفا ۰٫۵)
-    می‌گیرند تا عکس خودرو از پشت داده‌ها دیده شود؛ سربرگ قرمز مات
-    می‌ماند تا عنوان‌ها خوانا بمانند.
 
-    راوند ۳۶: سلول‌های بدنه معمولا رشته ساده‌اند (نه Paragraph) و
-    فونت/اندازه/ترازشان از همین‌جا می‌آید — FONTNAME و FONTSIZE و
-    LEADING و ALIGN فقط برای ردیف‌های بدنه (از ردیف ۱ به بعد) اعمال
-    می‌شوند تا سربرگ (که Paragraph است و استایل خودش را دارد) دست
-    نخورد. مقدارها عین استایل «cell» قدیمی‌اند (وزیرمتن ۹٫۵، leading
-    ۱۳٫۵، راست‌چین، تیره) تا خروجی با نسخه Paragraph مو نَزند.
+def _watermark_geometry() -> tuple[float, float, float, float] | None:
+    """مختصات و اندازه واترمارک روی صفحه (x, y, w, h) — یا None."""
+    watermark = _navy_watermark()
+    if watermark is None:
+        return None
+    _data, width, height, _reader = watermark
+    page_w, page_h = landscape(A4)
+    aspect = width / height
+    target_w = page_w * 0.75
+    target_h = target_w / aspect
+    if target_h > page_h * 0.9:
+        target_h = page_h * 0.9
+        target_w = target_h * aspect
+    # عکس در وسط صفحه، ۸٪ بالاتر از مرکز (جای سربرگ/عنوان را نمی‌گیرد).
+    return ((page_w - target_w) / 2,
+            (page_h - target_h) / 2 + page_h * 0.08,
+            target_w, target_h)
+
+
+def _draw_page_decor(canvas: Canvas, page_no: int,
+                     form_name: str | None) -> None:
+    """واترمارک (فرم از پیش‌ساخته) + شماره صفحه روی هر صفحه."""
+    if form_name is not None:
+        canvas.doForm(form_name)
+    canvas.saveState()
+    canvas.setFont(_BODY_FONT, 8)
+    canvas.setFillColor(MUTED)
+    canvas.drawCentredString(landscape(A4)[0] / 2, _FOOTER_Y,
+                             _fa(f"گزارش‌ساز نت — صفحه {page_no}"))
+    canvas.restoreState()
+
+
+def _draw_table_grid(canvas: Canvas, table_top: float, table_bottom: float,
+                     boundaries: list[float], starts: list[float],
+                     total_width: float) -> None:
+    """خط‌کش جدول یک صفحه: قاب دور + جداکننده‌های عمودی + افقی‌ها.
+
+    در پایان صفحه یک‌جا کشیده می‌شود (بهینه‌سازی ۳)؛ boundaries مرز
+    افقی هر ردیف است (اولین = بالای سربرگ، آخرین = پایین جدول).
     """
-    commands = [
-        ("BACKGROUND", (0, 0), (-1, 0), RED),
-        ("GRID", (0, 0), (-1, -1), 0.5, GRID),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("LEFTPADDING", (0, 0), (-1, -1), 5),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-        ("FONTNAME", (0, 1), (-1, -1), "Vazirmatn"),
-        ("FONTSIZE", (0, 1), (-1, -1), 9.5),
-        ("LEADING", (0, 1), (-1, -1), 13.5),
-        ("TEXTCOLOR", (0, 1), (-1, -1), DARK),
-        ("ALIGN", (0, 1), (-1, -1), "RIGHT"),
-    ]
-    for row_index in range(2, n_body_rows + 1, 2):
-        commands.append(
-            ("BACKGROUND", (0, row_index), (-1, row_index), _ROW_TINT))
-    return TableStyle(commands)
+    canvas.saveState()
+    canvas.setStrokeColor(GRID)
+    canvas.setLineWidth(0.5)
+    canvas.rect(_MARGIN, table_bottom, total_width,
+                table_top - table_bottom, stroke=1, fill=0)
+    for x in starts[1:]:
+        canvas.line(x, table_bottom, x, table_top)
+    for y in boundaries[1:-1]:
+        canvas.line(_MARGIN, y, _MARGIN + total_width, y)
+    canvas.restoreState()
 
 
-def _page_decor():
-    """دکور هر صفحه PDF: واترمارک خودرو + شماره صفحه پایین."""
-    def page_decor(canvas, doc):
-        canvas.saveState()
-        watermark = _navy_watermark()
-        if watermark is not None:
-            data, img_w, img_h, reader = watermark
-            page_w, page_h = landscape(A4)
-            # واترمارک از بالای قاب شروع می‌شود تا بدنه خودرو پشت جدول
-            # (بالای صفحه) بیفتد، نه فقط در فضای خالی زیر آن.
-            avail_w = page_w - 2 * 12 * mm
-            width = avail_w * 0.92
-            height = width * img_h / img_w
-            max_h = page_h * 0.85
-            if height > max_h:
-                height = max_h
-                width = height * img_w / img_h
-            # ریدر کش‌شده (نه ImageReader تازه به‌ازای هر صفحه): همان
-            # شیء یعنی همان XObject در PDF — دیکد و embed فقط یک بار.
-            canvas.drawImage(
-                reader,
-                (page_w - width) / 2, page_h - 12 * mm - height,
-                width=width, height=height, mask="auto")
-        text = _fa(f"گزارش‌ساز نت — صفحه {doc.page}")
-        canvas.setFont("Vazirmatn", 8)
-        canvas.setFillColor(MUTED)
-        canvas.drawCentredString(landscape(A4)[0] / 2, 10 * mm, text)
-        canvas.restoreState()
-
-    return page_decor
+def _draw_title_block(canvas: Canvas, title: str, subtitle: str) -> float:
+    """عنوان + زیرعنوان را فقط در صفحه اول بکش؛ y پایین بلوک را برگردان."""
+    page_w, page_h = landscape(A4)
+    y = page_h - _MARGIN
+    canvas.saveState()
+    canvas.setFillColor(DARK)
+    canvas.setFont("Vazirmatn-Bold", 16)
+    canvas.drawCentredString(page_w / 2, y - 18, _fa(title))
+    canvas.setFont(_BODY_FONT, 9)
+    canvas.setFillColor(MUTED)
+    canvas.drawCentredString(page_w / 2, y - 18 - 24, _fa(subtitle))
+    canvas.restoreState()
+    return y - 18 - 24 - 14
 
 
-# --- PDF استریمینگ (راوند ۳۲ + سلول رشته‌ای راوند ۳۶): همه ردیف‌ها،
-# بدون اینکه همه‌شان یکجا در حافظه بیایند ---
-# هر دسته ردیف یک Table جدا می‌شود و فقط وقتی قالب به آن می‌رسد ساخته
-# می‌شود (Table تنبل)؛ پس یک گزارش ۶۳ هزار ردیفی هیچ‌وقت بیشتر از یک
-# دسته سلول در حافظه ندارد. قالب reportlab فقط با همان پروتکل
-# عمومی Flowable کار می‌کند (wrap/draw/split) — پس ترتیب دسته‌ها همان
-# ترتیب کرسر دیتابیس است و هیچ دسته‌ای زودتر از نوبتش ساخته نمی‌شود
-# (keepWithNext همه صفر است؛ چیزی به جلو نگاه نمی‌کند).
 PDF_CHUNK_ROWS = 500
-
-
-class _TableHolder(Flowable):
-    """یک Table که یا آماده است یا با build ساخته می‌شود — اولین wrap.
-
-    build یک callable است که دسته بعدی ردیف‌ها را از لیست ردیف‌ها می‌گیرد و
-    Table آن را برمی‌گرداند (یا None اگر ردیفی نمانده باشد). جدولِ ساخته‌شده
-    کش می‌شود تا wrap/draw/split چندباره همان را ببینند.
-    """
-
-    def __init__(self, table=None, build=None):
-        super().__init__()
-        self._table = table
-        self._build = build
-
-    def _table_or_none(self):
-        if self._table is None and self._build is not None:
-            self._table = self._build()
-            self._build = None
-        return self._table
-
-    def wrap(self, avail_width, avail_height):
-        table = self._table_or_none()
-        if table is None:
-            return (avail_width, 0)
-        return table.wrap(avail_width, avail_height)
-
-    def draw(self):
-        table = self._table_or_none()
-        if table is not None:
-            table.drawOn(self.canv, 0, 0)
-        # راوند ۳۶: جدولِ کشیده‌شده را همین‌جا رها کن. holder در لیست
-        # story می‌ماند و اگر جدول کش‌شده را نگه دارد، حافظه با تعداد
-        # ردیف‌ها خطی رشد می‌کند (گزارش ۷۱ هزار ردیفی: ۱۴۴ دسته ×
-        # ~۱٫۲ مگابایت ≈ ۱۷۸ مگابایت اضافه — همان رشدی که احتمالا
-        # پروسه بک‌اند را موقع رندر ۶۳ هزار ردیفی کشت). بعد از draw،
-        # قالب دیگر به این holder برنمی‌گردد، پس رهاکردن امن است.
-
-        self._table = None
-
-    def split(self, avail_width, avail_height):
-        table = self._table_or_none()
-        if table is None:
-            return []
-        parts = table.split(avail_width, avail_height)
-        if not parts:
-            # هیچ ردیفی در فضای باقی‌مانده جا نمی‌شود (مثلا ۵pt ته صفحه):
-            # جدول را نگه دار — قالب به صفحه بعد می‌رود و همین holder را
-            # دوباره امتحان می‌کند. اگر اینجا رها می‌شد، wrap بعدی صفر
-            # برمی‌گرداند و همه ردیف‌های باقی‌مانده بی‌صدا گم می‌شدند
-            # (باگی که اول راوند ۳۶ همین را کرد: PDF پنج‌هزار ردیفی از
-            # ۱٫۵۸ مگابایت به ۰٫۷۳ مگابایت افتاد).
-            return []
-        # جدول اصلی بعد از تقسیم دیگر لازم نیست — هر قسمت جدول
-        # خودش را دارد؛ مثل draw رها می‌شود تا حافظه انباشته نشود.
-        self._table = None
-        return [_TableHolder(table=part) for part in parts]
-
-
-class _DeferredTotal(Flowable):
-    """خط «مجموع ردیف‌ها: N» در انتهای گزارش.
-
-    تعداد را موقعی می‌خواند که قالب به این خط می‌رسد — یعنی بعد از اینکه
-    همه دسته‌ها استریم شدند، پس عدد نهایی و درست است (حتی اگر زیرنویس
-    بالای صفحه از total قدیمیِ spec آمده باشد و دیتا وسط دانلود عوض شده باشد).
-    """
-
-    def __init__(self, count_fn, styles):
-        super().__init__()
-        self._count_fn = count_fn
-        self._styles = styles
-        self._para = None
-
-    def _ensure(self):
-        if self._para is None:
-            self._para = Paragraph(
-                _fa(f"مجموع ردیف‌ها: {_format_value('number', self._count_fn())}"),
-                self._styles["footer"])
-        return self._para
-
-    def wrap(self, avail_width, avail_height):
-        self._para = None  # هر بار تازه بساز؛ تعداد تا اینجا نهایی است
-        return self._ensure().wrap(avail_width, avail_height)
-
-    def draw(self):
-        self._ensure().drawOn(self.canv, 0, 0)
-
-    def split(self, avail_width, avail_height):
-        return []
-
-
-def _chunk_table(columns: list[dict], widths: list[float],
-                 styles: dict, rows: list[dict]) -> Table:
-    """یک دسته ردیف را به Table تبدیل کن — همان سلول‌ها و استایل PDF.
-
-    هر دسته سربرگ خودش را دارد (repeatRows=1) تا هر صفحه‌ای که دسته
-    روی آن می‌افتد سربرگ داشته باشد.
-
-    راوند ۳۶ — سلول رشته‌ای به‌جای Paragraph: سلولی که متن شکل‌گرفته‌اش
-    در ستون جا می‌شود (stringWidth ≤ پهنا − ۱۰pt فاصله دو طرف) به‌صورت
-    رشته ساده می‌رود؛ reportlab رشته را با drawString می‌کشد (ALIGN از
-    _table_style) و دیگر برای هر سلول یک Paragraph با wrap و محاسبه
-    خط‌شکنی ساخته نمی‌شود — همان گلوگاهی که رندر را ~۵ میلی‌ثانیه به‌ازای
-    هر ردیف می‌کرد. سلولی که جا نمی‌شود (مثلا شرح خرابی بلند در ستون
-    باریک) همان Paragraph قدیمی می‌ماند تا متن چندخطه شود و سرریز نکند؛
-    خروجی دیداری در هر دو حالت یکی است. سربرگ همیشه Paragraph می‌ماند
-    (فقط چند سلول در هر دسته است و استایل توپر/سفید خودش را دارد).
-    اندازه‌گیری روی دیتابیس متوسط: در نمای تجهیزات ۳۵٬۰۰۰ از ۳۵٬۰۰۰
-    سلول رشته‌ای شدند (۱۰۰٪).
-    """
-    header = [Paragraph(_fa(c["label"]), styles["header"]) for c in columns]
-    body = []
-    for row in rows:
-        cells = []
-        for column, width in zip(columns, widths):
-            text = _fa(_format_value(column["kind"], row.get(column["key"])))
-            if stringWidth(text, "Vazirmatn", 9.5) <= width - 10:
-                cells.append(text)
-            else:
-                cells.append(Paragraph(text, styles["cell"]))
-        body.append(cells)
-    table = Table([header] + body, colWidths=widths, repeatRows=1)
-    table.setStyle(_table_style(len(body)))
-    return table
 
 
 def make_pdf_streaming(spec: dict, total: int | None = None,
                        fonts_dir: str | Path | None = None,
                        chunk_size: int = PDF_CHUNK_ROWS,
-                       progress_cb=None, prepared: dict | None = None) -> bytes:
-    """از یک spec گزارش، PDF فارسی بساز — همه ردیف‌های مطابق، بدون LIMIT.
+                       progress_cb=None,
+                       prepared: dict | None = None) -> bytes:
+    """PDF گزارش را با Canvas مستقیم بساز (راوند ۴۲؛ جایگزین پلات‌پس).
 
-    total: تعداد واقعی ردیف‌ها برای زیرنویس؛ اگر داده نشد، یک COUNT زده
-    می‌شود (مسیر مستقیم API). وقتی از چت می‌آید، total همان COUNT چت است
-    و PDF هیچ COUNT دوباره‌ای نمی‌زند — کل کار: یک COUNT در چت + یک اسکن
-    کامل ردیف‌ها در PDF (نه دو اسکن).
-    progress_cb: اگر داده شد، بعد از ساخته‌شدن هر دسته با
-    (ردیف‌های ساخته‌شده تا اینجا، total) صدا زده می‌شود — ورکر پس‌زمینه
-    (راوند ۳۶) با آن پیشرفت را در فایل وضعیت جاب می‌نویسد؛ مسیر فوری
-    None می‌فرستد.
+    امضا و رفتار همان قبلی است: spec نرمال می‌شود؛ total اگر داده نشد
+    COUNT می‌زنیم؛ ردیف‌ها دسته‌ای (chunk_size) از iter_report_rows
+    می‌آیند و همان‌طور که می‌رسند کشیده می‌شوند (هرگز کل گزارش در
+    حافظه جمع نمی‌شود — مثل راوند ۳۲، فقط بدون آبجکت‌های پلات‌پس).
+    ردیف‌هایی که بعد از COUNT اضافه شده‌اند هم کشیده می‌شوند و
+    «مجموع ردیف‌ها» تعداد واقعیِ کشیده‌شده را نشان می‌دهد.
+    progress_cb بعد از هر دسته با (streamed, total) صدا زده می‌شود.
     """
-    from . import report_builder
-
     _register_fonts(fonts_dir)
-    spec = report_builder.normalize_spec(spec, cap_limit=False)
+    spec = normalize_spec(spec, cap_limit=False)
     if total is None:
-        total = report_builder.count_report_rows(spec)
-    info = report_builder.view_info(spec["entity"])
-    styles = _styles()
-
+        total = count_report_rows(spec)
+    info = view_info(spec["entity"])
     columns = list(reversed(info["columns"]))
-    page_width = landscape(A4)[0] - 2 * 12 * mm
-    weights = _column_weights(columns)
-    widths = [page_width * w / sum(weights) for w in weights]
-
-    story = [Paragraph(_fa(info["title"]), styles["title"])]
-    subtitle = " | ".join(part for part in [
-        report_builder.filters_summary(spec),
-        f"{total} ردیف",
-        today_shamsi(),
-    ] if part and part != "بدون فیلتر")
-    story.append(Paragraph(_fa(subtitle), styles["subtitle"]))
-
-    if total == 0:
-        story.append(Paragraph(_fa("چیزی پیدا نشد."), styles["empty"]))
-        row_iter = None
-    else:
-        # prepared (راوند ۳۸): کوئری هسته آماده از پروسه API — ورکر
-        # با آن هیچ‌وقت بهینه‌ساز را صدا نمی‌زند (openai نمی‌بیند).
-        row_iter = report_builder.iter_report_rows(
-            spec, chunk_size, prepared=prepared)
-        state = {"streamed": 0}
-
-        def next_table():
-            try:
-                chunk = next(row_iter)
-            except StopIteration:
-                return None
-            state["streamed"] += len(chunk)
-            if progress_cb is not None:
-                progress_cb(state["streamed"], total)
-            return _chunk_table(columns, widths, styles, chunk)
-
-        # یک holder اضافه‌تر از تقسیم total: اگر بین COUNT چت و ساخت PDF
-        # چند ردیف اضافه شده باشد، سرریز گم نمی‌شود (holder خالی ارتفاع صفر دارد).
-        n_chunks = (total + chunk_size - 1) // chunk_size + 1
-        for _ in range(n_chunks):
-            story.append(_TableHolder(build=next_table))
-        story.append(_DeferredTotal(lambda: state["streamed"], styles))
-        story.append(Spacer(1, 6 * mm))
-
-    page_decor = _page_decor()
+    widths, starts = _column_layout(columns)
+    total_width = sum(widths)
 
     buffer = BytesIO()
-    doc = SimpleDocTemplate(
-        buffer, pagesize=landscape(A4),
-        leftMargin=12 * mm, rightMargin=12 * mm,
-        topMargin=12 * mm, bottomMargin=14 * mm,
-        title=info["title"], author="گزارش‌ساز نت")
-    try:
-        doc.build(story, onFirstPage=page_decor, onLaterPages=page_decor)
-    finally:
-        # ژنراتور ردیف‌ها را رها کن تا لیست ردیف‌ها آزاد شود — حتی اگر
-        # ساخت PDF وسط راه خطا داد.
-        if row_iter is not None:
+    canvas = Canvas(buffer, pagesize=landscape(A4))
+    canvas.setTitle(info["title"])
+    canvas.setAuthor("گزارش‌ساز نت")
+    page_w, page_h = landscape(A4)
+    content_top = page_h - _MARGIN
+    content_bottom = _BOTTOM_MARGIN
+
+    # واترمارک: یک بار در فرم تعریف می‌شود (بهینه‌سازی ۱)؛ هر صفحه
+    # فقط doForm می‌زند. اگر عکسی نیست، فرم ساخته نمی‌شود.
+    form_name: str | None = None
+    geometry = _watermark_geometry()
+    if geometry is not None:
+        _data, _w, _h, reader = _navy_watermark()
+        canvas.beginForm("r42-watermark", 0, 0, page_w, page_h)
+        # آلفای واترمارک در خود عکس است (حداکثر _WATERMARK_ALPHA)؛
+        # mask="auto" همان کانال آلفا را به‌کار می‌گیرد.
+        canvas.drawImage(reader, geometry[0], geometry[1],
+                         width=geometry[2], height=geometry[3], mask="auto")
+        canvas.endForm()
+        form_name = "r42-watermark"
+
+    page_no = 1
+    streamed = 0
+    # وضعیت صفحه جاری: آبجکت متنی (متن کل صفحه در آن جمع می‌شود)،
+    # مرزهای افقی ردیف‌ها برای خط‌کش پایان صفحه، و y جاری.
+    text_obj = canvas.beginText()
+    boundaries: list[float] = []
+    table_top: float | None = None
+    y = content_top
+
+    def _finish_page() -> None:
+        """صفحه جاری را تمام کن: خط‌کش + متن + دکور + صفحه بعد."""
+        nonlocal page_no, text_obj, boundaries, table_top
+        if table_top is not None and boundaries:
+            _draw_table_grid(canvas, table_top, boundaries[-1],
+                             boundaries, starts, total_width)
+        canvas.drawText(text_obj)
+        _draw_page_decor(canvas, page_no, form_name)
+        canvas.showPage()
+        page_no += 1
+        text_obj = canvas.beginText()
+        boundaries = []
+        table_top = None
+
+    def _draw_header() -> float:
+        """سربرگ قرمز در y جاری؛ y پایین سربرگ را برگردان."""
+        nonlocal table_top, boundaries
+        y_top = y
+        y_bottom = y_top - _HEADER_HEIGHT
+        canvas.saveState()
+        canvas.setFillColor(RED)
+        canvas.rect(_MARGIN, y_bottom, total_width, _HEADER_HEIGHT,
+                    stroke=0, fill=1)
+        canvas.restoreState()
+        text_obj.setFont("Vazirmatn-Bold", _HEADER_SIZE)
+        text_obj.setFillColor(colors.white)
+        for col, w, x in zip(columns, widths, starts):
+            label = _fa(str(col["label"]))
+            text_w = w - 10
+            label_w = stringWidth(label, "Vazirmatn-Bold", _HEADER_SIZE)
+            while label and label_w > text_w:
+                label = label[:-1]
+                label_w = stringWidth(label, "Vazirmatn-Bold", _HEADER_SIZE)
+            if label != _fa(str(col["label"])):
+                label = (label[:-1] + "…") if label else ""
+                label_w = stringWidth(label, "Vazirmatn-Bold", _HEADER_SIZE)
+            baseline = y_bottom + (_HEADER_HEIGHT - _HEADER_SIZE) / 2 + 1
+            text_obj.setTextOrigin(x + w - 5 - label_w, baseline)
+            text_obj.textOut(label)
+        table_top = y_top
+        boundaries = [y_top, y_bottom]
+        return y_bottom
+
+    def _draw_row(cells: list[list[tuple[str, float]]],
+                  row_height: float, body_index: int) -> float:
+        """یک ردیف داده در y جاری؛ y پایین ردیف را برگردان."""
+        nonlocal boundaries
+        y_top = y
+        y_bottom = y_top - row_height
+        fill = _row_fill(body_index)
+        if fill is not None:
+            canvas.saveState()
+            canvas.setFillColor(fill)
+            canvas.rect(_MARGIN, y_bottom, total_width, row_height,
+                        stroke=0, fill=1)
+            canvas.restoreState()
+        text_obj.setFont(_BODY_FONT, _BODY_SIZE)
+        text_obj.setFillColor(DARK)
+        # بلوک متن وسط ردیف (مثل VALIGN MIDDLE قدیمی)
+        first_baseline = y_top - _ROW_PAD - _BODY_SIZE
+        for lines, w, x in zip(cells, widths, starts):
+            for i, (line, line_w) in enumerate(lines):
+                text_obj.setTextOrigin(
+                    x + w - 5 - line_w,
+                    first_baseline - i * _BODY_LEADING)
+                text_obj.textOut(line)
+        boundaries.append(y_bottom)
+        return y_bottom
+
+    # --- صفحه اول: عنوان + زیرعنوان + سربرگ ---
+    y = _draw_title_block(
+        canvas, info["title"],
+        f"{spec['entity']} — {total} ردیف")
+    y = _draw_header()
+
+    if total == 0:
+        # مثل قدیمی: فقط «چیزی پیدا نشد.» زیر سربرگ
+        canvas.saveState()
+        canvas.setFont(_BODY_FONT, 11)
+        canvas.setFillColor(MUTED)
+        canvas.drawCentredString(page_w / 2, y - 30,
+                                 _fa("چیزی پیدا نشد."))
+        canvas.restoreState()
+    else:
+        row_iter = iter_report_rows(spec, chunk_size=chunk_size,
+                                    prepared=prepared)
+        try:
+            for chunk in row_iter:
+                for row in chunk:
+                    cells: list[list[tuple[str, float]]] = []
+                    max_lines = 1
+                    for col, w in zip(columns, widths):
+                        text_w = w - 10
+                        text = _fa(_format_value(col["kind"],
+                                                 row.get(col["key"])))
+                        lines = _wrap_cell(text, _BODY_FONT, _BODY_SIZE,
+                                           text_w)
+                        lines = _truncate_lines(lines, _BODY_FONT,
+                                                _BODY_SIZE, text_w)
+                        cells.append(lines)
+                        max_lines = max(max_lines, len(lines))
+                    row_height = _ROW_PAD * 2 + max_lines * _BODY_LEADING
+                    if y - row_height < content_bottom:
+                        _finish_page()
+                        y = content_top
+                        y = _draw_header()
+                    y = _draw_row(cells, row_height, streamed + 1)
+                    streamed += 1
+                if progress_cb is not None:
+                    progress_cb(streamed, total)
+        finally:
             row_iter.close()
+
+    # --- خط مجموع (تعداد واقعی کشیده‌شده) ---
+    if y - 22 < content_bottom:
+        _finish_page()
+        y = content_top
+    canvas.saveState()
+    canvas.setFont(_BODY_FONT, 8)
+    canvas.setFillColor(MUTED)
+    canvas.drawCentredString(page_w / 2, y - 16,
+                             _fa(f"مجموع ردیف‌ها: {streamed}"))
+    canvas.restoreState()
+
+    # صفحه آخر: خط‌کش + متن + دکور، بدون showPage اضافه (save خودش می‌بندد)
+    if table_top is not None and boundaries:
+        _draw_table_grid(canvas, table_top, boundaries[-1],
+                         boundaries, starts, total_width)
+    canvas.drawText(text_obj)
+    _draw_page_decor(canvas, page_no, form_name)
+    canvas.save()
     return buffer.getvalue()

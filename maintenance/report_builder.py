@@ -15,27 +15,14 @@ import sqlite3
 
 from . import db, query_log
 
-# ایمپورت تنبل بهینه‌ساز (راوند ۳۷ — باگ spawn ویندوز): query_optimizer
-# در زنجیره‌اش llm و openai را می‌کشد (ایمپورت سنگین، چند ثانیه
-# سکوت)؛ اگر report_builder آن را در سطح ماژول ایمپورت کند، هر ورکر
-# spawn (ویندوز: فرزند کل زنجیره ماژول را از نو ایمپورت می‌کند) پیش
-# از اینکه بتواند sidecar را به «rendering» ببرد، ثانیه‌ها سکوت
-# می‌کند — و کاربر فکر می‌کند هنگ کرده و Ctrl+C می‌زند که کل بک‌اند
-# را می‌کشد. پس بهینه‌ساز فقط همان‌جا که لازم است ایمپورت می‌شود
-# (تابع _optimizer، با کش) — ایمپورتِ ماژولِ ورکر دیگر openai را
-# نمی‌کشد و در ~۱ ثانیه یا کمتر تمام می‌شود. مسیر درون‌پروسه‌ای
-# (چت/COUNT) رفتارش عین قبل است: اولین _optimized_core همان ایمپورت
-# را می‌کند و کشِ بازبینی query_optimizer هم سر جایش است.
-_optimizer_module = None
-
-
-def _optimizer():
-    """ماژول query_optimizer را با ایمپورت تنبل بده (کش‌شده)."""
-    global _optimizer_module
-    if _optimizer_module is None:
-        from . import query_optimizer
-        _optimizer_module = query_optimizer
-    return _optimizer_module
+# راوند ۴۲ — بازبینی مدل (query_optimizer) از مسیر گزارش حذف شد:
+# بازنویسی مدل قطعی نبود (یک بار همان گزارش ۰ ردیف داد، یک بار ۶۳٬۴۱۳
+# ردیف) و یک بازنویسی بد COUNT را ۲۰ دقیقه هنگ کرد (۲۰۲۶-۱۲-۰۳).
+# به‌جاش هر نما دو SQL دارد: «sql» اصلی (مرجع، و برگشت موقع خطا) و
+# «sql_fast» دست‌نویس قطعی (CTE به‌جای ساب‌کوئری همبسته به‌ازای هر
+# ردیف) — همان SQL برای COUNT و ردیف‌ها. query_optimizer.py در ریپو
+# می‌ماند ولی هیچ‌چیز در این مسیر صدایش نمی‌زند؛ هیچ ask() و هیچ
+# optimize()ای در مسیر گزارش نیست.
 from .dates import normalize_shamsi_date
 
 # ارقام فارسی/عربی به لاتین — همان جدول tool_select است، اینجا تکرار شده
@@ -105,6 +92,32 @@ VIEWS = {
             LEFT JOIN evaluations ev ON ev.rowid = (
                 SELECT MAX(rowid) FROM evaluations WHERE plate = e.plate)
         """,
+        # راوند ۴۲ — همان نما با CTE: آخرین ارزیابی هر پلاک و شمارش
+        # خرابی‌های باز، هر کدام یک GROUP BY — نه یک ساب‌کوئری همبسته
+        # به‌ازای هر ردیف تجهیز. ستون‌ها و ترتیب‌شان عین «sql» است؛
+        # تست ردیف‌به‌ردیف (test_round42) یکی‌بودنشان را پین می‌کند.
+        "sql_fast": """
+            WITH latest_ev AS (
+                SELECT plate, MAX(rowid) AS max_rowid
+                FROM evaluations
+                GROUP BY plate
+            ),
+            open_f AS (
+                SELECT plate, COUNT(*) AS open_faults
+                FROM faults
+                WHERE status = 'باز'
+                GROUP BY plate
+            )
+            SELECT e.plate AS plate, e.name AS name, u.name AS unit,
+                   ev.readiness AS readiness, ev.status AS status,
+                   ev.date AS eval_date,
+                   COALESCE(of.open_faults, 0) AS open_faults
+            FROM equipment e
+            LEFT JOIN units u ON u.code = e.unit_code
+            LEFT JOIN latest_ev le ON le.plate = e.plate
+            LEFT JOIN evaluations ev ON ev.rowid = le.max_rowid
+            LEFT JOIN open_f of ON of.plate = e.plate
+        """,
         "columns": [
             _col("plate", "پلاک"),
             _col("name", "نام خودرو"),
@@ -127,6 +140,22 @@ VIEWS = {
             FROM evaluations ev
             LEFT JOIN equipment e ON e.plate = ev.plate
         """,
+        # راوند ۴۲ — شمارش خرابی‌های هر ارزیابی با یک GROUP BY.
+        "sql_fast": """
+            WITH fcount AS (
+                SELECT evaluation_id, COUNT(*) AS faults
+                FROM faults
+                GROUP BY evaluation_id
+            )
+            SELECT ev.tracking AS tracking, ev.plate AS plate, e.name AS vehicle,
+                   ev.date AS date, ev.subsystem AS subsystem,
+                   ev.readiness AS readiness, ev.status AS status,
+                   ev.created_by AS created_by,
+                   COALESCE(fc.faults, 0) AS faults
+            FROM evaluations ev
+            LEFT JOIN equipment e ON e.plate = ev.plate
+            LEFT JOIN fcount fc ON fc.evaluation_id = ev.tracking
+        """,
         "columns": [
             _col("tracking", "شماره"),
             _col("plate", "پلاک"),
@@ -142,6 +171,16 @@ VIEWS = {
     "faults": {
         "title": "خرابی‌ها",
         "sql": """
+            SELECT f.tracking AS tracking, f.plate AS plate, e.name AS vehicle,
+                   f.description AS description, f.subsystem AS subsystem,
+                   f.severity AS severity, f.impact AS impact, f.status AS status,
+                   ev.date AS eval_date
+            FROM faults f
+            LEFT JOIN equipment e ON e.plate = f.plate
+            LEFT JOIN evaluations ev ON ev.tracking = f.evaluation_id
+        """,
+        # راوند ۴۲ — این نما ساب‌کوئری همبسته ندارد؛ sql_fast عین sql است.
+        "sql_fast": """
             SELECT f.tracking AS tracking, f.plate AS plate, e.name AS vehicle,
                    f.description AS description, f.subsystem AS subsystem,
                    f.severity AS severity, f.impact AS impact, f.status AS status,
@@ -175,6 +214,26 @@ VIEWS = {
             FROM repair_requests r
             LEFT JOIN equipment e ON e.plate = r.plate
         """,
+        # راوند ۴۲ — GROUP_CONCAT خرابی‌های هر درخواست با یک GROUP BY.
+        # ترتیب چسبیدن شرح‌ها در GROUP_CONCAT تضمین‌شده نیست (در هر دو
+        # کوئری ورودی join همان ترتیب rowid است)؛ تست ردیف‌به‌ردیف
+        # قطعه‌های «؛ » را مرتب‌شده مقایسه می‌کند.
+        "sql_fast": """
+            WITH rf AS (
+                SELECT rf.request_id AS request_id,
+                       GROUP_CONCAT(f.description, '؛ ') AS faults
+                FROM request_faults rf
+                JOIN faults f ON f.tracking = rf.fault_id
+                GROUP BY rf.request_id
+            )
+            SELECT r.tracking AS tracking, r.plate AS plate, e.name AS vehicle,
+                   r.date AS date, r.created_by AS created_by, r.status AS status,
+                   rf.faults AS faults,
+                   r.evaluation_id AS evaluation_id
+            FROM repair_requests r
+            LEFT JOIN equipment e ON e.plate = r.plate
+            LEFT JOIN rf ON rf.request_id = r.tracking
+        """,
         "columns": [
             _col("tracking", "شماره درخواست"),
             _col("plate", "پلاک"),
@@ -204,6 +263,32 @@ VIEWS = {
             FROM work_orders wo
             LEFT JOIN equipment e ON e.plate = wo.plate
             LEFT JOIN garages g ON g.tracking = wo.garage_id
+        """,
+        # راوند ۴۲ — جمع قطعات و جمع دستمزد مکانیک‌ها، هر کدام یک GROUP BY.
+        "sql_fast": """
+            WITH parts AS (
+                SELECT work_order_id, SUM(quantity * unit_price) AS parts_cost
+                FROM work_order_parts
+                GROUP BY work_order_id
+            ),
+            mech AS (
+                SELECT wom.work_order_id AS work_order_id,
+                       SUM(wom.hours_normal * p.hourly_rate
+                           + wom.hours_overtime * p.overtime_rate) AS mech_cost
+                FROM work_order_mechanics wom
+                JOIN personnel p ON p.code = wom.personnel_code
+                GROUP BY wom.work_order_id
+            )
+            SELECT wo.tracking AS tracking, wo.request_id AS request_id,
+                   wo.plate AS plate, e.name AS vehicle, g.name AS garage,
+                   wo.date AS date, wo.end_date AS end_date, wo.status AS status,
+                   COALESCE(pc.parts_cost, 0) + COALESCE(mc.mech_cost, 0)
+                     AS total_cost
+            FROM work_orders wo
+            LEFT JOIN equipment e ON e.plate = wo.plate
+            LEFT JOIN garages g ON g.tracking = wo.garage_id
+            LEFT JOIN parts pc ON pc.work_order_id = wo.tracking
+            LEFT JOIN mech mc ON mc.work_order_id = wo.tracking
         """,
         "columns": [
             _col("tracking", "شماره حکم کار"),
@@ -355,37 +440,29 @@ def _order_sql(spec: dict) -> str:
 def _core_sql(spec: dict, view_sql: str) -> tuple[str, list]:
     """کوئری هسته گزارش: SELECT * روی نما + WHERE — بدون ORDER BY/LIMIT.
 
-    همین متن است که مدل بازبینی می‌کند (راوند ۳۴)؛ COUNT و ردیف‌ها هر
-    دو از رویش ساخته می‌شوند: COUNT می‌شود
+    COUNT و ردیف‌ها هر دو از رویش ساخته می‌شوند: COUNT می‌شود
     `SELECT COUNT(*) FROM (core)` و ردیف‌ها می‌شوند `core + ORDER BY`.
+    view_sql یا «sql» اصلی است یا «sql_fast» دست‌نویس (راوند ۴۲).
     """
     where_sql, params = _where_sql(spec)
     return f"SELECT * FROM ({view_sql}) {where_sql}", params
 
 
 def prepare_report_query(spec: dict) -> dict:
-    """کوئری هسته آماده برای ورکر پس‌زمینه — بهینه‌سازی در پروسه API.
+    """کوئری هسته آماده برای ورکر پس‌زمینه — قطعی، بدون بازبینی مدل.
 
-    راوند ۳۸: ورکر (spawn) هرگز نباید بهینه‌ساز را ببیند. ایمپورت
-    تنبل راوند ۳۷ فقط ایمپورت را از لحظه spawn به اولین کوئری ورکر
-    عقب انداخت — ورکر موقع اولین ردیف، زنجیره
-    _optimized_core ← _optimizer() ← query_optimizer ← llm ← openai
-    را لود می‌کرد، چند ثانیه سکوت می‌شد و کاربر دوباره Ctrl+C می‌زد
-    و بک‌اند می‌مرد (رندر اصلا شروع نشده بود). پس بهینه‌سازی
-    (بازبینی مدل، با کشِ هر پروسه در query_optimizer) همین‌جا، در
-    پروسه API، موقع ساخت جاب انجام می‌شود — جایی که openai از اول
-    لود شده — و SQLِ آماده (بهینه‌شده یا، اگر بازبینی ناموفق بود،
-    اصلی) + پارامترها + ORDER BY به ورکر داده می‌شود. ورکر با
-    prepared هیچ‌وقت _optimizer() را صدا نمی‌زند و openai را ایمپورت
-    نمی‌کند. کشِ هر پروسه یعنی همان SQL تکراری (COUNT چت + ساخت جاب)
-    فقط یک بازبینی مدل می‌خواهد — مثل قبل.
+    راوند ۴۲: به‌جای بازبینی مدل (راوند ۳۴ — غیرقطعی، یک بار همان
+    گزارش ۰ ردیف داد و یک بار ۶۳٬۴۱۳ ردیف، و یک بازنویسی بد COUNT را
+    ۲۰ دقیقه هنگ کرد)، SQL دست‌نویس «sql_fast» همان‌جا ساخته می‌شود
+    و به ورکر داده می‌شود؛ ورکر هیچ‌وقت بهینه‌ساز را نمی‌بیند (نه
+    موقع spawn، نه موقع اولین ردیف) و openai را ایمپورت نمی‌کند.
+    اگر ساخت کوئری خطا داد، با کوئری اصلی ادامه می‌دهیم.
     """
     spec = normalize_spec(spec, cap_limit=False)
     try:
-        core_sql, params, original_core = _optimized_core(spec)
+        core_sql, params, original_core = _deterministic_core(spec)
     except Exception:
-        # دفاع آخر: خود بهینه‌سازی خطا داد (نه مدل — آن داخل
-        # optimize() fallback دارد)؛ با کوئری اصلی ادامه بده.
+        # دفاع آخر: با کوئری اصلی ادامه بده.
         view = _view(spec["entity"])
         core_sql, params = _core_sql(spec, view["sql"])
         original_core = core_sql
@@ -398,19 +475,18 @@ def prepare_report_query(spec: dict) -> dict:
     }
 
 
-def _optimized_core(spec: dict) -> tuple[str, list, str]:
-    """کوئری هسته بهینه‌شده + پارامترها + کوئری هسته اصلی.
+def _deterministic_core(spec: dict) -> tuple[str, list, str]:
+    """کوئری هسته دست‌نویس + پارامترها + کوئری هسته اصلی.
 
-    بازبینی مدل برای هر متن کوئری یک بار در هر پروسه انجام می‌شود (کش
-    در query_optimizer) — پس چت (COUNT) و PDF (ردیف‌ها) با همان spec
-    یک بازبینی مشترک دارند و گزارش تکراری مدل را دوباره صدا نمی‌زند.
-    اگر بازبینی خاموش یا ناموفق بود، کوئری اصلی برمی‌گردد.
+    راوند ۴۲ — جایگزین _optimized_core (بازبینی مدل): همان spec
+    همیشه همان SQL را می‌دهد؛ COUNT چت و ردیف‌های PDF/CSV/Excel
+    یک کوئری مشترک دارند، پس عدد چت و فایل نمی‌توانند با هم اختلاف
+    داشته باشند. اگر «sql_fast» نبود، همان «sql» برمی‌گردد.
     """
     view = _view(spec["entity"])
-    core_sql, params = _core_sql(spec, view["sql"])
-    columns = [c["key"] for c in view["columns"]]
-    info = _optimizer().optimize(core_sql, columns, params)
-    return info["sql"], params, core_sql
+    fast_sql, params = _core_sql(spec, view.get("sql_fast") or view["sql"])
+    original_core, _ = _core_sql(spec, view["sql"])
+    return fast_sql, params, original_core
 
 
 def _log_execution_fallback(original_core: str, attempted_sql: str,
@@ -429,8 +505,8 @@ def _log_execution_fallback(original_core: str, attempted_sql: str,
 
 
 def _run_count(core_sql: str, params: list, original_core: str) -> int:
-    """COUNT روی کوئری هسته؛ اگر نسخه بهینه موقع اجرا خطا داد، به
-    کوئری اصلی برگرد (و کش منفی بگذار تا دوباره امتحان نشود)."""
+    """COUNT روی کوئری هسته؛ اگر SQL دست‌نویس موقع اجرا خطا داد، به
+    کوئری اصلی برگرد (راوند ۴۲ — دیگر کش منفیِ بهینه‌ساز نیست)."""
     try:
         with db.connect() as conn:
             return conn.execute(
@@ -438,7 +514,6 @@ def _run_count(core_sql: str, params: list, original_core: str) -> int:
                 tuple(params)).fetchone()[0]
     except sqlite3.Error as exc:
         reason = f"خطای اجرا در COUNT: {exc}"
-        _optimizer().mark_failed(original_core, reason)
         _log_execution_fallback(original_core, core_sql, reason)
         with db.connect() as conn:
             return conn.execute(
@@ -458,11 +533,11 @@ def count_report_rows(spec: dict) -> int:
     """فقط تعداد ردیف‌های مطابق را بشمار — هیچ ردیفی ساخته نمی‌شود.
 
     همین است که چت برای خلاصه گزارش صدا می‌زند (راوند ۳۲): یک COUNT
-    ارزان به‌جای خواندن ردیف‌ها. کوئری هسته پیش از اجرا با مدل بازبینی
-    و بهینه می‌شود (راوند ۳۴).
+    ارزان به‌جای خواندن ردیف‌ها. کوئری هسته دست‌نویس قطعی است
+    (راوند ۴۲) — بدون بازبینی مدل، بدون فراخوانی شبکه.
     """
     spec = normalize_spec(spec)
-    core_sql, params, original_core = _optimized_core(spec)
+    core_sql, params, original_core = _deterministic_core(spec)
     return _run_count(core_sql, params, original_core)
 
 
@@ -471,10 +546,9 @@ def iter_report_rows(spec: dict, chunk_size: int = 500,
     """همه ردیف‌های مطابق را دسته‌دسته بده — بدون LIMIT (راوند ۳۲، مسیر PDF).
 
     prepared (راوند ۳۸): کوئری هسته آماده از prepare_report_query —
-    وقتی داده شد، هیچ‌وقت _optimized_core صدا زده نمی‌شود (ورکر
-    پس‌زمینه با prepared کار می‌کند و openai را نمی‌بیند). اگر نسخه
-    بهینه موقع اجرا خطا داد، به کوئری اصلی برمی‌گردیم — ولی بدون
-    mark_failed (آن بهینه‌ساز را لود می‌کند و در ورکر ممنوع است).
+    وقتی داده شد، همان SQL دست‌نویس (راوند ۴۲) اجرا می‌شود؛ ورکر
+    پس‌زمینه با prepared کار می‌کند و openai را نمی‌بیند. اگر SQL
+    دست‌نویس موقع اجرا خطا داد، به کوئری اصلی برمی‌گردیم.
 
     ردیف‌ها یک‌جا با یک fetchall خوانده می‌شوند و بعد دسته‌دسته داده
     می‌شوند؛ چرا نه کرسرِ باز: db.connect() قفل سراسری RLock را تا وقتی
@@ -482,12 +556,11 @@ def iter_report_rows(spec: dict, chunk_size: int = 500,
     همه درخواست‌های دیگر بک‌اند (چت، گریدها) را قفل می‌کرد — همان
     خانواده هنگ راند ۲۹. ردیف‌ها (دیکشنری) کم‌حجم‌اند — اندازه‌گیری‌شده:
     ۵٬۰۰۰ ردیف ~۷ مگابایت، یعنی ۶۳ هزار ردیف ~۸۸ مگابایت؛ هزینه واقعی
-    حافظه Paragraphهای reportlab است که همان‌ها دسته‌به‌دسته ساخته
-    می‌شوند (pdf_report._TableHolder) و هیچ‌وقت بیشتر از یک دسته در
-    حافظه نیستند (پیک حافظه کل PDF پنج‌هزار ردیفی: ۷۴ مگابایت، در برابر
-    ۱۵۸ مگابایت مسیر قدیمی). ترتیب همان sort_by است (NULLS LAST مثل بقیه مسیرها).
-    کوئری هسته پیش از اجرا با مدل بازبینی و بهینه می‌شود (راوند ۳۴)؛
-    اگر نسخه بهینه موقع اجرا خطا داد، به کوئری اصلی برمی‌گردیم.
+    حافظه رندر Canvas است که ردیف‌به‌ردیف مستقیم می‌کشد (راوند ۴۲؛
+    دیگر Paragraph و TableHolderای در کار نیست) — پیک حافظه کل PDF
+    پنج‌هزار ردیفی: ۷۴ مگابایت، در برابر ۱۵۸ مگابایت مسیر قدیمی.
+    ترتیب همان sort_by است (NULLS LAST مثل بقیه مسیرها).
+    اگر SQL دست‌نویس موقع اجرا خطا داد، به کوئری اصلی برمی‌گردیم.
     """
     spec = normalize_spec(spec, cap_limit=False)
     if prepared is not None:
@@ -495,36 +568,29 @@ def iter_report_rows(spec: dict, chunk_size: int = 500,
         original_core = prepared["original_sql"]
         order_sql = prepared["order_sql"]
     else:
-        core_sql, params, original_core = _optimized_core(spec)
+        core_sql, params, original_core = _deterministic_core(spec)
         order_sql = _order_sql(spec)
     try:
         rows = _fetch_rows(core_sql, params, order_sql)
     except sqlite3.Error as exc:
         reason = f"خطای اجرا در ردیف‌ها: {exc}"
-        if prepared is None:
-            _optimizer().mark_failed(original_core, reason)
         _log_execution_fallback(original_core, core_sql, reason)
         rows = _fetch_rows(original_core, params, order_sql)
     for start in range(0, len(rows), chunk_size):
         yield rows[start:start + chunk_size]
 
 
-def _execute_with_fallback(conn, core_sql, original_core, params, order_sql,
-                           mark_failed: bool = True):
-    """کوئری هسته را اجرا کن؛ اگر نسخه بهینه خطا داد، به اصلی برگرد.
+def _execute_with_fallback(conn, core_sql, original_core, params, order_sql):
+    """کوئری هسته را اجرا کن؛ اگر SQL دست‌نویس خطا داد، به اصلی برگرد.
 
     مثل _fetch_rows ولی برای کرسرِ باز: خطا معمولا موقع execute یا
     اولین fetch می‌آید، پس برگشت فقط همان‌جا معنا دارد — بعد از
     اینکه اولین دسته ردیف بیرون رفت، دیگر نمی‌شود از اول شروع کرد.
-    mark_failed=False یعنی mark_failed را صدا نزن — در ورکر با
-    prepared، بهینه‌ساز اصلا نباید لود شود (راوند ۳۸).
     """
     try:
         return conn.execute(f"{core_sql} {order_sql}", tuple(params))
     except sqlite3.Error as exc:
         reason = f"خطای اجرا در ردیف‌ها: {exc}"
-        if mark_failed:
-            _optimizer().mark_failed(original_core, reason)
         _log_execution_fallback(original_core, core_sql, reason)
         return conn.execute(f"{original_core} {order_sql}", tuple(params))
 
@@ -547,7 +613,7 @@ def iter_report_rows_streaming(spec: dict, chunk_size: int = 1000,
     جاب پس‌زمینه در ورکر جدا استریم می‌کند.
 
     prepared (راوند ۳۸): کوئری هسته آماده از prepare_report_query —
-    وقتی داده شد، هیچ‌وقت _optimized_core صدا زده نمی‌شود؛ ورکر
+    وقتی داده شد، همان SQL دست‌نویس (راوند ۴۲) اجرا می‌شود؛ ورکر
     با prepared کار می‌کند و openai را نمی‌بیند.
     """
     spec = normalize_spec(spec, cap_limit=False)
@@ -556,12 +622,11 @@ def iter_report_rows_streaming(spec: dict, chunk_size: int = 1000,
         original_core = prepared["original_sql"]
         order_sql = prepared["order_sql"]
     else:
-        core_sql, params, original_core = _optimized_core(spec)
+        core_sql, params, original_core = _deterministic_core(spec)
         order_sql = _order_sql(spec)
     with db.connect() as conn:
         cursor = _execute_with_fallback(
-            conn, core_sql, original_core, params, order_sql,
-            mark_failed=prepared is None)
+            conn, core_sql, original_core, params, order_sql)
         columns = [d[0] for d in cursor.description] if cursor.description else []
         while True:
             batch = cursor.fetchmany(chunk_size)

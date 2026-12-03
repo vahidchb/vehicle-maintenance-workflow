@@ -290,7 +290,10 @@ def report_job_file(job_id: str):
     if path is None:
         raise HTTPException(status_code=404,
                             detail="فایل گزارش پیدا نشد.")
-    media_type = ("text/csv" if status.get("format") == "csv"
+    fmt = status.get("format")
+    media_type = ("text/csv" if fmt == "csv"
+                  else "application/vnd.openxmlformats-officedocument."
+                       "spreadsheetml.sheet" if fmt == "xlsx"
                   else "application/pdf")
     return FileResponse(
         path, media_type=media_type,
@@ -327,6 +330,38 @@ def download_report_csv(spec: ReportSpec):
         return JSONResponse(status_code=200, content=status)
     except report_builder.ReportError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/reports/xlsx")
+def download_report_xlsx(spec: ReportSpec):
+    """همان گزارش‌ساز را به Excel بده — فایل .xlsx واقعی (راوند ۴۲).
+
+    بدنه همان spec گزارش است (entity + filters + sort + total)؛
+    Excel همه ردیف‌های مطابق را می‌گیرد — بدون LIMIT. total را چت
+    با COUNT حساب کرده؛ اگر نبود، خودش COUNT می‌زند. مثل CSV همیشه
+    لینک مستقیم سرور است (نه blob — IDM نمی‌تواند blob بگیرد):
+    گزارش کوچک (تا ۲۰۰۰ ردیف) همان‌جا نوشته می‌شود و ۲۰۰ با وضعیت
+    ready + file_url برمی‌گردد؛ گزارش بزرگ جاب پس‌زمینه می‌شود و
+    ۲۰۲ با شناسه جاب — فرانت‌اند با GET /api/reports/jobs/<id>
+    پیشرفت را می‌پرسد و وقتی آماده شد، فایل را از GET .../file با
+    لینک مستقیم می‌گیرد. عددها در اکسل عدد می‌مانند (جمع و میانگین
+    می‌گیرد)؛ سرستون فارسی و ستون‌ها راست‌به‌چپ‌اند.
+    """
+    try:
+        report_builder.view_info(spec.entity)
+        total = spec.total
+        if total is None:
+            total = report_builder.count_report_rows(spec.model_dump())
+        if total > report_jobs.INSTANT_MAX_ROWS:
+            status = report_jobs.create_job(spec.model_dump(), total,
+                                            fmt="xlsx")
+            return JSONResponse(status_code=202, content=status)
+        status = report_jobs.create_ready_xlsx_job(spec.model_dump(), total)
+        return JSONResponse(status_code=200, content=status)
+    except report_builder.ReportError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @app.post("/api/confirm-repair-request", response_model=ConfirmResponse)
 def confirm_repair_request(req: ConfirmRequest):
     """تاییدیه در انتظار درخواست تعمیراتی را تایید یا رد کن.

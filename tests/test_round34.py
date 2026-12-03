@@ -171,23 +171,35 @@ class Round34Test(unittest.TestCase):
             resp = client.get("/api/debug/queries?limit=500")
         self.assertLessEqual(len(resp.json()["queries"]), 100)
 
-    # (ج) بهینه‌سازی جعلی: ردیف‌ها عیناً همان — همان ردیف‌ها، همان ترتیب
-    def test_c_stub_optimized_same_rows_same_order(self):
-        """R2 جعلی: COUNT و ردیف‌ها دقیقاً مثل کوئری اصلی (۵ ردیف، همان ترتیب)."""
+    # (ج) SQL دست‌نویس (راوند ۴۲): ردیف‌ها عیناً همان — همان ردیف‌ها،
+    # همان ترتیب، همان COUNT. بازبینی مدل از مسیر گزارش حذف شد؛
+    # _deterministic_core همان SQL دست‌نویس را برای COUNT و ردیف‌ها
+    # می‌دهد و تست ردیف‌به‌ردیفِ کامل در test_round42 است.
+    def test_c_fast_sql_same_rows_same_order(self):
+        """SQL دست‌نویس: COUNT و ردیف‌ها دقیقاً مثل کوئری اصلی (۵ ردیف، همان ترتیب)."""
         with db.connect() as conn:
             _seed_slow_case(conn)
-        with patch.object(config, "QUERY_REVIEW", "off"):
-            original_count = report_builder.count_report_rows(SLOW_SPEC)
-            original_rows = _all_rows(SLOW_SPEC)
-        self.assertEqual(original_count, 5)
-        self.assertEqual([r["plate"] for r in original_rows],
+        spec = report_builder.normalize_spec(SLOW_SPEC)
+        view = report_builder._view(spec["entity"])
+        order_sql = report_builder._order_sql(spec)
+        orig_sql, params = report_builder._core_sql(spec, view["sql"])
+        fast_sql, _ = report_builder._core_sql(spec, view["sql_fast"])
+        # SQL دست‌نویس ساب‌کوئری همبسته ندارد (CTE با GROUP BY است)
+        self.assertNotIn("SELECT MAX(rowid) FROM evaluations WHERE plate",
+                         fast_sql)
+        def _run(sql):
+            with db.connect() as conn:
+                cur = conn.execute(f"{sql} {order_sql}", tuple(params))
+                cols = [d[0] for d in cur.description]
+                return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+        orig_rows = _run(orig_sql)
+        fast_rows = _run(fast_sql)
+        self.assertEqual(len(orig_rows), 5)
+        self.assertEqual(fast_rows, orig_rows)
+        self.assertEqual([r["plate"] for r in fast_rows],
                          ["P-01", "P-03", "P-05", "P-07", "P-09"])
-        with patch.object(query_optimizer, "ask_text",
-                          _stub_optimize_r2):
-            optimized_count = report_builder.count_report_rows(SLOW_SPEC)
-            optimized_rows = _all_rows(SLOW_SPEC)
-        self.assertEqual(optimized_count, original_count)
-        self.assertEqual(optimized_rows, original_rows)
+        self.assertEqual(report_builder.count_report_rows(SLOW_SPEC), 5)
 
     # (د) SQL زباله/ناامن → برگشت به اصلی
     def test_d_garbage_sql_falls_back(self):
@@ -209,29 +221,20 @@ class Round34Test(unittest.TestCase):
             self.assertIsNotNone(info["fallback"], bad)
 
     def test_d_execution_error_falls_back_to_original(self):
-        """بهینه‌ای که موقع اجرا خطا می‌دهد → ردیف‌های اصلی برمی‌گردند
-        و کش منفی می‌خورد (دوباره امتحان نمی‌شود)."""
+        """SQL دست‌نویس که موقع اجرا خطا می‌دهد → ردیف‌های اصلی
+        برمی‌گردند (راوند ۴۲: همان الگوی برگشت راند ۳۴، ولی بدون مدل —
+        SQL خراب را مستقیم روی VIEWS می‌گذاریم)."""
         with db.connect() as conn:
             _seed_slow_case(conn)
-        core_sql, columns, params = self._core()
-        # اول بازبینی واقعی با R2 جعلی تا کش پر شود (جریان واقعی)
-        with patch.object(query_optimizer, "ask_text",
-                          _stub_optimize_r2):
-            query_optimizer.optimize(core_sql, columns, params)
         bad_sql = ("SELECT * FROM (SELECT plate FROM nope_table) "
                    "WHERE \"status\" = ? AND \"readiness\" > ?")
-        fake_info = {"sql": bad_sql, "changed": True,
-                     "original_plan": [], "optimized_plan": [],
-                     "review_ms": 0.0, "fallback": None}
-        with patch.object(query_optimizer, "optimize",
-                          return_value=fake_info):
+        with patch.dict(report_builder.VIEWS["equipment"],
+                       {"sql_fast": bad_sql}):
             rows = _all_rows(SLOW_SPEC)
+            count = report_builder.count_report_rows(SLOW_SPEC)
         self.assertEqual([r["plate"] for r in rows],
                          ["P-01", "P-03", "P-05", "P-07", "P-09"])
-        # کش منفی: بهینه خراب دوباره امتحان نمی‌شود
-        cached = query_optimizer._cache.get(core_sql)
-        self.assertIsNotNone(cached)
-        self.assertEqual(cached["sql"], core_sql)
+        self.assertEqual(count, 5)
 
     # (هـ) کوئریِ از پیش بهینه → بدون تغییر
     def test_e_unchanged_when_already_optimal(self):
@@ -262,22 +265,31 @@ class Round34Test(unittest.TestCase):
         self.assertNotIn("CORRELATED SCALAR SUBQUERY 2", optimized)
         self.assertIn("MATERIALIZE", optimized)
 
-    # (ز) بازبینی فقط برای گزارش — نه جستجوی ایندکس‌دار
-    def test_g_review_only_for_report_queries(self):
-        """یک بازبینی برای COUNT + ردیف‌های همان spec (کش)؛
-        get_vehicle و record_detail بازبینی نمی‌کنند."""
+    # (ز) راوند ۴۲ — مسیر گزارش هیچ‌وقت مدل را صدا نمی‌زند (بازبینی
+    # مدل حذف شد؛ SQL دست‌نویس قطعی است). اگر جایی هنوز optimize را
+    # صدا بزند، تست با AssertionError می‌میرد.
+    def test_g_report_path_never_calls_model(self):
+        """COUNT + ردیف‌های گزارش و جستجوهای ایندکس‌دار، بدون هیچ
+        فراخوانی به مدل (review_calls صفر می‌ماند)."""
         with db.connect() as conn:
             _seed_slow_case(conn)
-        with patch.object(query_optimizer, "ask_text",
-                          _stub_optimize_r2):
-            report_builder.count_report_rows(SLOW_SPEC)
-            list(report_builder.iter_report_rows(SLOW_SPEC))
-            self.assertEqual(query_optimizer.review_calls, 1)
-            store.get_vehicle("P-01")
-            with TestClient(api_module.app) as client:
-                resp = client.get("/api/records/evaluations/EV-001B")
-            self.assertEqual(resp.status_code, 200)
-            self.assertEqual(query_optimizer.review_calls, 1)
+        query_optimizer.review_calls = 0
+        with patch.object(query_optimizer, "optimize",
+                          side_effect=AssertionError(
+                              "مسیر گزارش نباید بهینه‌ساز/مدل را صدا بزند")):
+            with patch.object(query_optimizer, "ask_text",
+                              side_effect=AssertionError(
+                                  "مسیر گزارش نباید مدل را صدا بزند")):
+                self.assertEqual(
+                    report_builder.count_report_rows(SLOW_SPEC), 5)
+                rows = _all_rows(SLOW_SPEC)
+                self.assertEqual([r["plate"] for r in rows],
+                                 ["P-01", "P-03", "P-05", "P-07", "P-09"])
+                store.get_vehicle("P-01")
+                with TestClient(api_module.app) as client:
+                    resp = client.get("/api/records/evaluations/EV-001B")
+                self.assertEqual(resp.status_code, 200)
+        self.assertEqual(query_optimizer.review_calls, 0)
 
 
 if __name__ == "__main__":

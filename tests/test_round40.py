@@ -90,11 +90,10 @@ class Round40Test(unittest.TestCase):
         self.fail(f"ورکر در {timeout} ثانیه ready نشد: {status}")
 
     def _warm_optimizer_cache(self, spec):
-        """کش بازبینی بهینه‌ساز را برای این spec گرم کن — وگرنه اولین
-        prepare_report_query در create_job تلاش ناموفقِ بازبینی مدل
-        را می‌کند (~۲ ثانیه در سندباکس، بدون کلید) و زمان‌سنجی
-        «پیشرفت ورکر» را آلوده می‌کند. آن هزینه مال راند ۳۸ است،
-        نه ورکر؛ روی PC وحید کش را COUNT چت گرم کرده."""
+        """prepare_report_query را یک بار صدا بزن تا مسیر آماده‌سازی
+        (راوند ۳۸) گرم شود. راوند ۴۲: دیگر بازبینی مدلی در کار نیست —
+        prepare فقط SQL دست‌نویس را می‌سازد و ارزان است؛ این تابع
+        فقط برای همان گرم‌کردن مسیر نگه داشته شده (نامش تاریخی است)."""
         report_builder.prepare_report_query(spec)
 
     def _sidecar(self, job_id):

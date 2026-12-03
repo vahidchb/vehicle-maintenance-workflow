@@ -34,6 +34,10 @@ interface ChatMessage {
   // CSV؛ خطایش هم جدا است تا دانلود PDF و CSV همدیگر را پاک نکنند.
   csvJob?: ReportJob;
   csvError?: string;
+  // جاب Excel همین پیام (راوند ۴۲) — مثل csvJob ولی برای دانلود
+  // Excel؛ خطایش هم جدا است تا دانلودها همدیگر را پاک نکنند.
+  xlsxJob?: ReportJob;
+  xlsxError?: string;
 }
 
 // یک گروه از سوابق یک خودرو، برای مودال گاراژ
@@ -315,6 +319,10 @@ export class App {
   // راوند ۳۸: مثل PDF، برای spec ذخیره‌شده جاب روی سیگنال جدا است.
   latestChatCsvJob = computed(() => this.latestChatReport()?.csvJob ?? this.storedChatCsvJob());
   latestArticleCsvJob = computed(() => this.latestArticleReport()?.csvJob ?? this.storedArticleCsvJob());
+  // راوند ۴۲: جاب Excel آخرین گزارش هر چت — دکمه «دانلود Excel»
+  // سربرگ از همین می‌خواند (مثل جاب CSV، ولی برای Excel).
+  latestChatXlsxJob = computed(() => this.latestChatReport()?.xlsxJob ?? this.storedChatXlsxJob());
+  latestArticleXlsxJob = computed(() => this.latestArticleReport()?.xlsxJob ?? this.storedArticleXlsxJob());
 
   // راوند ۳۸: آخرین spec گزارش هر چت که در localStorage مانده (بعد از
   // ریلود) + جاب‌های سربرگ برای همین حالت — وقتی دکمه سربرگ از spec
@@ -325,6 +333,8 @@ export class App {
   storedArticleJob = signal<ReportJob | undefined>(undefined);
   storedChatCsvJob = signal<ReportJob | undefined>(undefined);
   storedArticleCsvJob = signal<ReportJob | undefined>(undefined);
+  storedChatXlsxJob = signal<ReportJob | undefined>(undefined);
+  storedArticleXlsxJob = signal<ReportJob | undefined>(undefined);
 
   // spec ذخیره‌شده در localStorage را بخوان و اعتبارسنجی کن (entity باید
   // رشته غیرخالی باشد)؛ خراب بود پاکش کن تا دکمه سربرگ با spec خراب
@@ -515,6 +525,7 @@ export class App {
           this.storedChatReport.set(res.report);
           this.storedChatJob.set(undefined);
           this.storedChatCsvJob.set(undefined);
+          this.storedChatXlsxJob.set(undefined);
         }
         // اگر درخواست تعمیراتی آماده شده باشد، مودال تایید را باز کن
         if (res.pending_confirmation) {
@@ -559,6 +570,7 @@ export class App {
           this.storedArticleReport.set(res.report);
           this.storedArticleJob.set(undefined);
           this.storedArticleCsvJob.set(undefined);
+          this.storedArticleXlsxJob.set(undefined);
         }
         // مودال تایید مثل چت اصلی کار می‌کند
         if (res.pending_confirmation) {
@@ -678,6 +690,51 @@ export class App {
       if (inArticles && this.storedArticleReport() === spec) this.storedArticleCsvJob.set(job);
     };
     this.startCsvDownload(spec, setHeaderError, setCsvJob);
+  }
+
+  // راوند ۴۲: دانلود Excel همان گزارشی که بات نشان داده (دکمه زیر پیام).
+  // مثل downloadReportCsv ولی برای Excel — جاب و خطای Excel جدا است.
+  downloadReportXlsx(msg: ChatMessage) {
+    const spec = msg.report;
+    if (!spec || this.reportDownloading()) return;
+    const inMain = this.messages().includes(msg);
+    const setXlsxError = (text: string | undefined) => {
+      const update = (list: ChatMessage[]) =>
+        list.map((m) => (m === msg ? { ...m, xlsxError: text } : m));
+      if (inMain) this.messages.update(update);
+      else this.articleMessages.update(update);
+    };
+    const setXlsxJob = (job: ReportJob | undefined) => {
+      const update = (list: ChatMessage[]) =>
+        list.map((m) => (m.report === spec ? { ...m, xlsxJob: job } : m));
+      if (inMain) this.messages.update(update);
+      else this.articleMessages.update(update);
+    };
+    this.startXlsxDownload(spec, setXlsxError, setXlsxJob);
+  }
+
+  // راوند ۴۲: دانلود Excel آخرین گزارش از دکمه سربرگ چت (مثل
+  // downloadLatestCsv ولی برای Excel؛ خطا زیر همان دکمه سربرگ).
+  downloadLatestXlsx() {
+    const inArticles = this.view() === 'articles';
+    const msg = inArticles ? this.latestArticleReport() : this.latestChatReport();
+    const spec = msg?.report;
+    if (!spec || !msg || this.reportDownloading()) return;
+    const setHeaderError = (text: string | undefined) => {
+      if (inArticles) this.articleHeaderReportError.set(text ?? '');
+      else this.headerReportError.set(text ?? '');
+    };
+    const setXlsxJob = (job: ReportJob | undefined) => {
+      const update = (list: ChatMessage[]) =>
+        list.map((m) => (m.report === spec ? { ...m, xlsxJob: job } : m));
+      if (inArticles) this.articleMessages.update(update);
+      else this.messages.update(update);
+      // راوند ۳۸: مثل جاب PDF — اگر spec از localStorage آمده، جاب
+      // Excel روی سیگنال جدا می‌رود (نگهبان === در توضیح بالا).
+      if (!inArticles && this.storedChatReport() === spec) this.storedChatXlsxJob.set(job);
+      if (inArticles && this.storedArticleReport() === spec) this.storedArticleXlsxJob.set(job);
+    };
+    this.startXlsxDownload(spec, setHeaderError, setXlsxJob);
   }
 
   // متن پیشرفت جاب زیر دکمه (راوند ۳۶): «در حال ساخت… 12,000 از
@@ -803,8 +860,43 @@ export class App {
     });
   }
 
-  // پیشرفت یک جاب گزارش (PDF یا CSV) را هر یک ثانیه بپرس تا ready یا failed شود
-  // (راوند ۳۶؛ راوند ۳۷ برای CSV هم همین را صدا می‌زند).
+  // بدنه مشترک دانلود Excel (راوند ۴۲): عین startCsvDownload است —
+  // جواب همیشه JSON است (گزارش کوچک ۲۰۰ با جاب ready + file_url؛
+  // گزارش بزرگ ۲۰۲ با جاب و poll پیشرفت تا وقتی آماده شود).
+  // هیچ blobای در کار نیست — IDM لینک مستقیم را می‌گیرد.
+  private startXlsxDownload(spec: ReportSpec, setError: (text: string | undefined) => void, setJob: (job: ReportJob | undefined) => void) {
+    this.reportDownloading.set(true);
+    setError(undefined);
+    setJob(undefined);
+    this.api.downloadReportXlsx(spec).subscribe({
+      next: (res) => {
+        const job = res.body as ReportJob | null;
+        if (!job || !job.job_id) {
+          setError('ساخت Excel ناموفق بود.');
+          this.reportDownloading.set(false);
+          return;
+        }
+        setJob(job);
+        if (job.status === 'ready') {
+          setError(undefined);
+          this.reportDownloading.set(false);
+        } else {
+          this.pollReportJob(job.job_id, setJob, setError);
+        }
+      },
+      error: (err) => {
+        if (err?.status === 0) {
+          setError('سرور در دسترس نیست (بک‌اند خاموش یا در حال ری‌استارت است) — دوباره تلاش کن.');
+        } else {
+          setError(err?.error?.detail || 'ساخت Excel ناموفق بود.');
+        }
+        this.reportDownloading.set(false);
+      },
+    });
+  }
+
+  // پیشرفت یک جاب گزارش (PDF یا CSV یا Excel) را هر یک ثانیه بپرس تا ready یا failed شود
+  // (راوند ۳۶؛ راوند ۳۷ برای CSV و راوند ۴۲ برای Excel هم همین را صدا می‌زنند).
   // وقتی ناموفق شد، دلیلش زیر همان دکمه می‌آید. اگر وسط poll سرور
   // جواب ندهد (وضعیت ۰)، poll می‌ایستد و خطای «سرور در دسترس نیست»
   // می‌آید — کاربر با یک کلیک دوباره دانلود را می‌زند (جاب تازه).

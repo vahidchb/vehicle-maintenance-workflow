@@ -9,3 +9,4 @@ jdatetime
 reportlab
 arabic-reshaper
 python-bidi
+openpyxl==3.1.5

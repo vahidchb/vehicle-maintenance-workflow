@@ -36,7 +36,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 import api as api_module
-from maintenance import (config, db, last_report, report_builder,
+from maintenance import (config, db, last_report, query_optimizer,
+                         report_builder,
                          report_jobs, store, tools)
 from maintenance.chat import SYSTEM_PROMPT
 
@@ -336,8 +337,10 @@ class Round38Test(unittest.TestCase):
         self.assertIsNone(row)
 
     # (ط) ورکر — prepared: همان ردیف‌ها، بدون اینکه بهینه‌ساز صدا زده شود
+    # (راوند ۴۲: _optimizer دیگر وجود ندارد؛ به‌جایش optimize ماژول
+    # query_optimizer پچ می‌شود — مسیر گزارش نباید اصلا به آن برسد.)
     def test_i_prepared_rows_match_and_optimizer_never_called(self):
-        """iter_report_rows(_streaming) با prepared همان ردیف‌ها را می‌دهد و _optimizer را صدا نمی‌زند."""
+        """iter_report_rows(_streaming) با prepared همان ردیف‌ها را می‌دهد و بهینه‌ساز/مدل را صدا نمی‌زند."""
         with db.connect() as conn:
             _seed_evaluations_mixed(conn)
         spec = {"entity": "evaluations",
@@ -356,7 +359,7 @@ class Round38Test(unittest.TestCase):
         self.assertIn("order_sql", prepared)
         self.assertIsInstance(prepared["params"], list)
         with patch.object(
-                report_builder, "_optimizer",
+                query_optimizer, "optimize",
                 side_effect=AssertionError(
                     "بهینه‌ساز نباید با prepared صدا زده شود")):
             rows_stream = [r for chunk in

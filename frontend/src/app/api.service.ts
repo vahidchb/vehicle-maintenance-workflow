@@ -2,14 +2,14 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
-// وضعیت یک جاب گزارش پس‌زمینه (راوند ۳۶: PDF؛ راوند ۳۷: CSV) — جواب
+// وضعیت یک جاب گزارش پس‌زمینه (راوند ۳۶: PDF؛ راوند ۳۷: CSV؛ راوند ۴۲: Excel) — جواب
 // GET /api/reports/jobs/<id>
 export interface ReportJob {
   job_id: string;
   // preparing (راوند ۳۷ — به‌جای queued قدیمی): جاب ساخته شده ولی
   // ورکر هنوز استارت نخورده؛ کاربر «در حال آماده‌سازی…» را می‌بیند.
   status: 'preparing' | 'rendering' | 'ready' | 'failed';
-  format: 'pdf' | 'csv';
+  format: 'pdf' | 'csv' | 'xlsx';
   entity: string | null;
   title: string | null;
   total: number;
@@ -148,6 +148,15 @@ export class ApiService {
   // (برخلاف PDF که بایت برمی‌گرداند — CSV همیشه لینک مستقیم است.)
   downloadReportCsv(spec: ReportSpec): Observable<HttpResponse<ReportJob>> {
     return this.http.post<ReportJob>(`${this.base}/reports/csv`, spec, {
+      observe: 'response',
+    });
+  }
+
+  // همان گزارش چت را به Excel بده (راوند ۴۲) — مثل CSV، جواب همیشه
+  // JSON است: گزارش کوچک ۲۰۰ با جاب ready + file_url؛ گزارش بزرگ
+  // ۲۰۲ با جاب. فایل .xlsx واقعی است (عددها عدد می‌مانند).
+  downloadReportXlsx(spec: ReportSpec): Observable<HttpResponse<ReportJob>> {
+    return this.http.post<ReportJob>(`${this.base}/reports/xlsx`, spec, {
       observe: 'response',
     });
   }
