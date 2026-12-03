@@ -280,55 +280,9 @@
             <div class="token-fill" [style.width.%]="tokenPercent()"></div>
           </div>
           <p class="tokens">توکن‌ها: {{ tokens() }} از {{ maxTokens() }}</p>
-          <!-- راوند ۳۵: دکمه همیشه‌ی دانلود آخرین گزارش — زیر پیامِ گزارش
-               ممکن است با اسکرول از دید برود یا پیام بعدی دکمه نداشته باشد؛
-               این دکمه همیشه هست و آخرین گزارش همین چت را دانلود می‌کند.
-               راوند ۳۶: اگر جاب آماده است، لینک مستقیم فایل است (نه blob)؛
-               اگر در حال ساخت است، دکمه غیرفعال می‌شود و پیشرفت زیرش می‌آید.
-               راوند ۳۸: latestChatReport بعد از ریلود هم از spec ذخیره‌شده
-               در localStorage می‌آید — پس دکمه سربرگ بعد از F5 هم فعال
-               می‌ماند (پیام‌ها پاک می‌شوند، spec نه). -->
-          @if (latestChatReportJob(); as job) {
-            @if (job.status === 'ready' && job.file_url) {
-              <a class="report-download" [href]="reportJobFileUrl(job.job_id)" download>⬇ دانلود آخرین گزارش</a>
-            } @else if (job.status === 'preparing' || job.status === 'rendering') {
-              <button class="report-download" type="button" disabled>⬇ دانلود آخرین گزارش</button>
-              <div class="report-progress">{{ reportJobProgressText(job) }}</div>
-            } @else {
-              <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestReport()">⬇ دانلود آخرین گزارش</button>
-            }
-          } @else {
-            <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestReport()">⬇ دانلود آخرین گزارش</button>
-          }
-          <!-- راوند ۳۷: دکمه CSV سربرگ — همان آخرین گزارش، فرمت CSV. -->
-          @if (latestChatCsvJob(); as csvJob) {
-            @if (csvJob.status === 'ready' && csvJob.file_url) {
-              <a class="report-download" [href]="reportJobFileUrl(csvJob.job_id)" download>⬇ دانلود CSV</a>
-            } @else if (csvJob.status === 'preparing' || csvJob.status === 'rendering') {
-              <button class="report-download" type="button" disabled>⬇ دانلود CSV</button>
-              <div class="report-progress">{{ reportJobProgressText(csvJob) }}</div>
-            } @else {
-              <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestCsv()">⬇ دانلود CSV</button>
-            }
-          } @else {
-            <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestCsv()">⬇ دانلود CSV</button>
-          }
-          <!-- راوند ۴۲: دکمه Excel سربرگ — همان آخرین گزارش، فرمت Excel. -->
-          @if (latestChatXlsxJob(); as xlsxJob) {
-            @if (xlsxJob.status === 'ready' && xlsxJob.file_url) {
-              <a class="report-download" [href]="reportJobFileUrl(xlsxJob.job_id)" download>⬇ دانلود Excel</a>
-            } @else if (xlsxJob.status === 'preparing' || xlsxJob.status === 'rendering') {
-              <button class="report-download" type="button" disabled>⬇ دانلود Excel</button>
-              <div class="report-progress">{{ reportJobProgressText(xlsxJob) }}</div>
-            } @else {
-              <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestXlsx()">⬇ دانلود Excel</button>
-            }
-          } @else {
-            <button class="report-download" type="button" [disabled]="!latestChatReport() || reportDownloading()" (click)="downloadLatestXlsx()">⬇ دانلود Excel</button>
-          }
-          @if (headerReportError()) {
-            <div class="report-error">⚠ {{ headerReportError() }}</div>
-          }
+          <!-- راوند ۴۳: دکمه سربرگ گزارش حذف شد (به خواست وحید) —
+               دانلود فقط با دکمه زیر پیامِ همان گزارش است؛ «گزارشش کن»
+               یعنی گزارش دوباره ساخته می‌شود و دکمه زیر همان پیام می‌آید. -->
         </header>
 
         <div class="messages">
@@ -409,49 +363,7 @@
             <div class="token-fill" [style.width.%]="articleTokenPercent()"></div>
           </div>
           <p class="tokens">توکن‌ها: {{ articleTokens() }} از {{ articleMaxTokens() }}</p>
-          <!-- راوند ۳۵: مثل چت اصلی — دانلود آخرین گزارش همین چت (لیست جدا).
-               راوند ۳۶: جاب آماده → لینک مستقیم فایل؛ در حال ساخت → دکمه غیرفعال + پیشرفت. -->
-          @if (latestArticleReportJob(); as job) {
-            @if (job.status === 'ready' && job.file_url) {
-              <a class="report-download" [href]="reportJobFileUrl(job.job_id)" download>⬇ دانلود آخرین گزارش</a>
-            } @else if (job.status === 'preparing' || job.status === 'rendering') {
-              <button class="report-download" type="button" disabled>⬇ دانلود آخرین گزارش</button>
-              <div class="report-progress">{{ reportJobProgressText(job) }}</div>
-            } @else {
-              <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestReport()">⬇ دانلود آخرین گزارش</button>
-            }
-          } @else {
-            <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestReport()">⬇ دانلود آخرین گزارش</button>
-          }
-          <!-- راوند ۳۷: دکمه CSV سربرگ — همان آخرین گزارش، فرمت CSV. -->
-          @if (latestArticleCsvJob(); as csvJob) {
-            @if (csvJob.status === 'ready' && csvJob.file_url) {
-              <a class="report-download" [href]="reportJobFileUrl(csvJob.job_id)" download>⬇ دانلود CSV</a>
-            } @else if (csvJob.status === 'preparing' || csvJob.status === 'rendering') {
-              <button class="report-download" type="button" disabled>⬇ دانلود CSV</button>
-              <div class="report-progress">{{ reportJobProgressText(csvJob) }}</div>
-            } @else {
-              <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestCsv()">⬇ دانلود CSV</button>
-            }
-          } @else {
-            <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestCsv()">⬇ دانلود CSV</button>
-          }
-          <!-- راوند ۴۲: دکمه Excel سربرگ — همان آخرین گزارش، فرمت Excel. -->
-          @if (latestArticleXlsxJob(); as xlsxJob) {
-            @if (xlsxJob.status === 'ready' && xlsxJob.file_url) {
-              <a class="report-download" [href]="reportJobFileUrl(xlsxJob.job_id)" download>⬇ دانلود Excel</a>
-            } @else if (xlsxJob.status === 'preparing' || xlsxJob.status === 'rendering') {
-              <button class="report-download" type="button" disabled>⬇ دانلود Excel</button>
-              <div class="report-progress">{{ reportJobProgressText(xlsxJob) }}</div>
-            } @else {
-              <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestXlsx()">⬇ دانلود Excel</button>
-            }
-          } @else {
-            <button class="report-download" type="button" [disabled]="!latestArticleReport() || reportDownloading()" (click)="downloadLatestXlsx()">⬇ دانلود Excel</button>
-          }
-          @if (articleHeaderReportError()) {
-            <div class="report-error">⚠ {{ articleHeaderReportError() }}</div>
-          }
+          <!-- راوند ۴۳: مثل چت اصلی — دکمه سربرگ گزارش حذف شد. -->
         </header>
 
         <div class="messages">

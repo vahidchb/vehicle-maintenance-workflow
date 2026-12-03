@@ -179,27 +179,16 @@ def chat(req: ChatRequest):
                              active_plate=result["active_plate"])
     used_tool = any(m.get("role") == "tool" for m in messages[before:])
 
-    # راوند ۳۸ — دکمه دانلود را کد می‌چسباند، نه پرامپت (قانون پرامپت
-    # راوند ۳۵ توسط مدل واقعی رعایت نشد: پیام «با زدن دکمه گزارش را
-    # دانلود کن» می‌آمد بدون اینکه دکمه‌ای زیر پیام باشد):
-    # - اگر این دور spec دارد، همان را برای این سشن ذخیره کن (آخرین
-    #   گزارش، برای پیگیری‌های بعدی).
-    # - اگر spec ندارد ولی پیام پیگیری گزارش است و spec ذخیره‌شده‌ای
-    #   هست، همان را به جواب بچسبان — هر دو دکمه (PDF + CSV) زیر پیام
-    #   تازه می‌آیند، بدون اینکه مدل ابزار زده باشد.
-    # - اگر متن جواب از دکمه دانلود حرف می‌زند ولی نه spec هست و نه
-    #   spec ذخیره‌شده، همان جمله با جمله درست عوض می‌شود — مدل دیگر
-    #   نمی‌تواند دکمه‌ای را وعده بدهد که وجود ندارد.
+    # راوند ۴۳ — دکمه سربرگ گزارش حذف شد (به خواست وحید): پیگیری
+    # گزارش دیگر spec ذخیره‌شده‌ای را به جواب نمی‌چسباند. «گزارشش کن»
+    # یعنی مدل دوباره build_report بزند (COUNT تازه، چند ثانیه) و دکمه
+    # زیر همان پیام بیاید — همان قانون پرامپت راوند ۳۵. فقط نگهبان
+    # متنی می‌ماند: اگر جواب از دکمه‌ای حرف بزند که نیست، همان جمله
+    # با جمله درست عوض می‌شود.
     report = result.get("report")
     reply = result["reply"]
-    if report is not None:
-        last_report.save_last_report_spec(session_id, report)
-    else:
-        stored = last_report.load_last_report_spec(session_id)
-        if stored is not None and last_report.is_report_followup(req.message):
-            report = stored
-        elif stored is None and "دکمه" in reply and "دانلود" in reply:
-            reply = last_report.rewrite_button_mention(reply)
+    if report is None and "دکمه" in reply and "دانلود" in reply:
+        reply = last_report.rewrite_button_mention(reply)
 
     return ChatResponse(
         reply=reply,

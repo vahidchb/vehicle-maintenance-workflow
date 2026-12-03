@@ -27,8 +27,7 @@ interface ChatMessage {
   // می‌ماند و بعد از دانلود موفق هم «ناموفق» دیده می‌شد).
   reportError?: string;
   // جاب PDF پس‌زمینه همین پیام (راوند ۳۶) — اگر گزارش بزرگ باشد،
-  // دانلود جاب می‌شود و پیشرفت/آماده‌بودنش همین‌جا نگه داشته می‌شود؛
-  // دکمه سربرگ هم از همین می‌خواند (آخرین پیام دارای گزارش).
+  // دانلود جاب می‌شود و پیشرفت/آماده‌بودنش همین‌جا نگه داشته می‌شود.
   reportJob?: ReportJob;
   // جاب CSV همین پیام (راوند ۳۷) — مثل reportJob ولی برای دانلود
   // CSV؛ خطایش هم جدا است تا دانلود PDF و CSV همدیگر را پاک نکنند.
@@ -54,13 +53,6 @@ type View = 'home' | 'garage' | 'chat' | 'articles' | 'grid' | 'modules';
 // چت اصلی و سرچ مقاله هر کدام جلسه جدای خودشان را دارند.
 const CHAT_SESSION_KEY = 'vm-chat-session-id';
 const ARTICLE_SESSION_KEY = 'vm-article-session-id';
-
-// راوند ۳۸: کلیدهای localStorage برای آخرین spec گزارش هر چت — بعد از
-// ریلود صفحه (که پیام‌ها پاک می‌شوند) دکمه سربرگ «دانلود آخرین گزارش»
-// هنوز کار می‌کند. فقط spec ذخیره می‌شود، نه پیام‌ها؛ تاریخچه چت مثل
-// قبل با ریلود پاک می‌شود.
-const CHAT_REPORT_KEY = 'vm-last-report-chat';
-const ARTICLE_REPORT_KEY = 'vm-last-report-article';
 
 // ستون‌های هر گرید: کلید فیلد + برچسب فارسی
 const COLUMNS: Record<string, { key: string; label: string }[]> = {
@@ -253,10 +245,6 @@ export class App {
     // جلسه‌های چت را از ریلود قبلی برگردان تا حافظه‌شان (در دیتابیس) ادامه پیدا کند
     this.sessionId = localStorage.getItem(CHAT_SESSION_KEY);
     this.articleSessionId = localStorage.getItem(ARTICLE_SESSION_KEY);
-    // راوند ۳۸: آخرین spec گزارش هر چت را هم برگردان تا دکمه سربرگ
-    // بعد از ریلود هم فعال بماند (پیام‌ها پاک می‌شوند، spec نه).
-    this.storedChatReport.set(this.loadStoredReport(CHAT_REPORT_KEY));
-    this.storedArticleReport.set(this.loadStoredReport(ARTICLE_REPORT_KEY));
     // آمار صفحه خانه (تعداد رکورد هر ماژول) را از اول بارگذاری کن
     this.refreshModules();
     // چرخش خودکار گردونه: هر ۳ ثانیه یک زاویه — این کامپوننت روت است و
@@ -271,11 +259,6 @@ export class App {
   input = signal('');
   loading = signal(false);
   reportDownloading = signal(false);
-  // راوند ۳۵: خطای دانلود از دکمه سربرگ — زیر همان دکمه در سربرگ نشان
-  // داده می‌شود، چون دکمه سربرگ به هیچ پیامی وصل نیست (چت اصلی و سرچ
-  // مقاله هر کدام خطای خودشان را دارند).
-  headerReportError = signal('');
-  articleHeaderReportError = signal('');
   tokens = signal(0);
   maxTokens = signal(4000);
   sessionId: string | null = null;
@@ -289,68 +272,6 @@ export class App {
   articleTokens = signal(0);
   articleMaxTokens = signal(4000);
   articleSessionId: string | null = null;
-
-  // راوند ۳۵: آخرین پیام دارای گزارش در هر چت — دکمه سربرگ همین را
-  // دانلود می‌کند (آخرین گزارش، نه اولین)؛ اگر هیچ پیامی گزارش ندارد
-  // undefined است و دکمه سربرگ غیرفعال می‌ماند.
-  // راوند ۳۸: اگر هیچ پیامی گزارش ندارد ولی spec در localStorage مانده
-  // (بعد از ریلود)، یک پیام مصنوعی با همان spec برگردان تا دکمه سربرگ
-  // فعال بماند — این پیام در لیست پیام‌ها نمی‌رود و دیده نمی‌شود.
-  latestChatReport = computed<ChatMessage | undefined>(() => {
-    const fromMessages = [...this.messages()].reverse().find((m) => m.report);
-    if (fromMessages) return fromMessages;
-    const stored = this.storedChatReport();
-    return stored ? { role: 'bot', text: '', ts: nowIso(), report: stored } : undefined;
-  });
-  latestArticleReport = computed<ChatMessage | undefined>(() => {
-    const fromMessages = [...this.articleMessages()].reverse().find((m) => m.report);
-    if (fromMessages) return fromMessages;
-    const stored = this.storedArticleReport();
-    return stored ? { role: 'bot', text: '', ts: nowIso(), report: stored } : undefined;
-  });
-  // راوند ۳۶: جاب PDF آخرین گزارش هر چت — دکمه سربرگ پیشرفت/آماده‌بودن
-  // را از همین می‌خواند (جاب روی همان پیام ذخیره می‌شود).
-  // راوند ۳۸: اگر آخرین گزارش از localStorage آمده (پیامی نیست)، جاب
-  // روی سیگنال جدا نگه داشته می‌شود (storedChatJob/storedArticleJob).
-  latestChatReportJob = computed(() => this.latestChatReport()?.reportJob ?? this.storedChatJob());
-  latestArticleReportJob = computed(() => this.latestArticleReport()?.reportJob ?? this.storedArticleJob());
-  // راوند ۳۷: جاب CSV آخرین گزارش هر چت — دکمه «دانلود CSV» سربرگ
-  // از همین می‌خواند (مثل جاب PDF، ولی برای CSV).
-  // راوند ۳۸: مثل PDF، برای spec ذخیره‌شده جاب روی سیگنال جدا است.
-  latestChatCsvJob = computed(() => this.latestChatReport()?.csvJob ?? this.storedChatCsvJob());
-  latestArticleCsvJob = computed(() => this.latestArticleReport()?.csvJob ?? this.storedArticleCsvJob());
-  // راوند ۴۲: جاب Excel آخرین گزارش هر چت — دکمه «دانلود Excel»
-  // سربرگ از همین می‌خواند (مثل جاب CSV، ولی برای Excel).
-  latestChatXlsxJob = computed(() => this.latestChatReport()?.xlsxJob ?? this.storedChatXlsxJob());
-  latestArticleXlsxJob = computed(() => this.latestArticleReport()?.xlsxJob ?? this.storedArticleXlsxJob());
-
-  // راوند ۳۸: آخرین spec گزارش هر چت که در localStorage مانده (بعد از
-  // ریلود) + جاب‌های سربرگ برای همین حالت — وقتی دکمه سربرگ از spec
-  // ذخیره‌شده کار می‌کند، پیامی نیست که پیشرفت جاب رویش ذخیره شود.
-  storedChatReport = signal<ReportSpec | undefined>(undefined);
-  storedArticleReport = signal<ReportSpec | undefined>(undefined);
-  storedChatJob = signal<ReportJob | undefined>(undefined);
-  storedArticleJob = signal<ReportJob | undefined>(undefined);
-  storedChatCsvJob = signal<ReportJob | undefined>(undefined);
-  storedArticleCsvJob = signal<ReportJob | undefined>(undefined);
-  storedChatXlsxJob = signal<ReportJob | undefined>(undefined);
-  storedArticleXlsxJob = signal<ReportJob | undefined>(undefined);
-
-  // spec ذخیره‌شده در localStorage را بخوان و اعتبارسنجی کن (entity باید
-  // رشته غیرخالی باشد)؛ خراب بود پاکش کن تا دکمه سربرگ با spec خراب
-  // فعال نماند.
-  private loadStoredReport(key: string): ReportSpec | undefined {
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) return undefined;
-      const parsed = JSON.parse(raw) as Partial<ReportSpec>;
-      if (!parsed || typeof parsed.entity !== 'string' || !parsed.entity) return undefined;
-      return parsed as ReportSpec;
-    } catch {
-      try { localStorage.removeItem(key); } catch { /* ignore */ }
-      return undefined;
-    }
-  }
 
   // --- مودال تایید درخواست تعمیراتی ---
   pendingConfirmation = signal<PendingConfirmation | null>(null);
@@ -517,16 +438,6 @@ export class App {
           ...list,
           { role: 'bot', text: res.reply, usedTool: res.used_tool, ts: nowIso(), report: res.report ?? undefined },
         ]);
-        // راوند ۳۸: گزارش تازه را در localStorage نگه دار تا دکمه سربرگ
-        // بعد از ریلود هم کار کند؛ جاب‌های سربرگ قبلی را پاک کن (گزارش
-        // تازه هنوز جابی ندارد).
-        if (res.report) {
-          try { localStorage.setItem(CHAT_REPORT_KEY, JSON.stringify(res.report)); } catch { /* ignore */ }
-          this.storedChatReport.set(res.report);
-          this.storedChatJob.set(undefined);
-          this.storedChatCsvJob.set(undefined);
-          this.storedChatXlsxJob.set(undefined);
-        }
         // اگر درخواست تعمیراتی آماده شده باشد، مودال تایید را باز کن
         if (res.pending_confirmation) {
           this.confirmationSessionId = res.session_id;
@@ -563,15 +474,6 @@ export class App {
           ...list,
           { role: 'bot', text: res.reply, usedTool: res.used_tool, ts: nowIso(), report: res.report ?? undefined },
         ]);
-        // راوند ۳۸: مثل چت اصلی، گزارش تازه سرچ مقاله را هم در
-        // localStorage نگه دار (کلید جدا).
-        if (res.report) {
-          try { localStorage.setItem(ARTICLE_REPORT_KEY, JSON.stringify(res.report)); } catch { /* ignore */ }
-          this.storedArticleReport.set(res.report);
-          this.storedArticleJob.set(undefined);
-          this.storedArticleCsvJob.set(undefined);
-          this.storedArticleXlsxJob.set(undefined);
-        }
         // مودال تایید مثل چت اصلی کار می‌کند
         if (res.pending_confirmation) {
           this.confirmationSessionId = res.session_id;
@@ -615,38 +517,6 @@ export class App {
     this.startReportDownload(spec, setReportError, setReportJob);
   }
 
-  // راوند ۳۵: دانلود آخرین گزارش از دکمه سربرگ چت. دکمه زیر پیامِ
-  // گزارش ممکن است با اسکرول از دید برود، یا پیام بعدی («گزارشش کن»)
-  // اصلا دکمه نداشته باشد؛ دکمه سربرگ همیشه آخرین گزارش همین چت را
-  // دانلود می‌کند و هیچ‌وقت منقضی نمی‌شود (تا وقتی پیام‌ها در حافظه
-  // مرورگر هستند — با ریلود صفحه تاریخچه چت پاک می‌شود). خطا زیر همان
-  // دکمه در سربرگ نشان داده می‌شود، چون به هیچ پیامی وصل نیست.
-  downloadLatestReport() {
-    const inArticles = this.view() === 'articles';
-    const msg = inArticles ? this.latestArticleReport() : this.latestChatReport();
-    const spec = msg?.report;
-    if (!spec || !msg || this.reportDownloading()) return;
-    const setHeaderError = (text: string | undefined) => {
-      if (inArticles) this.articleHeaderReportError.set(text ?? '');
-      else this.headerReportError.set(text ?? '');
-    };
-    // پیشرفت جاب روی همان پیام ذخیره می‌شود (دکمه سربرگ از
-    // latestChatReport می‌خواند)؛ فقط خطا زیر سربرگ می‌آید.
-    // راوند ۳۸: اگر spec از localStorage آمده (پیامی نیست — پیام
-    // مصنوعی)، جاب روی سیگنال جدا می‌رود تا دکمه سربرگ پیشرفت را
-    // نشان بدهد؛ نگهبان === یعنی بعد از آمدن گزارش تازه‌تر، پول
-    // قدیمی دیگر روی سیگنال تازه نمی‌نویسد.
-    const setReportJob = (job: ReportJob | undefined) => {
-      const update = (list: ChatMessage[]) =>
-        list.map((m) => (m.report === spec ? { ...m, reportJob: job } : m));
-      if (inArticles) this.articleMessages.update(update);
-      else this.messages.update(update);
-      if (!inArticles && this.storedChatReport() === spec) this.storedChatJob.set(job);
-      if (inArticles && this.storedArticleReport() === spec) this.storedArticleJob.set(job);
-    };
-    this.startReportDownload(spec, setHeaderError, setReportJob);
-  }
-
   // راوند ۳۷: دانلود CSV همان گزارشی که بات نشان داده (دکمه زیر پیام).
   // مثل downloadReport ولی برای CSV — جاب و خطای CSV جدا از PDF است.
   downloadReportCsv(msg: ChatMessage) {
@@ -666,30 +536,6 @@ export class App {
       else this.articleMessages.update(update);
     };
     this.startCsvDownload(spec, setCsvError, setCsvJob);
-  }
-
-  // راوند ۳۷: دانلود CSV آخرین گزارش از دکمه سربرگ چت (مثل
-  // downloadLatestReport ولی برای CSV؛ خطا زیر همان دکمه سربرگ).
-  downloadLatestCsv() {
-    const inArticles = this.view() === 'articles';
-    const msg = inArticles ? this.latestArticleReport() : this.latestChatReport();
-    const spec = msg?.report;
-    if (!spec || !msg || this.reportDownloading()) return;
-    const setHeaderError = (text: string | undefined) => {
-      if (inArticles) this.articleHeaderReportError.set(text ?? '');
-      else this.headerReportError.set(text ?? '');
-    };
-    const setCsvJob = (job: ReportJob | undefined) => {
-      const update = (list: ChatMessage[]) =>
-        list.map((m) => (m.report === spec ? { ...m, csvJob: job } : m));
-      if (inArticles) this.articleMessages.update(update);
-      else this.messages.update(update);
-      // راوند ۳۸: مثل جاب PDF — اگر spec از localStorage آمده، جاب
-      // CSV روی سیگنال جدا می‌رود (نگهبان === در توضیح بالا).
-      if (!inArticles && this.storedChatReport() === spec) this.storedChatCsvJob.set(job);
-      if (inArticles && this.storedArticleReport() === spec) this.storedArticleCsvJob.set(job);
-    };
-    this.startCsvDownload(spec, setHeaderError, setCsvJob);
   }
 
   // راوند ۴۲: دانلود Excel همان گزارشی که بات نشان داده (دکمه زیر پیام).
@@ -713,30 +559,6 @@ export class App {
     this.startXlsxDownload(spec, setXlsxError, setXlsxJob);
   }
 
-  // راوند ۴۲: دانلود Excel آخرین گزارش از دکمه سربرگ چت (مثل
-  // downloadLatestCsv ولی برای Excel؛ خطا زیر همان دکمه سربرگ).
-  downloadLatestXlsx() {
-    const inArticles = this.view() === 'articles';
-    const msg = inArticles ? this.latestArticleReport() : this.latestChatReport();
-    const spec = msg?.report;
-    if (!spec || !msg || this.reportDownloading()) return;
-    const setHeaderError = (text: string | undefined) => {
-      if (inArticles) this.articleHeaderReportError.set(text ?? '');
-      else this.headerReportError.set(text ?? '');
-    };
-    const setXlsxJob = (job: ReportJob | undefined) => {
-      const update = (list: ChatMessage[]) =>
-        list.map((m) => (m.report === spec ? { ...m, xlsxJob: job } : m));
-      if (inArticles) this.articleMessages.update(update);
-      else this.messages.update(update);
-      // راوند ۳۸: مثل جاب PDF — اگر spec از localStorage آمده، جاب
-      // Excel روی سیگنال جدا می‌رود (نگهبان === در توضیح بالا).
-      if (!inArticles && this.storedChatReport() === spec) this.storedChatXlsxJob.set(job);
-      if (inArticles && this.storedArticleReport() === spec) this.storedArticleXlsxJob.set(job);
-    };
-    this.startXlsxDownload(spec, setHeaderError, setXlsxJob);
-  }
-
   // متن پیشرفت جاب زیر دکمه (راوند ۳۶): «در حال ساخت… 12,000 از
   // 63,000 ردیف — 45 ثانیه». ارقام لاتین با جداکننده هزارگان، مثل
   // برچسب «63,000 ردیف» خود چت.
@@ -758,7 +580,7 @@ export class App {
   }
 
   // بدنه مشترک دانلود PDF: spec گزارش + تابعی که خطا را کجا بنویسد
-  // (زیر دکمه پیام، یا زیر دکمه سربرگ) را می‌گیرد.
+  // (زیر دکمه همان پیام) را می‌گیرد.
   // راوند ۳۶ — دو جواب ممکن: گزارش کوچک همان‌جا PDF می‌دهد (مسیر
   // فوری، مثل قبل با blob)؛ گزارش بزرگ ۲۰۲ با JSON جاب می‌دهد و
   // دانلود می‌شود جاب پس‌زمینه با poll پیشرفت تا وقتی آماده شود —

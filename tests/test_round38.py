@@ -1,5 +1,11 @@
 """تست‌های راوند ۳۸ — چسباندن کد‌محور spec گزارش + زنده‌ماندن ورکر بدون openai.
 
+راوند ۴۳: چسباندن دوباره spec به پیگیری‌ها (تست‌های الف/د/ز/ح) حذف
+شد — وحید دکمه‌های «آخرین گزارش» را نخواست و «گزارشش کن» حالا یعنی
+مدل دوباره build_report بزند؛ spec ذخیره‌شده‌ای دیگر در کار نیست.
+می‌مانند: نگهبان متنی، جدول last_report_spec در اسکیما (بدون خواندن/
+نوشتن)، و ورکر prepared بدون openai.
+
 دو باگ پشت این راوند است (هر دو روی کد کاملا پول‌شده راند ۳۷، روی PC وحید):
 ۱) قانون پرامپت راوند ۳۵ در عمل شکست خورد: مدل در پیگیری «گزارشش کن»
    دوباره build_report نزد و نوشت «با زدن دکمه گزارش را دانلود کن» بدون
@@ -132,38 +138,11 @@ class Round38Test(unittest.TestCase):
                 patch.object(config, "LLM_BASE_URL",
                              "https://example.invalid/v1"))
 
-    # (الف) دو دور: لیست → spec ذخیره می‌شود؛ «گزارشش کن» متنی → همان spec می‌چسبد
-    def test_a_followup_reattaches_stored_spec_text_unchanged(self):
-        """پیگیری «گزارشش کن» با جواب متنی: spec ذخیره‌شده می‌چسبد و متن دست نمی‌خورد."""
-        with db.connect() as conn:
-            _seed_many_equipment(conn, 60)
-        fake1 = _fake_response(_fake_message(tool_calls=[
-            _fake_call("build_report", {"entity": "equipment"})]))
-        fake2 = _fake_response(_fake_message(
-            content="از دکمه «دانلود PDF گزارش» زیر این پیام استفاده کن."))
-        p_key, p_url = self._patch_llm()
-        with p_key, p_url, \
-             patch("maintenance.chat.ask", side_effect=[fake1, fake2]):
-            with TestClient(api_module.app) as client:
-                r1 = self._post(client, "لیست تجهیزات را بده")
-                self.assertEqual(r1.status_code, 200)
-                self.assertIsNotNone(r1.json()["report"])
-                sid = r1.json()["session_id"]
-                r2 = self._post(client, "گزارشش کن", session_id=sid)
-        self.assertEqual(r2.status_code, 200)
-        body = r2.json()
-        # spec ذخیره‌شده (همان گزارش دور اول) به جواب چسبیده:
-        self.assertIsNotNone(body["report"])
-        self.assertEqual(body["report"]["entity"], "equipment")
-        self.assertEqual(body["report"]["total"], 60)
-        self.assertEqual(body["report"]["filters"], [])
-        # نگهبان متنی وارد نمی‌شود — چون spec هست، متن مدل دست نمی‌خورد:
-        self.assertEqual(
-            body["reply"], "از دکمه «دانلود PDF گزارش» زیر این پیام استفاده کن.")
-
     # (ب) پیگیری با موجودیت/فیلتر تازه → spec ذخیره‌شده نمی‌چسبد
     def test_b_new_scope_followup_does_not_reattach(self):
-        """«لیست خرابی‌ها را بده» بعد از گزارش تجهیز: درخواست تازه است، spec قدیمی نمی‌چسبد."""
+        """«لیست خرابی‌ها را بده» بعد از گزارش تجهیز: درخواست تازه است، spec قدیمی نمی‌چسبد.
+        راوند ۴۳: دیگر هیچ spec ذخیره‌شده‌ای به هیچ پیگیری‌ای نمی‌چسبد — این تست
+        حالا رفتار عمومی را پین می‌کند (جواب متنی بدون دکمه، report همان None)."""
         with db.connect() as conn:
             _seed_many_equipment(conn, 60)
         fake1 = _fake_response(_fake_message(tool_calls=[
@@ -213,34 +192,10 @@ class Round38Test(unittest.TestCase):
         split = "روی دکمه بزن. فایل را دانلود کن."
         self.assertEqual(last_report.rewrite_button_mention(split), split)
 
-    # (د) spec ذخیره‌شده از ری‌استارت بک‌اند جان سالم به در می‌برد (جدول، نه حافظه)
-    def test_d_stored_spec_survives_restart(self):
-        """spec بعد از init_db دوباره (شبیه‌سازی ری‌استارت) هنوز به پیگیری می‌چسبد."""
-        with db.connect() as conn:
-            _seed_many_equipment(conn, 60)
-        fake1 = _fake_response(_fake_message(tool_calls=[
-            _fake_call("build_report", {"entity": "equipment"})]))
-        fake2 = _fake_response(_fake_message(
-            content="از دکمه «دانلود PDF گزارش» زیر این پیام استفاده کن."))
-        p_key, p_url = self._patch_llm()
-        with p_key, p_url, \
-             patch("maintenance.chat.ask", side_effect=[fake1, fake2]):
-            with TestClient(api_module.app) as client:
-                r1 = self._post(client, "لیست تجهیزات را بده")
-                sid = r1.json()["session_id"]
-            # ری‌استارت بک‌اند: پروسه تازه یعنی _initialized خالی و
-            # init_db دوباره (migrate جدول را می‌سازد، داده‌ها می‌مانند).
-            db._initialized.clear()
-            with TestClient(api_module.app) as client2:
-                r2 = self._post(client2, "گزارشش کن", session_id=sid)
-        self.assertEqual(r2.status_code, 200)
-        body = r2.json()
-        self.assertIsNotNone(body["report"])
-        self.assertEqual(body["report"]["entity"], "equipment")
-        self.assertEqual(body["report"]["total"], 60)
-
     def test_d2_migrate_recreates_table(self):
-        """migrate روی دیتابیس قدیمی (بدون جدول) جدول last_report_spec را می‌سازد."""
+        """migrate روی دیتابیس قدیمی (بدون جدول) جدول last_report_spec را می‌سازد.
+        راوند ۴۳: جدول در اسکیما می‌ماند (بدون مایگریشن حذف) ولی دیگر چیزی
+        در آن نوشته/خوانده نمی‌شود — این تست فقط ماندن جدول را پین می‌کند."""
         with db.connect() as conn:
             conn.execute("DROP TABLE IF EXISTS last_report_spec")
         db._initialized.clear()
@@ -253,17 +208,20 @@ class Round38Test(unittest.TestCase):
 
     # (ه) قانون پرامپت راوند ۳۵ هنوز سر جایش است (لایه اول، نه تنها لایه)
     def test_e_prompt_rules_still_present(self):
-        """پرامپت راوند ۳۵ هنوز هست — کد لایه دوم است، نه جایگزین پرامپت."""
+        """پرامپت راوند ۳۵ هنوز هست — کد لایه دوم است، نه جایگزین پرامپت.
+        راوند ۴۳: ارجاع به دکمه سربرگ حذف شد — پرامپت دیگر از آن حرف نمی‌زند."""
         norm = " ".join(SYSTEM_PROMPT.split())
         self.assertIn("دوباره build_report", norm)
         self.assertIn("فقط به پیام قبلی ارجاع نده", norm)
         self.assertIn("همین دور ابزار گزارش را صدا زده‌ای", norm)
-        self.assertIn("دانلود آخرین گزارش", norm)
-        self.assertIn("سربرگ چت", norm)
+        self.assertIn("دکمه‌ای نیست", norm)
+        self.assertNotIn("دانلود آخرین گزارش", norm)
+        self.assertNotIn("سربرگ چت", norm)
 
-    # (و) اگر مدل در پیگیری ابزار زد، spec تازه بر ذخیره‌شده می‌چربد
+    # (و) اگر مدل در پیگیری ابزار زد، spec تازه همان دور می‌چسبد
     def test_f_fresh_spec_wins_over_stored(self):
-        """پیگیری «گزارشش کن» با build_report دوباره: spec تازه می‌چسبد، نه ذخیره‌شده."""
+        """پیگیری «گزارشش کن» با build_report دوباره: spec تازه همان دور می‌چسبد.
+        راوند ۴۳: دیگر spec ذخیره‌شده‌ای در کار نیست — spec فقط از ابزار همین دور می‌آید."""
         with db.connect() as conn:
             _seed_many_equipment(conn, 60)
         fake1 = _fake_response(_fake_message(tool_calls=[
@@ -281,60 +239,6 @@ class Round38Test(unittest.TestCase):
         self.assertEqual(r2.status_code, 200)
         body = r2.json()
         self.assertEqual(body["report"]["entity"], "evaluations")
-
-    # (ز) تشخیص پیگیری — جدول‌محور
-    def test_g_is_report_followup_table(self):
-        """is_report_followup: پیگیری گزارش را از درخواست تازه جدا می‌کند."""
-        followups = [
-            "گزارشش کن", "دانلود کن", "پی‌دی‌افش کن", "دانلودش کن",
-            "بفرستش", "گزارشو بده", "همونو بده", "csv", "سی‌اس‌وی",
-            "پی دی اف را بفرست", "گزارش را دانلود کن", "دانلودش کن لطفا",
-        ]
-        for text in followups:
-            self.assertTrue(last_report.is_report_followup(text), text)
-        fresh = [
-            "گزارش تجهیزات را بده", "خرابی‌های غیر عملیاتی را بده",
-            "لیست ارزیابی‌ها را بده", "لیست بده", "سلام",
-            "هزینه حکم کار WO-001 را بده", "سوابق پلاک 123 را بگو",
-            "گزارش ارزیابی‌های عملیاتی مشروط را بده",
-        ]
-        for text in fresh:
-            self.assertFalse(last_report.is_report_followup(text), text)
-
-    # (ح) ذخیره/خواندن spec + spec نامعتبر
-    def test_h_save_load_roundtrip_and_invalid(self):
-        """save/load: spec کامل برمی‌گردد؛ spec نامعتبر ذخیره نمی‌شود و ردیف خراب پاک می‌شود."""
-        spec = {"entity": "equipment",
-                "filters": [{"field": "status", "op": "eq",
-                             "value": "عملیاتی"}],
-                "sort_by": None, "sort_dir": "asc", "limit": 200,
-                "total": 42}
-        self.assertTrue(last_report.save_last_report_spec("s1", spec))
-        loaded = last_report.load_last_report_spec("s1")
-        self.assertIsNotNone(loaded)
-        self.assertEqual(loaded["entity"], "equipment")
-        self.assertEqual(loaded["filters"][0]["value"], "عملیاتی")
-        self.assertEqual(loaded["total"], 42)
-        # ذخیره دوباره روی همان سشن، جایگزین می‌شود:
-        spec2 = dict(spec, entity="faults", total=7)
-        self.assertTrue(last_report.save_last_report_spec("s1", spec2))
-        self.assertEqual(
-            last_report.load_last_report_spec("s1")["entity"], "faults")
-        # spec نامعتبر (نمای ناشناخته) ذخیره نمی‌شود:
-        self.assertFalse(last_report.save_last_report_spec(
-            "s2", {"entity": "nonsense"}))
-        self.assertIsNone(last_report.load_last_report_spec("s2"))
-        # ردیف خراب (JSON خراب) موقع خواندن پاک می‌شود و None برمی‌گردد:
-        with db.connect() as conn:
-            conn.execute(
-                "INSERT INTO last_report_spec (session_id, spec_json)"
-                " VALUES ('s3', 'not json')")
-        self.assertIsNone(last_report.load_last_report_spec("s3"))
-        with db.connect() as conn:
-            row = conn.execute(
-                "SELECT session_id FROM last_report_spec"
-                " WHERE session_id='s3'").fetchone()
-        self.assertIsNone(row)
 
     # (ط) ورکر — prepared: همان ردیف‌ها، بدون اینکه بهینه‌ساز صدا زده شود
     # (راوند ۴۲: _optimizer دیگر وجود ندارد؛ به‌جایش optimize ماژول
