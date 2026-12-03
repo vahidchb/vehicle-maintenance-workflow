@@ -171,33 +171,29 @@ class Round34Test(unittest.TestCase):
             resp = client.get("/api/debug/queries?limit=500")
         self.assertLessEqual(len(resp.json()["queries"]), 100)
 
-    # (ج) SQL دست‌نویس (راوند ۴۲): ردیف‌ها عیناً همان — همان ردیف‌ها،
-    # همان ترتیب، همان COUNT. بازبینی مدل از مسیر گزارش حذف شد؛
-    # _deterministic_core همان SQL دست‌نویس را برای COUNT و ردیف‌ها
-    # می‌دهد و تست ردیف‌به‌ردیفِ کامل در test_round42 است.
-    def test_c_fast_sql_same_rows_same_order(self):
-        """SQL دست‌نویس: COUNT و ردیف‌ها دقیقاً مثل کوئری اصلی (۵ ردیف، همان ترتیب)."""
+    # (ج) راوند ۴۴ — هسته گزارش همان SQL اصلی است: «sql_fast»
+    # حذف شد؛ _deterministic_core همان «sql» را برای COUNT و ردیف‌ها
+    # می‌دهد (core == original، optimized=False) و تست ردیف‌به‌ردیفِ
+    # کامل در test_round42 است.
+    def test_c_report_core_is_original_sql(self):
+        """هسته گزارش: COUNT و ردیف‌ها دقیقاً کوئری اصلی (۵ ردیف، همان ترتیب)."""
         with db.connect() as conn:
             _seed_slow_case(conn)
         spec = report_builder.normalize_spec(SLOW_SPEC)
         view = report_builder._view(spec["entity"])
         order_sql = report_builder._order_sql(spec)
-        orig_sql, params = report_builder._core_sql(spec, view["sql"])
-        fast_sql, _ = report_builder._core_sql(spec, view["sql_fast"])
-        # SQL دست‌نویس ساب‌کوئری همبسته ندارد (CTE با GROUP BY است)
-        self.assertNotIn("SELECT MAX(rowid) FROM evaluations WHERE plate",
-                         fast_sql)
-        def _run(sql):
-            with db.connect() as conn:
-                cur = conn.execute(f"{sql} {order_sql}", tuple(params))
-                cols = [d[0] for d in cur.description]
-                return [dict(zip(cols, row)) for row in cur.fetchall()]
-
-        orig_rows = _run(orig_sql)
-        fast_rows = _run(fast_sql)
-        self.assertEqual(len(orig_rows), 5)
-        self.assertEqual(fast_rows, orig_rows)
-        self.assertEqual([r["plate"] for r in fast_rows],
+        core, params, original = report_builder._deterministic_core(spec)
+        orig_sql, _ = report_builder._core_sql(spec, view["sql"])
+        self.assertEqual(core, orig_sql)
+        self.assertEqual(core, original)
+        self.assertFalse(
+            report_builder.prepare_report_query(SLOW_SPEC)["optimized"])
+        with db.connect() as conn:
+            cur = conn.execute(f"{core} {order_sql}", tuple(params))
+            cols = [d[0] for d in cur.description]
+            rows = [dict(zip(cols, row)) for row in cur.fetchall()]
+        self.assertEqual(len(rows), 5)
+        self.assertEqual([r["plate"] for r in rows],
                          ["P-01", "P-03", "P-05", "P-07", "P-09"])
         self.assertEqual(report_builder.count_report_rows(SLOW_SPEC), 5)
 
@@ -221,15 +217,19 @@ class Round34Test(unittest.TestCase):
             self.assertIsNotNone(info["fallback"], bad)
 
     def test_d_execution_error_falls_back_to_original(self):
-        """SQL دست‌نویس که موقع اجرا خطا می‌دهد → ردیف‌های اصلی
-        برمی‌گردند (راوند ۴۲: همان الگوی برگشت راند ۳۴، ولی بدون مدل —
-        SQL خراب را مستقیم روی VIEWS می‌گذاریم)."""
+        """هسته‌ای که موقع اجرا خطا می‌دهد → ردیف‌ها/COUNT اصلی
+        برمی‌گردند (راوند ۴۴: ساختار برگشت می‌ماند — هسته خراب را
+        مستقیم جای _deterministic_core می‌گذاریم، چون «sql_fast»
+        دیگر نیست)."""
         with db.connect() as conn:
             _seed_slow_case(conn)
-        bad_sql = ("SELECT * FROM (SELECT plate FROM nope_table) "
-                   "WHERE \"status\" = ? AND \"readiness\" > ?")
-        with patch.dict(report_builder.VIEWS["equipment"],
-                       {"sql_fast": bad_sql}):
+        spec = report_builder.normalize_spec(SLOW_SPEC)
+        _core, params, original_core = (
+            report_builder._deterministic_core(spec))
+        bad_core = ("SELECT * FROM (SELECT plate FROM nope_table) "
+                    "WHERE \"status\" = ? AND \"readiness\" > ?")
+        with patch.object(report_builder, "_deterministic_core",
+                         return_value=(bad_core, params, original_core)):
             rows = _all_rows(SLOW_SPEC)
             count = report_builder.count_report_rows(SLOW_SPEC)
         self.assertEqual([r["plate"] for r in rows],

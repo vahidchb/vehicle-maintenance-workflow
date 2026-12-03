@@ -4,10 +4,12 @@
     python -m unittest discover -s tests -v
 
 سه بخش:
-(الف) SQL دست‌نویس (جایگزین بازبینی مدل راند ۳۴): برای هر ۵ نما،
-    همان ردیف‌ها + همان ترتیب + همان COUNT مثل SQL اصلی — روی چند
-    ترکیب فیلتر، از جمله spec مشروط+۷۰ که روی PC وحید ۰ ردیف داده
-    بود (SQL اصلی روی دیتابیس ۲۰ هزارتایی ۲٬۵۵۵ ردیف می‌دهد — تبرئه شد).
+(الف) راوند ۴۴ — برگشت به SQL اصلی: «sql_fast» راند ۴۲ حذف شد
+    (COUNT آن روی دیتابیس واقعی وحید ۱۰+ دقیقه هنگ کرد؛ «سلام» همان
+    لحظه در چند ثانیه جواب داد، پس قفل مقصر نبود — خود COUNT کند بود؛
+    «sql» اصلی روی همان دیتابیس ~۰٫۵ ثانیه بود). هسته گزارش همان
+    «sql» اصلی است — برای COUNT و ردیف‌ها یکی است — و spec
+    مشروط+۷۰ روی داده تست صفر نیست (SQL اصلی تبرئه شد).
 (ب) رندر Canvas در pdf_report: PDF معتبر، سربرگ در هر صفحه، محتوا
     حاضر است، و روی دیتابیس ۲۰ هزارتایی رندر زیر ۱۰ ثانیه است
     (قبلا با پلات‌پس ۲۰٫۴۰ ثانیه بود).
@@ -231,12 +233,12 @@ def _seed_rich(conn):
                  " VALUES ('WO-2', 'PER-1', 3, 0)")
 
 
-def _run_core(spec, sql_key):
-    """(ردیف‌ها، COUNT) یک spec با «sql» یا «sql_fast» — مستقیم از DB."""
+def _run_core(spec):
+    """(ردیف‌ها، COUNT) یک spec با «sql» اصلی — مستقیم از DB."""
     spec = report_builder.normalize_spec(spec, cap_limit=False)
     view = report_builder._view(spec["entity"])
     order_sql = report_builder._order_sql(spec)
-    core_sql, params = report_builder._core_sql(spec, view[sql_key])
+    core_sql, params = report_builder._core_sql(spec, view["sql"])
     with db.connect() as conn:
         cur = conn.execute(f"{core_sql} {order_sql}", tuple(params))
         cols = [d[0] for d in cur.description]
@@ -297,66 +299,60 @@ class Round42Test(unittest.TestCase):
         query_optimizer.clear_cache()
         self.tmp.cleanup()
 
-    # ---------- (الف) SQL دست‌نویس = SQL اصلی ----------
+    # ---------- (الف) راوند ۴۴ — هسته گزارش همان SQL اصلی است ----------
 
-    def test_a_fast_sql_identical_per_view(self):
-        """هر ۵ نما، چند ترکیب فیلتر: ردیف‌ها + ترتیب + COUNT عیناً همان."""
+    def test_a_report_core_is_original_sql(self):
+        """هیچ نمایی «sql_fast» ندارد؛ _deterministic_core همان
+        «sql» اصلی را برای COUNT و ردیف‌ها می‌دهد (core == original،
+        optimized=False)؛ مسیر عمومی هم همان عدد/ردیف‌ها را می‌دهد
+        (برای هر ۵ نما، چند ترکیب فیلتر)."""
+        for entity, view in report_builder.VIEWS.items():
+            self.assertNotIn("sql_fast", view, entity)
         with db.connect() as conn:
             _seed_rich(conn)
         for entity, specs in SPECS.items():
             for spec in specs:
                 with self.subTest(entity=entity, spec=spec):
-                    orig_rows, orig_count = _run_core(spec, "sql")
-                    fast_rows, fast_count = _run_core(spec, "sql_fast")
-                    norm_orig = _normalize_rows(entity, orig_rows)
-                    norm_fast = _normalize_rows(entity, fast_rows)
+                    normalized = report_builder.normalize_spec(spec)
+                    view = report_builder._view(entity)
+                    core, _params, original = (
+                        report_builder._deterministic_core(normalized))
+                    orig_core, _ = report_builder._core_sql(
+                        normalized, view["sql"])
+                    self.assertEqual(core, orig_core)
+                    self.assertEqual(core, original)
+                    self.assertFalse(
+                        report_builder.prepare_report_query(
+                            spec)["optimized"])
+                    rows, count = _run_core(spec)
+                    norm_rows = _normalize_rows(entity, rows)
                     if not spec.get("sort_by"):
                         # بدون ORDER BY ترتیب تضمین‌شده نیست — مجموعه‌ای مقایسه کن
-                        norm_orig = sorted(norm_orig, key=repr)
-                        norm_fast = sorted(norm_fast, key=repr)
-                    self.assertEqual(
-                        norm_fast, norm_orig,
-                        f"ردیف‌ها فرق دارند: {entity} {spec}")
-                    self.assertEqual(fast_count, orig_count,
-                                     f"COUNT فرق دارد: {entity} {spec}")
+                        norm_rows = sorted(norm_rows, key=repr)
                     # مسیر عمومی (count_report_rows + iter_report_rows)
                     # هم همان عدد/ردیف‌ها را می‌دهد
                     self.assertEqual(
-                        report_builder.count_report_rows(spec), orig_count)
+                        report_builder.count_report_rows(spec), count)
                     public_rows = [r for chunk in
                                    report_builder.iter_report_rows(spec)
                                    for r in chunk]
                     norm_public = _normalize_rows(entity, public_rows)
                     if not spec.get("sort_by"):
                         norm_public = sorted(norm_public, key=repr)
-                    self.assertEqual(norm_public, norm_orig)
+                    self.assertEqual(norm_public, norm_rows)
 
     def test_a_zero_row_spec_is_not_zero(self):
-        """spec مشروط+۷۰ روی داده تست صفر نیست — SQL تبرئه شد
+        """spec مشروط+۷۰ روی داده تست صفر نیست — SQL اصلی تبرئه شد
         (روی ۲۰ هزارتایی ۲٬۵۵۵ ردیف؛ ۰ روی PC وحید از فیلترهای مدل
         یا بازنویسی بهینه‌ساز آمده بود، نه از SQL)."""
         with db.connect() as conn:
             _seed_rich(conn)
-        orig_rows, orig_count = _run_core(ZERO_ROW_SPEC, "sql")
-        fast_rows, fast_count = _run_core(ZERO_ROW_SPEC, "sql_fast")
-        self.assertGreater(orig_count, 0)
-        self.assertEqual(fast_count, orig_count)
-        self.assertEqual(sorted(fast_rows, key=repr),
-                         sorted(orig_rows, key=repr))
+        rows, count = _run_core(ZERO_ROW_SPEC)
+        self.assertGreater(count, 0)
         # P-01 (آمادگی ۸۰، مشروط) و P-03 (آمادگی ۹۵، مشروط) می‌افتند
-        self.assertEqual({r["plate"] for r in orig_rows}, {"P-01", "P-03"})
-
-    def test_a_fast_sql_has_no_correlated_subquery(self):
-        """SQL دست‌نویس هیچ ساب‌کوئری همبسته‌ای ندارد (همه CTE هستند)."""
-        for entity, view in report_builder.VIEWS.items():
-            fast = view["sql_fast"]
-            self.assertNotIn("WHERE plate = e.plate", fast, entity)
-            self.assertNotIn("WHERE f.evaluation_id = ev.tracking",
-                             fast, entity)
-            self.assertNotIn("WHERE rf.request_id = r.tracking",
-                             fast, entity)
-            self.assertNotIn("WHERE work_order_id = wo.tracking",
-                             fast, entity)
+        self.assertEqual({r["plate"] for r in rows}, {"P-01", "P-03"})
+        self.assertEqual(report_builder.count_report_rows(ZERO_ROW_SPEC),
+                         count)
 
     # ---------- (د) پین: مسیر گزارش مدل را صدا نمی‌زند ----------
 
