@@ -163,16 +163,21 @@ def set_equipment_unit_step(plate: str, unit: str) -> dict:
                        f"شماره رهگیری همان {updated['tracking']} است."}
 
 
-def register_evaluation_step(plate: str, subsystem: str, summary: str,
+def register_evaluation_step(plate: str, subsystem: str = "", summary: str = "",
                              note: str = "", date: str | None = None,
                              created_by: str = "شما",
                              extra: dict | None = None) -> dict:
     """قدم 2: ارزیابی ثبت کن؛ اول باید تجهیز ثبت شده باشد.
 
     ارزیابی همان بازدید است؛ زیرمجموعه (موتور، چرخ و...) و تاریخ
-    شمسی‌اش را خودش دارد. اگر تاریخ داده نشد، امروز سیستم می‌خورد.
+    شمسی‌اش را خودش دارد. زیرمجموعه اختیاری است (راوند ۴۷) — اگر
+    کاربر نگفت خالی می‌ماند و خرابی بعداً هم بدون زیرمجموعه ثبت
+    می‌شود. اگر تاریخ داده نشد، امروز سیستم می‌خورد.
     ثبت‌کننده پیش‌فرض «شما» است تا وقتی لاگین بیاید.
     """
+    if not (summary or "").strip():
+        return {"ok": False, "tracking": None,
+                "message": "نمی‌توانم ارزیابی ثبت کنم؛ خلاصه ارزیابی را بگو."}
     if store.get_vehicle(plate) is None:
         return {"ok": False, "tracking": None,
                 "message": "نمی‌توانم ارزیابی ثبت کنم؛ مرحله «ثبت تجهیز» هنوز انجام نشده است. "
@@ -181,7 +186,7 @@ def register_evaluation_step(plate: str, subsystem: str, summary: str,
                                   date=date, created_by=created_by, extra=extra)
     return {"ok": True, "tracking": record["tracking"],
             "message": f"ارزیابی ثبت شد. شماره رهگیری: {record['tracking']} | "
-                       f"زیرمجموعه: {subsystem} | تاریخ: {record['date']}\n"
+                       f"زیرمجموعه: {subsystem or '—'} | تاریخ: {record['date']}\n"
                        "مرحله بعدی: اگر خرابی هست، ثبت خرابی کن؛ وگرنه روال همین‌جا کامل است."}
 
 

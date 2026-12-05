@@ -101,13 +101,13 @@ TOOLS = [
                 "type": "object",
                 "properties": {
                     "plate": {"type": "string", "description": "شماره پلاک خودرو"},
-                    "subsystem": {"type": "string", "description": "زیرمجموعه، مثلا 'موتور' یا 'چرخ'"},
+                    "subsystem": {"type": "string", "description": "زیرمجموعه، مثلا 'موتور' یا 'چرخ' — اختیاری است؛ اگر کاربر نگفت خالی بگذار"},
                     "summary": {"type": "string", "description": "خلاصه ارزیابی"},
                     "note": {"type": "string", "description": "توضیح ارزیابی — اختیاری است"},
                     "date": {"type": "string", "description": "تاریخ شمسی «YYYY/MM/DD» — اختیاری است؛ اگر ندادی امروز می‌خورد"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
-                "required": ["plate", "subsystem", "summary"],
+                "required": ["plate", "summary"],
             },
         },
     },
@@ -584,9 +584,9 @@ def assign_random_official_plates() -> str:
     return store.assign_random_official_plates()["message"]
 
 
-def register_evaluation(plate: str, subsystem: str, summary: str, note: str = "",
+def register_evaluation(plate: str, subsystem: str = "", summary: str = "", note: str = "",
                         date: str | None = None, extra: dict | None = None) -> str:
-    """قدم 2 workflow: ارزیابی ثبت کن (همان بازدید)."""
+    """قدم 2 workflow: ارزیابی ثبت کن (همان بازدید). زیرمجموعه اختیاری است."""
     return workflow.register_evaluation_step(
         plate, subsystem, summary, note=note, date=date, extra=extra)["message"]
 
