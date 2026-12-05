@@ -1,103 +1,43 @@
-<!-- صفحه لاگین — ورودی اپ (راوند ۶۲، دور چهارم).
-     پس‌زمینه صحنه زنده «OTP Blue Glass»؛ کارت مرکزی شیشه‌ای با برش
-     مورب؛ دو رديف ثابت سه‌بعدی (راست ۴، چپ ۳) که از جلو به عقب چیده
-     شده‌اند و هم‌پوشانی ندارند. لاگین نمایشی است: بدون نام کاربری و
-     رمز عبور؛ فقط دکمه «ورود به نت خودرویی» + سیل سبز موفقیت. -->
-<div class="login" role="main">
-  <!-- پس‌زمینه — صحنه OTP Blue Glass (کانوس Three.js + لایه CSS) -->
-  <app-otp-bg class="login-otp" [success]="success()" />
-
-  <!-- دو رديف ثابت سه‌بعدی — راست ۴ کارت (بالا-راست، به عقب بالا
-       می‌روند) و چپ ۳ کارت (از جلو به عقب). هیچ چرخش خودکاری نیست؛
-       جای هر کارت از login.ts می‌آید و فاصله‌ها طوری‌اند که هیچ دو
-       کارتی هم‌پوشانی ندارند. -->
-  <div class="trails">
-    <div class="trail trail-right" aria-label="دسته‌های خودرویی">
-      @for (cat of rightTrail; track cat.key; let i = $index) {
-        <button
-          type="button"
-          class="trail-card"
-          [style.top.px]="trailTop('right', i)"
-          [style.transform]="trailTransform('right', i)"
-          [style.opacity]="trailOpacity('right', i)"
-          [attr.aria-label]="'دسته ' + cat.label"
-        >
-          <!-- قاب عکس — برش گرد + عکس + برچسب (داخل قاب می‌ماند) -->
-          <span class="trail-card-media">
-            <!-- پشتیبان اگر عکس نبود: گرادیان آبی + آیکن (زیر عکس است) -->
-            <span class="trail-card-fallback" aria-hidden="true">{{ cat.icon }}</span>
-            <img
-              class="trail-card-img"
-              [src]="cat.image"
-              [alt]="cat.label"
-              (error)="onCategoryImageError($event)"
-              draggable="false"
-            />
-            <span class="trail-card-label">{{ cat.label }}</span>
-          </span>
-        </button>
-      }
-    </div>
-
-    <div class="trail trail-left" aria-label="دسته‌های دیگر">
-      @for (cat of leftTrail; track cat.key; let i = $index) {
-        <button
-          type="button"
-          class="trail-card"
-          [style.top.px]="trailTop('left', i)"
-          [style.transform]="trailTransform('left', i)"
-          [style.opacity]="trailOpacity('left', i)"
-          [attr.aria-label]="'دسته ' + cat.label"
-        >
-          <span class="trail-card-media">
-            <span class="trail-card-fallback" aria-hidden="true">{{ cat.icon }}</span>
-            <img
-              class="trail-card-img"
-              [src]="cat.image"
-              [alt]="cat.label"
-              (error)="onCategoryImageError($event)"
-              draggable="false"
-            />
-            <span class="trail-card-label">{{ cat.label }}</span>
-          </span>
-        </button>
-      }
-    </div>
-  </div>
-
-  <!-- کارت مرکزی لاگین — شیشه‌ای با برش مورب + پارالاکس موس -->
-  <div
-    class="login-card-zone"
-    (pointermove)="onPointerMove($event)"
-    (pointerleave)="resetTilt()"
-  >
-    <div class="login-card" [style.transform]="cardTilt()">
-      <div class="login-card-rim" aria-hidden="true"></div>
-      <div class="login-card-glass" aria-hidden="true"></div>
-      <div class="login-card-content">
-        <div class="login-logo">
-          <img
-            class="login-logo-img"
-            src="net-logo-car.webp"
-            alt="لوگوی سامانه نگهداری خودرو — نت"
-            draggable="false"
-          />
+<!-- صفحه لاگین — بک‌گراند خالی است (تصمیم وحید): فقط سرمه‌ای تیره؛
+     کارت شیشه‌ای وسط، ۸ آیکن دسته‌بندی در دو طرف (۴ + ۴).
+     ورود فقط با دکمه (یا Enter) — کلیک روی آیکن‌ها وارد نمی‌شود. -->
+<div class="login">
+  <main class="login-stage">
+    <!-- ستون راست: ۴ آیکن بسترها -->
+    <div class="rail rail-right">
+      @for (cat of categoriesRight; track cat.img) {
+        <div class="cat-wrap">
+          <figure class="cat">
+            <img [src]="cat.img" [alt]="cat.label" (error)="onCategoryImageError($event)" />
+            <figcaption>{{ cat.label }}</figcaption>
+          </figure>
         </div>
-
-        <h1 class="login-title">نت</h1>
-        <p class="login-tagline">سامانه نگهداری و تعمیرات خودرویی</p>
-
-        <button
-          class="login-enter"
-          type="button"
-          (click)="onSubmit()"
-          [disabled]="success()"
-        >ورود به نت خودرویی</button>
-
-        <p class="login-demo">
-          نسخه نمایشی — بدون نام کاربری و رمز عبور، با زدن دکمه وارد می‌شوید
-        </p>
-      </div>
+      }
     </div>
-  </div>
+
+    <!-- کارت شیشه‌ای وسط -->
+    <section class="card-frame">
+      <div class="card">
+        <img class="logo" src="/net-logo-car.webp" alt="لوگوی نت" />
+        <h1 class="title">نت</h1>
+        <p class="tagline">سامانه نگهداری و تعمیرات خودرویی</p>
+        <button class="enter-btn" type="button" (click)="onEnter()">
+          ورود به نت خودرویی
+        </button>
+        <p class="demo-note">ورود نمایشی — بدون نام کاربری و رمز عبور</p>
+      </div>
+    </section>
+
+    <!-- ستون چپ: ۴ آیکن پشتیبانی -->
+    <div class="rail rail-left">
+      @for (cat of categoriesLeft; track cat.img) {
+        <div class="cat-wrap">
+          <figure class="cat">
+            <img [src]="cat.img" [alt]="cat.label" (error)="onCategoryImageError($event)" />
+            <figcaption>{{ cat.label }}</figcaption>
+          </figure>
+        </div>
+      }
+    </div>
+  </main>
 </div>

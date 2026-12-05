@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { ApiService, ModuleInfo, PendingConfirmation, ReportJob, ReportSpec, StageInfo, VehicleHistory } from './api.service';
 import { CarViewerComponent } from './car-viewer';
 import { FormsComponent } from './forms/forms';
+import { LoginComponent } from './login/login';
 import { SplashComponent } from './splash/splash';
 
 // هر صفحه گاراژ چند کارت نشان می‌دهد — فقط همین صفحه از سرور می‌آید
@@ -211,17 +212,28 @@ const TURNTABLE_IMAGES: string[] = [
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, CarViewerComponent, FormsComponent, SplashComponent],
+  imports: [FormsModule, CarViewerComponent, FormsComponent, SplashComponent, LoginComponent],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
 export class App {
   private api = inject(ApiService);
 
+  // --- صفحه لاگین (بازطراحی از صفر — قدم اول: فقط پس‌زمینه) ---
+  // موقع بوت لاگین می‌آید؛ با کلیک/تپ هرجا یا Enter ورود فرستاده
+  // می‌شود، لاگین می‌رود و اسپلش پخش می‌شود، بعد سامانه.
+  showLogin = signal(true);
+
+  onLogin() {
+    this.showLogin.set(false);
+    this.showSplash.set(true);
+  }
+
   // --- اسپلش لودینگ آبی با لوگوی سه‌بعدی «نت» (راوند ۵۸) ---
-  // موقع بوت اپ می‌آید و بعد از ~۲٫۸ ثانیه خودش محو می‌شود؛ کلیک ردش
-  // می‌کند. فقط روی بوت اول نمایش داده می‌شود، نه با هر تغییر نما.
-  showSplash = signal(true);
+  // بعد از ورود از صفحه لاگین می‌آید و بعد از ~۲٫۸ ثانیه خودش محو
+  // می‌شود؛ کلیک ردش می‌کند. فقط یک بار نمایش داده می‌شود، نه با هر
+  // تغییر نما.
+  showSplash = signal(false);
 
   hideSplash() {
     this.showSplash.set(false);
