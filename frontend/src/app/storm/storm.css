@@ -1,0 +1,149 @@
+/* لایه توفان (رعد و برق + باران تند) — راوند ۶۲ دور دوم.
+   پشت صفحه لاگین و پشت محتوای اپ اصلی (بعد از لاگین) می‌نشیند.
+   فقط CSS؛ باران با transform می‌ریزد (شتاب سخت‌افزاری)، فلش و
+   صاعقه فقط opacity هستند؛ همه‌چیز نیمه‌شفاف و کم‌نور است تا متن
+   خوانا بماند. */
+
+:host {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  pointer-events: none;
+}
+
+.storm {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* ابرهای توفانی — دو هاله تیره آبی در بالای صفحه، آرام جابه‌جا می‌شوند */
+.storm-cloud {
+  position: absolute;
+  top: -140px;
+  width: 720px;
+  height: 320px;
+  border-radius: 50%;
+  filter: blur(46px);
+  background: radial-gradient(closest-side, rgba(15, 35, 70, 0.85), rgba(10, 22, 40, 0));
+  animation: cloud-drift 26s ease-in-out infinite alternate;
+}
+
+.storm-cloud-a {
+  right: -120px;
+}
+
+.storm-cloud-b {
+  left: -160px;
+  width: 640px;
+  animation-duration: 34s;
+  animation-delay: -12s;
+}
+
+@keyframes cloud-drift {
+  from { transform: translateX(0); }
+  to { transform: translateX(-70px); }
+}
+
+/* صاعقه‌های بزرگ پس‌زمینه — بیشتر وقت خاموش‌اند؛ هر ~۷ ثانیه یک
+   ضربه دوتایی می‌زنند و محو می‌شوند (دومی با ۲٫۴ ثانیه تأخیر) */
+.storm-bolt {
+  position: absolute;
+  top: -12px;
+  height: 46vh;
+  fill: #eaf6ff;
+  stroke: #38bdf8;
+  stroke-width: 1.5px;
+  filter:
+    drop-shadow(0 0 14px rgba(56, 189, 248, 0.9))
+    drop-shadow(0 0 42px rgba(56, 189, 248, 0.45));
+  opacity: 0;
+  animation: bolt-strike 7s linear infinite;
+}
+
+.storm-bolt-a {
+  right: 10%;
+}
+
+.storm-bolt-b {
+  left: 14%;
+  height: 38vh;
+  transform: scaleX(-1);
+  animation-delay: 2.4s;
+}
+
+@keyframes bolt-strike {
+  0%, 86% { opacity: 0; }
+  87% { opacity: 1; }
+  88.5% { opacity: 0.15; }
+  90% { opacity: 0.9; }
+  92%, 100% { opacity: 0; }
+}
+
+/* فلش نرم کل صفحه — هر ~۷ ثانیه دو چشمک خیلی ملایم (اوج ۰٫۱۴) */
+.storm-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 90% at 50% 0%, rgba(219, 234, 254, 0.9), rgba(56, 189, 248, 0.25) 55%, transparent 80%);
+  opacity: 0;
+  animation: flash-cycle 7s linear infinite;
+}
+
+@keyframes flash-cycle {
+  0%, 86% { opacity: 0; }
+  87% { opacity: 0.14; }
+  88.5% { opacity: 0.03; }
+  90% { opacity: 0.11; }
+  92%, 100% { opacity: 0; }
+}
+
+/* باران تند — دو لایه خط‌های مورب آبی. هر لایه ۲۰۰٪ ارتفاع دارد و
+   با transform دقیقاً یک کاشی (۲۲۰/۲۶۰ پیکسل) جابه‌جا می‌شود، پس
+   حلقه بی‌درز است؛ لایه نزدیک تندتر می‌ریزد (۰٫۵۵ ثانیه) و لایه دور
+   کندتر و کم‌رنگ‌تر (۰٫۹ ثانیه). */
+.storm-rain {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -100%;
+  height: 200%;
+  background-repeat: repeat;
+}
+
+.storm-rain-near {
+  background-image: repeating-linear-gradient(105deg, transparent 0 82px, rgba(165, 220, 255, 0.3) 82px 84px, transparent 84px 120px);
+  background-size: 120px 220px;
+  animation: rain-fall-near 0.55s linear infinite;
+}
+
+.storm-rain-far {
+  background-image: repeating-linear-gradient(105deg, transparent 0 108px, rgba(165, 220, 255, 0.16) 108px 110px, transparent 110px 160px);
+  background-size: 160px 260px;
+  opacity: 0.7;
+  animation: rain-fall-far 0.9s linear infinite;
+}
+
+@keyframes rain-fall-near {
+  from { transform: translateY(0); }
+  to { transform: translateY(220px); }
+}
+
+@keyframes rain-fall-far {
+  from { transform: translateY(0); }
+  to { transform: translateY(260px); }
+}
+
+/* حرکت کمتر: باران و رعد خاموش می‌شوند؛ ابرها ثابت می‌مانند */
+@media (prefers-reduced-motion: reduce) {
+  .storm-rain,
+  .storm-bolt,
+  .storm-flash {
+    animation: none;
+    opacity: 0;
+  }
+
+  .storm-cloud {
+    animation: none;
+  }
+}

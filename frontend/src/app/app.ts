@@ -5,6 +5,7 @@ import { CarViewerComponent } from './car-viewer';
 import { FormsComponent } from './forms/forms';
 import { SplashComponent } from './splash/splash';
 import { LoginComponent } from './login/login';
+import { StormComponent } from './storm/storm';
 
 // هر صفحه گاراژ چند کارت نشان می‌دهد — فقط همین صفحه از سرور می‌آید
 // (راوند ۲۴: پیجینگ سمت سرور)؛ با زیاد شدن خودروها لود صفحه سبک می‌ماند.
@@ -212,7 +213,7 @@ const TURNTABLE_IMAGES: string[] = [
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, CarViewerComponent, FormsComponent, SplashComponent, LoginComponent],
+  imports: [FormsModule, CarViewerComponent, FormsComponent, SplashComponent, LoginComponent, StormComponent],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -220,10 +221,12 @@ export class App {
   private api = inject(ApiService);
 
   // --- صفحه لاگین سه‌بعدی (راوند ۶۲) + اسپلش ---
-  // بوت اپ روی صفحه لاگین است؛ لاگین فعلاً نمایشی است (هر نام کاربری
-  // و رمزی قبول است — احراز هویت واقعی جدا وصل می‌شود). بعد از ورود،
+  // بوت اپ روی صفحه لاگین است؛ لاگین فعلاً نمایشی است (بدون نام
+  // کاربری و رمز عبور — احراز هویت واقعی جدا وصل می‌شود). بعد از ورود،
   // اسپلش (تونل) پخش می‌شود و بعد وارد اپ می‌شویم. صفحه خوش‌آمد
   // (راوند ۶۱) هنوز در repo هست ولی دیگر ورودی نیست.
+  // لایه توفان (`<app-storm />` در app.html) پشت محتوای اپ است و بعد
+  // از لاگین هم رعد و باران دارد — محتوای اصلی (z-index ۱) روی آن است.
   showLogin = signal(true);
   showSplash = signal(false);
 

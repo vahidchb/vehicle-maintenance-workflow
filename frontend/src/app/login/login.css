@@ -1,7 +1,9 @@
-/* صفحه لاگین سه‌بعدی (راوند ۶۲) — تم آبی سامانه (#0a1628 + #2563eb
-   + #38bdf8 + #22d3ee + سفید). همه سه‌بعدی با CSS است؛ وابستگی تازه
-   ندارد. عکس‌های حلقه در frontend/public/login/ هستند؛ اگر فایلی
-   نبود، کارت همان گرادیان آبی + آیکن پشتیبان را نشان می‌دهد. */
+/* صفحه لاگین سه‌بعدی (راوند ۶۲، دور دوم) — تم آبی سامانه (#0a1628 +
+   #2563eb + #38bdf8 + #22d3ee + سفید) + تم رعد و برق (صاعقه آبی-سفید
+   روی کارت‌ها + باران تند و فلش از لایه `<app-storm />`). همه سه‌بعدی
+   با CSS است؛ وابستگی تازه ندارد. عکس‌های رديف‌ها در
+   frontend/public/login/ هستند؛ اگر فایلی نبود، کارت همان گرادیان
+   آبی + آیکن پشتیبان را نشان می‌دهد. */
 
 .login {
   position: fixed;
@@ -72,58 +74,83 @@
   50% { transform: translateY(-24px); }
 }
 
-/* حلقه سه‌بعدی — دور کارت لاگین؛ کارت‌ها با rotateY + translateZ
-   روی دایره‌اند و کل حلقه با rotateY می‌چرخد تا کارت فعال جلو بیاید */
-.ring-zone {
+/* دو رديف ثابت سه‌بعدی — راست ۴ کارت (بالا-راست، به عقب بالا
+   می‌روند) و چپ ۳ کارت (از جلو به عقب). هیچ چرخش خودکاری نیست؛
+   جای هر کارت از login.ts می‌آید (translate3d + rotateY + مقیاس). */
+.trails {
   position: absolute;
   inset: 0;
-  perspective: 1500px;
-  perspective-origin: 50% 62%;
+  z-index: 2;
   pointer-events: none;
-  animation: ring-in 1s ease both;
 }
 
-@keyframes ring-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-.ring {
-  position: absolute;
-  left: 50%;
-  top: 62%;
-  width: 0;
-  height: 0;
-  transform-style: preserve-3d;
-  transition: transform 0.9s cubic-bezier(0.22, 0.8, 0.24, 1);
-}
-
-.ring-card {
+.trail {
   position: absolute;
   width: 170px;
   height: 214px;
-  margin: -107px 0 0 -85px;
+  perspective: 1300px;
+}
+
+.trail-right {
+  right: 3.5%;
+  top: 7%;
+}
+
+.trail-left {
+  left: 3.5%;
+  top: 36%;
+}
+
+.trail-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 170px;
+  height: 214px;
   padding: 0;
   font: inherit;
   color: #fff;
   text-align: center;
   cursor: pointer;
   border-radius: 18px;
-  overflow: hidden;
   border: 1px solid rgba(125, 211, 252, 0.4);
   background: linear-gradient(165deg, #16294a 0%, #0c1729 70%);
   box-shadow:
     0 24px 48px rgba(0, 0, 0, 0.55),
     0 0 0 1px rgba(56, 189, 248, 0.08);
-  backface-visibility: hidden;
+  /* عمق واقعی صاعقه/فلش روی کارت به این نیاز دارد — برش گرد روی
+     قاب داخلی (.trail-card-media) است، نه روی خود دکمه */
+  transform-style: preserve-3d;
   pointer-events: auto;
   transition:
+    scale 0.3s,
     border-color 0.3s,
-    box-shadow 0.3s;
+    box-shadow 0.3s,
+    opacity 0.3s;
 }
 
-/* برق شیشه‌ای روی کارت */
-.ring-card::after {
+/* هاور: کارت کمی جلو می‌آید — خاصیت scale جدا از transform است، پس
+   با جای سه‌بعدی کارت (که از login.ts می‌آید) تداخل ندارد */
+.trail-card:hover,
+.trail-card:focus-visible {
+  scale: 1.08;
+  opacity: 1 !important;
+  border-color: #38bdf8;
+  box-shadow:
+    0 24px 60px rgba(37, 99, 235, 0.45),
+    0 0 32px rgba(34, 211, 238, 0.4);
+}
+
+/* قاب عکس کارت — برش گرد + عکس + برچسب (داخل قاب می‌ماند) */
+.trail-card-media {
+  position: absolute;
+  inset: 0;
+  border-radius: 17px;
+  overflow: hidden;
+}
+
+/* برق شیشه‌ای روی عکس */
+.trail-card-media::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -132,15 +159,8 @@
   z-index: 3;
 }
 
-.ring-card.active {
-  border-color: #38bdf8;
-  box-shadow:
-    0 24px 60px rgba(37, 99, 235, 0.45),
-    0 0 32px rgba(34, 211, 238, 0.35);
-}
-
 /* پشتیبان اگر عکس نبود: آیکن بزرگ روی گرادیان (زیر عکس است) */
-.ring-card-fallback {
+.trail-card-fallback {
   position: absolute;
   inset: 0;
   display: flex;
@@ -150,7 +170,7 @@
   z-index: 0;
 }
 
-.ring-card-img {
+.trail-card-img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -159,7 +179,7 @@
   z-index: 1;
 }
 
-.ring-card-label {
+.trail-card-label {
   position: absolute;
   left: 0;
   right: 0;
@@ -171,7 +191,60 @@
   z-index: 2;
 }
 
-/* کارت مرکزی لاگین — پارالاکس موس + لایه‌های عمق (translateZ) */
+/* صاعقه روی کارت — SVG آبی-سفید که با عمق (translateZ) روی سطح کارت
+   شناور است؛ هر کارت در نوبت خودش (تأخیر ‎--bolt-d) می‌زند */
+.trail-bolt {
+  position: absolute;
+  top: 10px;
+  inset-inline-end: 12px;
+  width: 20px;
+  height: 40px;
+  transform: translateZ(36px);
+  fill: #eaf6ff;
+  stroke: #38bdf8;
+  stroke-width: 1px;
+  filter:
+    drop-shadow(0 0 6px rgba(56, 189, 248, 0.95))
+    drop-shadow(0 0 16px rgba(34, 211, 238, 0.6));
+  opacity: 0;
+  z-index: 4;
+  pointer-events: none;
+  animation: bolt-flicker 8s linear infinite;
+  animation-delay: var(--bolt-d, 0s);
+}
+
+@keyframes bolt-flicker {
+  0%, 86% { opacity: 0; }
+  87% { opacity: 1; }
+  88.5% { opacity: 0.15; }
+  90% { opacity: 0.95; }
+  92%, 100% { opacity: 0; }
+}
+
+/* فلش الکتریکی روی کارت — هم‌زمان با صاعقه همان کارت می‌درخشد */
+.trail-flash {
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+  background: radial-gradient(90% 70% at 50% 30%, rgba(219, 234, 254, 0.85), rgba(56, 189, 248, 0.3) 60%, transparent 85%);
+  opacity: 0;
+  transform: translateZ(20px);
+  z-index: 3;
+  pointer-events: none;
+  animation: card-flash 8s linear infinite;
+  animation-delay: var(--bolt-d, 0s);
+}
+
+@keyframes card-flash {
+  0%, 86% { opacity: 0; }
+  87.5% { opacity: 0.45; }
+  89% { opacity: 0.08; }
+  91% { opacity: 0.3; }
+  93%, 100% { opacity: 0; }
+}
+
+/* کارت مرکزی لاگین — پارالاکس موس + لایه‌های عمق (translateZ) +
+   هاله برقی که آرام می‌تپد */
 .login-card-zone {
   position: absolute;
   left: 50%;
@@ -196,13 +269,32 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.12);
   transform-style: preserve-3d;
   transition: transform 0.18s ease-out;
-  /* ورود: فقط شفافیت + مقیاس (transform دست پارالاکس است) */
-  animation: card-in 0.7s cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  /* ورود: فقط شفافیت + مقیاس (transform دست پارالاکس است)؛ بعدش
+     هاله برقی (فقط box-shadow) آرام می‌تپد */
+  animation:
+    card-in 0.7s cubic-bezier(0.2, 0.8, 0.25, 1) both,
+    card-glow 3.4s ease-in-out 0.8s infinite;
 }
 
 @keyframes card-in {
   from { opacity: 0; scale: 0.94; }
   to { opacity: 1; scale: 1; }
+}
+
+@keyframes card-glow {
+  0%, 100% {
+    box-shadow:
+      0 40px 80px rgba(0, 0, 0, 0.6),
+      0 0 60px rgba(37, 99, 235, 0.25),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+  50% {
+    box-shadow:
+      0 40px 80px rgba(0, 0, 0, 0.6),
+      0 0 90px rgba(56, 189, 248, 0.5),
+      0 0 28px rgba(34, 211, 238, 0.45),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
 }
 
 .login-card-layer {
@@ -240,50 +332,10 @@
   color: #bfdbfe;
 }
 
-.login-form {
-  transform: translateZ(30px);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  text-align: right;
-}
-
-.login-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: #dbeafe;
-}
-
-.login-field input {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid rgba(125, 211, 252, 0.28);
-  background: rgba(11, 21, 38, 0.85);
-  color: #ffffff;
-  font: inherit;
-  font-size: 15px;
-  outline: none;
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-.login-field input::placeholder {
-  color: #64748b;
-}
-
-.login-field input:focus {
-  border-color: #38bdf8;
-  box-shadow:
-    0 0 0 3px rgba(56, 189, 248, 0.25),
-    0 0 18px rgba(34, 211, 238, 0.25);
-}
-
 .login-enter {
   transform: translateZ(60px);
+  display: block;
+  width: 100%;
   margin-top: 6px;
   padding: 13px;
   border: none;
@@ -319,59 +371,8 @@
   opacity: 0.85;
 }
 
-/* کنترل حلقه: فلش‌ها + نقطه‌ها */
-.ring-controls {
-  position: absolute;
-  left: 50%;
-  bottom: 26px;
-  transform: translateX(-50%);
-  z-index: 7;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.ring-arrow {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: 1px solid rgba(125, 211, 252, 0.4);
-  background: rgba(16, 31, 56, 0.8);
-  color: #7dd3fc;
-  font-size: 22px;
-  line-height: 1;
-  cursor: pointer;
-  transition: background 0.2s, color 0.2s;
-}
-
-.ring-arrow:hover {
-  background: rgba(37, 99, 235, 0.6);
-  color: #ffffff;
-}
-
-.ring-dots {
-  display: flex;
-  gap: 8px;
-}
-
-.ring-dot {
-  width: 9px;
-  height: 9px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: rgba(125, 211, 252, 0.35);
-  cursor: pointer;
-  transition: background 0.2s, box-shadow 0.2s;
-}
-
-.ring-dot.active {
-  background: #22d3ee;
-  box-shadow: 0 0 10px #22d3ee;
-  scale: 1.25;
-}
-
-/* موبایل: حلقه سه‌بعدی به نوار افقی قابل‌اسکرول تبدیل می‌شود */
+/* موبایل: رديف‌ها به نوار افقی قابل‌اسکرول تبدیل می‌شوند — هر دو
+   رديف (۷ کارت) پشت سر هم در یک نوار می‌آیند */
 @media (max-width: 820px) {
   .login-card-zone {
     top: 36%;
@@ -385,42 +386,33 @@
     font-size: 34px;
   }
 
-  .ring-zone {
+  .trails {
     inset: auto 0 86px 0;
     height: 196px;
-    perspective: none;
-    overflow-x: auto;
-    overflow-y: hidden;
-    pointer-events: auto;
     display: flex;
     align-items: center;
-  }
-
-  .ring {
-    position: static;
-    transform: none !important;
-    display: flex;
     gap: 12px;
-    width: max-content;
+    overflow-x: auto;
+    overflow-y: hidden;
     padding: 0 16px;
-    transition: none;
+    pointer-events: auto;
   }
 
-  .ring-card {
+  /* قاب رديف در موبایل محو می‌شود تا کارت‌ها پشت سر هم در نوار بیایند */
+  .trail {
+    display: contents;
+  }
+
+  .trail-card {
     position: relative;
     flex: 0 0 140px;
     height: 180px;
-    margin: 0;
     transform: none !important;
-    backface-visibility: visible;
-  }
-
-  .ring-controls {
-    bottom: 20px;
+    opacity: 1 !important;
   }
 }
 
-/* حرکت کمتر: بدون چرخش خودکار و انیمیشن */
+/* حرکت کمتر: بدون صاعقه، فلش، تپش هاله و چرخش خودکار */
 @media (prefers-reduced-motion: reduce) {
   .login *,
   .login *::before,
@@ -428,9 +420,5 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-  }
-
-  .ring {
-    transition: none;
   }
 }
