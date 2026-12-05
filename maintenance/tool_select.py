@@ -121,6 +121,10 @@ _OFFICIAL_CANDIDATE_RE = re.compile(
     r"\d{2,3}\s*" + _PLATE_LETTER + r"{1,4}\s*\d{3}\s*-\s*\d{2}")
 _DASHLESS_CANDIDATE_RE = re.compile(
     r"\d{2,3}\s*" + _PLATE_LETTER + r"{1,4}\s*\d{3}\s*\d{2}")
+# شکل «ایران XX» (راوند ۴۶): «11ب123 - ایران 15» — عدد بعد از «ایران»
+# کد استان است؛ خط‌تیره قبل از «ایران» هم ممکن است بیاید یا نیاید.
+_IRAN_CANDIDATE_RE = re.compile(
+    r"\d{2,3}\s*" + _PLATE_LETTER + r"{1,4}\s*\d{3}\s*-?\s*ایران\s*\d{2}")
 _DIGIT_RUN_RE = re.compile(r"\d+")
 
 # سقف کاندیدا: توکن‌های بیمارگونه (مثلاً یک رشته خیلی طولانی با رقم)
@@ -140,7 +144,8 @@ def _plate_candidates(text: str) -> list[str]:
     """
     normalized = normalize_digits(text).replace("ي", "ی").replace("ك", "ک")
     found: set[str] = set()
-    for pattern in (_OFFICIAL_CANDIDATE_RE, _DASHLESS_CANDIDATE_RE):
+    for pattern in (_OFFICIAL_CANDIDATE_RE, _DASHLESS_CANDIDATE_RE,
+                    _IRAN_CANDIDATE_RE):
         for match in pattern.finditer(normalized):
             found.add(match.group(0))
             found.add("".join(match.group(0).split()))
