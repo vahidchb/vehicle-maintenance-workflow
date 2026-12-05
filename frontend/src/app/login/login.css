@@ -1,8 +1,9 @@
-/* صفحه لاگین سه‌بعدی (راوند ۶۲، دور دوم) — تم آبی سامانه (#0a1628 +
-   #2563eb + #38bdf8 + #22d3ee + سفید) + تم رعد و برق (صاعقه آبی-سفید
-   روی کارت‌ها + باران تند و فلش از لایه `<app-storm />`). همه سه‌بعدی
-   با CSS است؛ وابستگی تازه ندارد. عکس‌های رديف‌ها در
-   frontend/public/login/ هستند؛ اگر فایلی نبود، کارت همان گرادیان
+/* صفحه لاگین (راوند ۶۲، دور چهارم) — پس‌زمینه صحنه زنده «OTP Blue
+   Glass» (ریل DggsAzGJYt8، کامپوننت `otp-bg/` کنار همین فایل) و کارت
+   شیشه‌ای با برش مورب. تم آبی سامانه (#020617 + #2563eb + #38bdf8 +
+   #60a5fa + سفید). رعد و برق و باران این صفحه حذف شده‌اند — توفان
+   پشت سامانه بعد از ورود سر جایش است (در app.html). عکس‌های رديف‌ها
+   در frontend/public/login/ هستند؛ اگر فایلی نبود، کارت همان گرادیان
    آبی + آیکن پشتیبان را نشان می‌دهد. */
 
 .login {
@@ -10,73 +11,23 @@
   inset: 0;
   z-index: 1002; /* ورودی اپ — روی اسپلش (1000) و خوش‌آمد (1001) */
   overflow: hidden;
-  background: #0a1628;
+  background: #020617;
   color: #f5f5f7;
   direction: rtl;
 }
 
-/* پس‌زمینه: هاله‌های آبی + کف شبکه‌ای با پرسپکتیو + گوی‌های شناور */
-.login-bg {
+/* پس‌زمینه — صحنه OTP Blue Glass (کانوس Three.js + لایه CSS) */
+.login-otp {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(720px 460px at 50% -8%, rgba(37, 99, 235, 0.42), transparent 70%),
-    radial-gradient(560px 420px at 88% 88%, rgba(34, 211, 238, 0.16), transparent 70%),
-    radial-gradient(560px 420px at 8% 82%, rgba(56, 189, 248, 0.14), transparent 70%),
-    #0a1628;
-}
-
-.login-floor {
-  position: absolute;
-  left: -25%;
-  right: -25%;
-  bottom: -6%;
-  height: 42%;
-  background-image:
-    linear-gradient(rgba(56, 189, 248, 0.16) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(56, 189, 248, 0.16) 1px, transparent 1px);
-  background-size: 56px 56px;
-  transform: perspective(700px) rotateX(68deg);
-  transform-origin: center bottom;
-  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.9), transparent 85%);
-  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.9), transparent 85%);
-  opacity: 0.5;
-  pointer-events: none;
-}
-
-.login-orb {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(70px);
-  pointer-events: none;
-  animation: orb-float 9s ease-in-out infinite;
-}
-
-.login-orb-a {
-  width: 260px;
-  height: 260px;
-  top: 12%;
-  right: 6%;
-  background: rgba(37, 99, 235, 0.35);
-}
-
-.login-orb-b {
-  width: 200px;
-  height: 200px;
-  bottom: 18%;
-  left: 8%;
-  background: rgba(34, 211, 238, 0.22);
-  animation-delay: -4.5s;
-}
-
-@keyframes orb-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-24px); }
+  z-index: 0;
+  display: block;
 }
 
 /* دو رديف ثابت سه‌بعدی — راست ۴ کارت (بالا-راست، به عقب بالا
    می‌روند) و چپ ۳ کارت (از جلو به عقب). هیچ چرخش خودکاری نیست؛
-   جای هر کارت از login.ts می‌آید (translate3d + rotateY + مقیاس). */
+   جای هر کارت از login.ts می‌آید (top + rotateY + مقیاس) و فاصله‌ها
+   طوری‌اند که هیچ دو کارتی هم‌پوشانی ندارند (فاصله بصری ۲۲ پیکسل). */
 .trails {
   position: absolute;
   inset: 0;
@@ -86,41 +37,39 @@
 
 .trail {
   position: absolute;
-  width: 170px;
-  height: 214px;
-  perspective: 1300px;
+  width: 140px;
+  perspective: 1200px;
 }
 
 .trail-right {
-  right: 3.5%;
-  top: 7%;
+  right: 3%;
+  top: 3%;
+  height: 700px;
 }
 
 .trail-left {
-  left: 3.5%;
-  top: 36%;
+  left: 3%;
+  top: 4%;
+  height: 540px;
 }
 
 .trail-card {
   position: absolute;
   top: 0;
   left: 0;
-  width: 170px;
-  height: 214px;
+  width: 140px;
+  height: 170px;
   padding: 0;
   font: inherit;
   color: #fff;
   text-align: center;
   cursor: pointer;
-  border-radius: 18px;
+  border-radius: 14px;
   border: 1px solid rgba(125, 211, 252, 0.4);
   background: linear-gradient(165deg, #16294a 0%, #0c1729 70%);
   box-shadow:
     0 24px 48px rgba(0, 0, 0, 0.55),
     0 0 0 1px rgba(56, 189, 248, 0.08);
-  /* عمق واقعی صاعقه/فلش روی کارت به این نیاز دارد — برش گرد روی
-     قاب داخلی (.trail-card-media) است، نه روی خود دکمه */
-  transform-style: preserve-3d;
   pointer-events: auto;
   transition:
     scale 0.3s,
@@ -130,7 +79,8 @@
 }
 
 /* هاور: کارت کمی جلو می‌آید — خاصیت scale جدا از transform است، پس
-   با جای سه‌بعدی کارت (که از login.ts می‌آید) تداخل ندارد */
+   با جای کارت تداخل ندارد؛ ۸٪ رشد از هر طرف ~۷ پیکسل است و در
+   فاصله ۲۲ پیکسلی جا می‌شود */
 .trail-card:hover,
 .trail-card:focus-visible {
   scale: 1.08;
@@ -145,7 +95,7 @@
 .trail-card-media {
   position: absolute;
   inset: 0;
-  border-radius: 17px;
+  border-radius: 13px;
   overflow: hidden;
 }
 
@@ -166,7 +116,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 64px;
+  font-size: 54px;
   z-index: 0;
 }
 
@@ -185,95 +135,50 @@
   right: 0;
   bottom: 0;
   padding: 26px 8px 10px;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 700;
   background: linear-gradient(to top, rgba(5, 12, 26, 0.92), transparent);
   z-index: 2;
 }
 
-/* صاعقه روی کارت — SVG آبی-سفید که با عمق (translateZ) روی سطح کارت
-   شناور است؛ هر کارت در نوبت خودش (تأخیر ‎--bolt-d) می‌زند */
-.trail-bolt {
-  position: absolute;
-  top: 10px;
-  inset-inline-end: 12px;
-  width: 20px;
-  height: 40px;
-  transform: translateZ(36px);
-  fill: #eaf6ff;
-  stroke: #38bdf8;
-  stroke-width: 1px;
-  filter:
-    drop-shadow(0 0 6px rgba(56, 189, 248, 0.95))
-    drop-shadow(0 0 16px rgba(34, 211, 238, 0.6));
-  opacity: 0;
-  z-index: 4;
-  pointer-events: none;
-  animation: bolt-flicker 8s linear infinite;
-  animation-delay: var(--bolt-d, 0s);
-}
-
-@keyframes bolt-flicker {
-  0%, 86% { opacity: 0; }
-  87% { opacity: 1; }
-  88.5% { opacity: 0.15; }
-  90% { opacity: 0.95; }
-  92%, 100% { opacity: 0; }
-}
-
-/* فلش الکتریکی روی کارت — هم‌زمان با صاعقه همان کارت می‌درخشد */
-.trail-flash {
-  position: absolute;
-  inset: 0;
-  border-radius: 18px;
-  background: radial-gradient(90% 70% at 50% 30%, rgba(219, 234, 254, 0.85), rgba(56, 189, 248, 0.3) 60%, transparent 85%);
-  opacity: 0;
-  transform: translateZ(20px);
-  z-index: 3;
-  pointer-events: none;
-  animation: card-flash 8s linear infinite;
-  animation-delay: var(--bolt-d, 0s);
-}
-
-@keyframes card-flash {
-  0%, 86% { opacity: 0; }
-  87.5% { opacity: 0.45; }
-  89% { opacity: 0.08; }
-  91% { opacity: 0.3; }
-  93%, 100% { opacity: 0; }
-}
-
-/* کارت مرکزی لاگین — پارالاکس موس + لایه‌های عمق (translateZ) +
-   هاله برقی که آرام می‌تپد */
+/* کارت مرکزی لاگین — شیشه‌ای با برش مورب + پارالاکس موس.
+   برش مورب (۲۸ پیکسل، بالا-چپ و پایین-راست) با clip-path است؛
+   چون clip-path سایه را می‌برد، هاله با drop-shadow روی ناحیه
+   (zone) است که شکل برش‌خورده را دنبال می‌کند. */
 .login-card-zone {
   position: absolute;
   left: 50%;
-  top: 42%;
+  top: 50%;
   transform: translate(-50%, -50%);
   z-index: 6;
   perspective: 1200px;
+  filter:
+    drop-shadow(0 40px 80px rgba(0, 0, 0, 0.6))
+    drop-shadow(0 0 60px rgba(37, 99, 235, 0.25));
+  animation: zone-glow 3.4s ease-in-out 0.8s infinite;
+}
+
+@keyframes zone-glow {
+  0%, 100% {
+    filter:
+      drop-shadow(0 40px 80px rgba(0, 0, 0, 0.6))
+      drop-shadow(0 0 60px rgba(37, 99, 235, 0.25));
+  }
+  50% {
+    filter:
+      drop-shadow(0 40px 80px rgba(0, 0, 0, 0.6))
+      drop-shadow(0 0 90px rgba(56, 189, 248, 0.5))
+      drop-shadow(0 0 28px rgba(34, 211, 238, 0.45));
+  }
 }
 
 .login-card {
-  width: min(400px, 92vw);
-  padding: 26px 30px 22px;
-  border-radius: 26px;
+  position: relative;
+  width: min(420px, 92vw);
   text-align: center;
-  background: linear-gradient(165deg, rgba(18, 32, 54, 0.92), rgba(10, 22, 40, 0.94));
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
-  border: 1px solid rgba(125, 211, 252, 0.35);
-  box-shadow:
-    0 40px 80px rgba(0, 0, 0, 0.6),
-    0 0 60px rgba(37, 99, 235, 0.25),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  transform-style: preserve-3d;
   transition: transform 0.18s ease-out;
-  /* ورود: فقط شفافیت + مقیاس (transform دست پارالاکس است)؛ بعدش
-     هاله برقی (فقط box-shadow) آرام می‌تپد */
-  animation:
-    card-in 0.7s cubic-bezier(0.2, 0.8, 0.25, 1) both,
-    card-glow 3.4s ease-in-out 0.8s infinite;
+  /* ورود: فقط شفافیت + مقیاس (transform دست پارالاکس است) */
+  animation: card-in 0.7s cubic-bezier(0.2, 0.8, 0.25, 1) both;
 }
 
 @keyframes card-in {
@@ -281,28 +186,29 @@
   to { opacity: 1; scale: 1; }
 }
 
-@keyframes card-glow {
-  0%, 100% {
-    box-shadow:
-      0 40px 80px rgba(0, 0, 0, 0.6),
-      0 0 60px rgba(37, 99, 235, 0.25),
-      inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  }
-  50% {
-    box-shadow:
-      0 40px 80px rgba(0, 0, 0, 0.6),
-      0 0 90px rgba(56, 189, 248, 0.5),
-      0 0 28px rgba(34, 211, 238, 0.45),
-      inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  }
+/* لبه روشن دور برش مورب — یک پیکسل بیرون‌تر از شیشه، با همان
+   چندضلعی؛ شیشه روی آن می‌نشیند و فقط همین لبه دیده می‌شود */
+.login-card-rim {
+  position: absolute;
+  inset: -1px;
+  clip-path: polygon(28px 0, 100% 0, 100% calc(100% - 28px), calc(100% - 28px) 100%, 0 100%, 0 28px);
+  background: rgba(191, 219, 254, 0.35);
 }
 
-.login-card-layer {
-  transform-style: preserve-3d;
+/* شیشه کارت — گرادیان آبی شفاف + تاری شیشه + برش مورب */
+.login-card-glass {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(28px 0, 100% 0, 100% calc(100% - 28px), calc(100% - 28px) 100%, 0 100%, 0 28px);
+  background: linear-gradient(135deg, rgba(147, 197, 253, 0.28), rgba(30, 64, 175, 0.18));
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
 }
 
-.login-logo {
-  transform: translateZ(70px);
+.login-card-content {
+  position: relative;
+  z-index: 1;
+  padding: 30px 32px 26px;
 }
 
 .login-logo-img {
@@ -315,7 +221,6 @@
 }
 
 .login-title {
-  transform: translateZ(55px);
   margin: 8px 0 0;
   font-size: 44px;
   line-height: 1.1;
@@ -326,14 +231,12 @@
 }
 
 .login-tagline {
-  transform: translateZ(40px);
   margin: 4px 0 18px;
   font-size: 14.5px;
   color: #bfdbfe;
 }
 
 .login-enter {
-  transform: translateZ(60px);
   display: block;
   width: 100%;
   margin-top: 6px;
@@ -349,22 +252,26 @@
   box-shadow:
     0 12px 30px rgba(37, 99, 235, 0.45),
     0 0 24px rgba(34, 211, 238, 0.25);
-  transition: filter 0.2s, box-shadow 0.2s;
+  transition: filter 0.2s, box-shadow 0.2s, opacity 0.2s;
 }
 
-.login-enter:hover {
+.login-enter:hover:not(:disabled) {
   filter: brightness(1.12);
   box-shadow:
     0 16px 36px rgba(37, 99, 235, 0.55),
     0 0 32px rgba(34, 211, 238, 0.4);
 }
 
-.login-enter:active {
+.login-enter:active:not(:disabled) {
   scale: 0.98;
 }
 
+.login-enter:disabled {
+  opacity: 0.85;
+  cursor: default;
+}
+
 .login-demo {
-  transform: translateZ(20px);
   margin: 14px 0 0;
   font-size: 12px;
   color: #7dd3fc;
@@ -378,7 +285,7 @@
     top: 36%;
   }
 
-  .login-card {
+  .login-card-content {
     padding: 20px 18px;
   }
 
@@ -407,12 +314,22 @@
     position: relative;
     flex: 0 0 140px;
     height: 180px;
+    top: auto !important;
     transform: none !important;
     opacity: 1 !important;
   }
 }
 
-/* حرکت کمتر: بدون صاعقه، فلش، تپش هاله و چرخش خودکار */
+/* صفحه کوتاه: رديف‌ها کمی کوچک می‌شوند تا کارت آخر بریده نشود */
+@media (max-height: 780px) {
+  .trail-right,
+  .trail-left {
+    scale: 0.88;
+    transform-origin: top center;
+  }
+}
+
+/* حرکت کمتر: بدون تپش هاله و ورود کارت */
 @media (prefers-reduced-motion: reduce) {
   .login *,
   .login *::before,

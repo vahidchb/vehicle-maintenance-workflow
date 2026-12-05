@@ -14,12 +14,14 @@
 }
 .layout { display: flex; flex-direction: column; min-height: 100vh; }
 
-/* نوار بالای صفحه — برند + تب‌ها، چسبان بالا */
+/* نوار بالای صفحه — برند + تب‌ها، چسبان بالا. شفافیت ۰٫۷۲ (دور سوم
+   راوند ۶۲) تا سر صاعقه و فلش توفان از پشت نوار مات دیده شود؛
+   `backdrop-filter` تارِ روی آن را نگه می‌دارد. */
 .topbar {
   position: sticky; top: 0; z-index: 90;
   display: flex; align-items: center; gap: 24px;
   padding: 12px 28px;
-  background: rgba(10, 22, 40, 0.88); backdrop-filter: blur(10px);
+  background: rgba(10, 22, 40, 0.72); backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 10px; cursor: pointer; flex-shrink: 0; }

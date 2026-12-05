@@ -1,0 +1,180 @@
+/* پس‌زمینه لاگین — «OTP Blue Glass» (ریل DggsAzGJYt8): پایه سرمه‌ای
+   نزدیک به سیاه #020617، خط‌های باریک شعاعی، روبان‌های نورانی
+   S-شکل، الماس چرخان وسط، هاله‌های آبی. کانوس WebGL (Three.js) روی
+   لایه CSS می‌نشیند؛ اگر WebGL بالا نیامد، همین لایه CSS صحنه را
+   تقریبی می‌سازد. وقتی کانوس روشن است، انیمیشن‌های CSS زیر آن
+   خاموش می‌شوند تا چرخه هدر نرود. */
+
+.otp {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #020617;
+  pointer-events: none;
+}
+
+.otp-css {
+  position: absolute;
+  inset: 0;
+}
+
+.otp-gl {
+  position: absolute;
+  inset: 0;
+  display: none;
+  width: 100%;
+  height: 100%;
+}
+
+.otp-gl-on {
+  display: block;
+}
+
+/* وقتی کانوس روشن است، لایه CSS زیر آن انیمیشن ندارد */
+.otp-webgl .otp-css * {
+  animation: none !important;
+}
+
+/* خط‌های باریک شعاعی — گرادیان مخروطی تکرارشونده از نقطه محو وسط */
+.otp-css-rays {
+  position: absolute;
+  inset: -60%;
+  background: repeating-conic-gradient(
+    from 0deg at 50% 50%,
+    rgba(147, 197, 253, 0.13) 0deg 0.35deg,
+    transparent 0.35deg 5deg
+  );
+  -webkit-mask-image: radial-gradient(closest-side, #000 30%, transparent 75%);
+  mask-image: radial-gradient(closest-side, #000 30%, transparent 75%);
+  animation: otp-rays-spin 120s linear infinite;
+}
+
+@keyframes otp-rays-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* روبان‌های نورانی — کمان‌های بزرگ با لبه نورانی و هاله آبی */
+.otp-css-ribbon {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 150vmax;
+  height: 60vmin;
+  margin-left: -75vmax;
+  margin-top: -30vmin;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  border-top-color: rgba(96, 165, 250, 0.85);
+  filter: blur(2px) drop-shadow(0 0 22px rgba(59, 130, 246, 0.7));
+  opacity: 0.8;
+}
+
+.otp-css-ribbon-1 {
+  transform: rotate(-18deg) translateY(-14vmin);
+  animation: otp-ribbon-sway-1 32s ease-in-out infinite alternate;
+}
+
+.otp-css-ribbon-2 {
+  transform: rotate(8deg) translateY(6vmin);
+  border-top-color: rgba(59, 130, 246, 0.7);
+  animation: otp-ribbon-sway-2 38s ease-in-out infinite alternate;
+}
+
+.otp-css-ribbon-3 {
+  transform: rotate(24deg) translateY(20vmin);
+  border-top-color: rgba(147, 197, 253, 0.7);
+  animation: otp-ribbon-sway-3 44s ease-in-out infinite alternate;
+}
+
+@keyframes otp-ribbon-sway-1 {
+  from { transform: rotate(-18deg) translateY(-14vmin); }
+  to { transform: rotate(-14deg) translateY(-8vmin); }
+}
+
+@keyframes otp-ribbon-sway-2 {
+  from { transform: rotate(8deg) translateY(6vmin); }
+  to { transform: rotate(12deg) translateY(12vmin); }
+}
+
+@keyframes otp-ribbon-sway-3 {
+  from { transform: rotate(24deg) translateY(20vmin); }
+  to { transform: rotate(20deg) translateY(14vmin); }
+}
+
+/* الماس وسط — مربع چرخان با وجوه آبی (گرادیان مخروطی) و هاله */
+.otp-css-diamond {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 150px;
+  height: 150px;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  background: conic-gradient(from 210deg, #dbeafe, #60a5fa, #1d4ed8, #dbeafe);
+  filter: drop-shadow(0 0 30px rgba(96, 165, 250, 0.8));
+  animation: otp-diamond-spin 24s linear infinite;
+}
+
+@keyframes otp-diamond-spin {
+  from { transform: translate(-50%, -50%) rotate(45deg); }
+  to { transform: translate(-50%, -50%) rotate(405deg); }
+}
+
+/* هاله‌های نرم آبی */
+.otp-css-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(60px);
+}
+
+.otp-css-glow-a {
+  width: 420px;
+  height: 420px;
+  left: 8%;
+  top: 6%;
+  background: rgba(29, 78, 216, 0.35);
+  animation: otp-glow-drift-a 26s ease-in-out infinite alternate;
+}
+
+.otp-css-glow-b {
+  width: 360px;
+  height: 360px;
+  right: 6%;
+  bottom: 8%;
+  background: rgba(37, 99, 235, 0.3);
+  animation: otp-glow-drift-b 34s ease-in-out infinite alternate;
+}
+
+@keyframes otp-glow-drift-a {
+  from { transform: translate(0, 0); }
+  to { transform: translate(60px, 40px); }
+}
+
+@keyframes otp-glow-drift-b {
+  from { transform: translate(0, 0); }
+  to { transform: translate(-50px, -36px); }
+}
+
+/* سیل سبز موفقیت — ~۱ ثانیه روی صحنه می‌آید */
+.otp-flood {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    closest-side at 50% 50%,
+    rgba(52, 211, 153, 0.55),
+    rgba(16, 185, 129, 0.35) 55%,
+    transparent 80%
+  );
+  opacity: 0;
+  transition: opacity 0.55s ease;
+}
+
+.otp-flood-on {
+  opacity: 1;
+}
+
+/* حرکت کمتر: لایه CSS ثابت می‌ماند (کانوس هم در TS یک فریم می‌گیرد) */
+@media (prefers-reduced-motion: reduce) {
+  .otp-css * {
+    animation: none !important;
+  }
+}

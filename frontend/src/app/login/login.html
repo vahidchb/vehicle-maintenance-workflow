@@ -1,25 +1,25 @@
-<!-- صفحه لاگین سه‌بعدی — ورودی اپ (راوند ۶۲، دور دوم).
-     کارت مرکزی وسط + دو رديف ثابت سه‌بعدی (راست ۴، چپ ۳) + تم رعد و برق.
-     لاگین نمایشی است: بدون نام کاربری و رمز عبور؛ فقط دکمه «ورود به نت خودرویی». -->
+<!-- صفحه لاگین — ورودی اپ (راوند ۶۲، دور چهارم).
+     پس‌زمینه صحنه زنده «OTP Blue Glass»؛ کارت مرکزی شیشه‌ای با برش
+     مورب؛ دو رديف ثابت سه‌بعدی (راست ۴، چپ ۳) که از جلو به عقب چیده
+     شده‌اند و هم‌پوشانی ندارند. لاگین نمایشی است: بدون نام کاربری و
+     رمز عبور؛ فقط دکمه «ورود به نت خودرویی» + سیل سبز موفقیت. -->
 <div class="login" role="main">
-  <div class="login-bg" aria-hidden="true"></div>
-  <!-- لایه توفان (رعد + باران تند) — پشت کارت و رديف‌ها -->
-  <app-storm />
-  <div class="login-floor" aria-hidden="true"></div>
-  <div class="login-orb login-orb-a" aria-hidden="true"></div>
-  <div class="login-orb login-orb-b" aria-hidden="true"></div>
+  <!-- پس‌زمینه — صحنه OTP Blue Glass (کانوس Three.js + لایه CSS) -->
+  <app-otp-bg class="login-otp" [success]="success()" />
 
   <!-- دو رديف ثابت سه‌بعدی — راست ۴ کارت (بالا-راست، به عقب بالا
-       می‌روند) و چپ ۳ کارت (از جلو به عقب). هیچ چرخش خودکاری نیست. -->
+       می‌روند) و چپ ۳ کارت (از جلو به عقب). هیچ چرخش خودکاری نیست؛
+       جای هر کارت از login.ts می‌آید و فاصله‌ها طوری‌اند که هیچ دو
+       کارتی هم‌پوشانی ندارند. -->
   <div class="trails">
     <div class="trail trail-right" aria-label="دسته‌های خودرویی">
       @for (cat of rightTrail; track cat.key; let i = $index) {
         <button
           type="button"
           class="trail-card"
+          [style.top.px]="trailTop('right', i)"
           [style.transform]="trailTransform('right', i)"
           [style.opacity]="trailOpacity('right', i)"
-          [style.--bolt-d]="boltDelay(i)"
           [attr.aria-label]="'دسته ' + cat.label"
         >
           <!-- قاب عکس — برش گرد + عکس + برچسب (داخل قاب می‌ماند) -->
@@ -35,12 +35,6 @@
             />
             <span class="trail-card-label">{{ cat.label }}</span>
           </span>
-          <!-- صاعقه روی کارت — با عمق (translateZ) روی سطح کارت شناور است -->
-          <svg class="trail-bolt" viewBox="0 0 24 48" aria-hidden="true">
-            <path d="M13 2 L4 28 H11 L8 46 L20 18 H12 Z" />
-          </svg>
-          <!-- فلش الکتریکی روی کارت — هم‌زمان با صاعقه همان کارت می‌درخشد -->
-          <span class="trail-flash" aria-hidden="true"></span>
         </button>
       }
     </div>
@@ -50,9 +44,9 @@
         <button
           type="button"
           class="trail-card"
+          [style.top.px]="trailTop('left', i)"
           [style.transform]="trailTransform('left', i)"
           [style.opacity]="trailOpacity('left', i)"
-          [style.--bolt-d]="boltDelay(i + 4)"
           [attr.aria-label]="'دسته ' + cat.label"
         >
           <span class="trail-card-media">
@@ -66,39 +60,44 @@
             />
             <span class="trail-card-label">{{ cat.label }}</span>
           </span>
-          <svg class="trail-bolt" viewBox="0 0 24 48" aria-hidden="true">
-            <path d="M13 2 L4 28 H11 L8 46 L20 18 H12 Z" />
-          </svg>
-          <span class="trail-flash" aria-hidden="true"></span>
         </button>
       }
     </div>
   </div>
 
-  <!-- کارت مرکزی لاگین — پارالاکس موس + لایه‌های عمق + هاله برقی -->
+  <!-- کارت مرکزی لاگین — شیشه‌ای با برش مورب + پارالاکس موس -->
   <div
     class="login-card-zone"
     (pointermove)="onPointerMove($event)"
     (pointerleave)="resetTilt()"
   >
     <div class="login-card" [style.transform]="cardTilt()">
-      <div class="login-card-layer login-logo">
-        <img
-          class="login-logo-img"
-          src="net-logo-car.webp"
-          alt="لوگوی سامانه نگهداری خودرو — نت"
-          draggable="false"
-        />
+      <div class="login-card-rim" aria-hidden="true"></div>
+      <div class="login-card-glass" aria-hidden="true"></div>
+      <div class="login-card-content">
+        <div class="login-logo">
+          <img
+            class="login-logo-img"
+            src="net-logo-car.webp"
+            alt="لوگوی سامانه نگهداری خودرو — نت"
+            draggable="false"
+          />
+        </div>
+
+        <h1 class="login-title">نت</h1>
+        <p class="login-tagline">سامانه نگهداری و تعمیرات خودرویی</p>
+
+        <button
+          class="login-enter"
+          type="button"
+          (click)="onSubmit()"
+          [disabled]="success()"
+        >ورود به نت خودرویی</button>
+
+        <p class="login-demo">
+          نسخه نمایشی — بدون نام کاربری و رمز عبور، با زدن دکمه وارد می‌شوید
+        </p>
       </div>
-
-      <h1 class="login-card-layer login-title">نت</h1>
-      <p class="login-card-layer login-tagline">سامانه نگهداری و تعمیرات خودرویی</p>
-
-      <button class="login-card-layer login-enter" type="button" (click)="onSubmit()">ورود به نت خودرویی</button>
-
-      <p class="login-card-layer login-demo">
-        نسخه نمایشی — بدون نام کاربری و رمز عبور، با زدن دکمه وارد می‌شوید
-      </p>
     </div>
   </div>
 </div>

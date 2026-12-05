@@ -1,0 +1,17 @@
+<!-- پس‌زمینه لاگین — «OTP Blue Glass» (ریل DggsAzGJYt8).
+     کانوس WebGL (Three.js) روی لایه CSS می‌نشیند؛ اگر WebGL بالا
+     نیامد، کانوس مخفی می‌ماند و لایه CSS همان صحنه را تقریبی می‌سازد.
+     سیل سبز موفقیت روی هر دو لایه می‌آید. -->
+<div class="otp" [class.otp-webgl]="webglOk" aria-hidden="true">
+  <div class="otp-css">
+    <div class="otp-css-rays"></div>
+    <div class="otp-css-ribbon otp-css-ribbon-1"></div>
+    <div class="otp-css-ribbon otp-css-ribbon-2"></div>
+    <div class="otp-css-ribbon otp-css-ribbon-3"></div>
+    <div class="otp-css-diamond"></div>
+    <div class="otp-css-glow otp-css-glow-a"></div>
+    <div class="otp-css-glow otp-css-glow-b"></div>
+  </div>
+  <canvas #gl class="otp-gl" [class.otp-gl-on]="webglOk"></canvas>
+  <div class="otp-flood" [class.otp-flood-on]="success"></div>
+</div>

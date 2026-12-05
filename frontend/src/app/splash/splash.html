@@ -1,4 +1,4 @@
-<!-- اسپلش لودینگ آبی — تونل نئونِ ریل DgfrlGsBIL7 + تصویر لوگوی خودرو (مدل ۶، راوند ۵۸) -->
+<!-- اسپلش لودینگ آبی — صحنه گاراژ + روشن‌شدن تدریجی لوگو از تاریکی (راوند ۶۲، دور سوم) -->
 <!-- کلیک/تپ روی هر جای آن ردش می‌کند؛ نقش دکمه هم دارد (Enter). -->
 <div
   class="splash"
@@ -14,32 +14,62 @@
   <div class="nebula nebula-b" aria-hidden="true"></div>
   <div class="nebula nebula-c" aria-hidden="true"></div>
 
-  <!-- موج نور — درست قبل از روشن‌شدن لوگو (~۳٫۳ ثانیه) می‌گذرد -->
-  <div class="sweep sweep-1" aria-hidden="true"></div>
+  <!-- صحنه گاراژ (۰ تا ~۶٫۴ ثانیه): در بالا می‌رود، چراغ‌ها روشن می‌شوند،
+       خودرو بیرون می‌آید، بعد همه‌چیز به تاریکی می‌رود -->
+  <div class="garage" aria-hidden="true">
+    <div class="garage-frame">
+      <!-- نورِ بیرونِ گاراژ که با باز شدن در می‌تابد -->
+      <div class="garage-light"></div>
 
-  <!-- شکاف نوریِ اول تونل — خط عمودی نازک فیروزه‌ای، بالای مرکز -->
-  <div class="slit" aria-hidden="true"></div>
+      <!-- خودرو — بیرون می‌آید (بزرگ‌تر + پایین‌تر)؛ پرتوها و هاله با اویند -->
+      <div class="garage-car-move">
+        @if (!carImgMissing()) {
+          <img
+            class="garage-car"
+            src="splash-car.webp"
+            alt=""
+            draggable="false"
+            (error)="carImgMissing.set(true)"
+          />
+        } @else {
+          <!-- پشتیبان: اگر فایل splash-car.webp نباشد، سیلوئتِ CSS خودرو -->
+          <svg class="garage-silhouette" viewBox="0 0 720 320" aria-hidden="true">
+            <path
+              d="M 38 262 L 44 214 Q 48 196 78 190 L 175 184 Q 235 118 305 104 Q 385 92 448 104 Q 525 116 585 162 L 655 176 Q 688 182 694 202 L 694 240 Q 690 262 664 262 Z"
+              fill="#0a1628"
+              stroke="rgba(103,232,249,0.55)"
+              stroke-width="2"
+            />
+            <polygon points="255,176 300,126 352,120 352,172" fill="rgba(125,211,252,0.10)" stroke="rgba(103,232,249,0.25)" stroke-width="1" />
+            <polygon points="368,120 430,122 490,142 545,166 368,172" fill="rgba(125,211,252,0.10)" stroke="rgba(103,232,249,0.25)" stroke-width="1" />
+            <circle cx="228" cy="262" r="36" fill="#050b1e" stroke="rgba(103,232,249,0.7)" stroke-width="2" />
+            <circle cx="600" cy="262" r="36" fill="#050b1e" stroke="rgba(103,232,249,0.7)" stroke-width="2" />
+            <circle cx="228" cy="262" r="14" fill="none" stroke="rgba(125,211,252,0.35)" stroke-width="2" />
+            <circle cx="600" cy="262" r="14" fill="none" stroke="rgba(125,211,252,0.35)" stroke-width="2" />
+            <ellipse cx="684" cy="206" rx="7" ry="4" fill="#e0f2fe" />
+            <ellipse cx="684" cy="206" rx="14" ry="8" fill="rgba(224,242,254,0.25)" />
+          </svg>
+        }
+        <!-- پرتوهای چراغ جلو + هاله نور روی کف -->
+        <div class="beam beam-left"></div>
+        <div class="beam beam-right"></div>
+        <div class="headlight-glow"></div>
+      </div>
 
-  <!-- تونل نئون: ۱۲ قاب مستطیلی هم‌مرکز که یکی‌یکی روشن می‌شوند +
-       نوارهای مورب کناری + خط‌های افقی کف -->
-  <div class="tunnel" aria-hidden="true">
-    @for (f of tunnelFrames; track f) {
-      <div class="tunnel-frame" [style.--i]="f"></div>
-    }
-    <div class="tunnel-strip tunnel-strip-left"></div>
-    <div class="tunnel-strip tunnel-strip-right"></div>
-    <div class="tunnel-floor tunnel-floor-1"></div>
-    <div class="tunnel-floor tunnel-floor-2"></div>
-    <div class="tunnel-floor tunnel-floor-3"></div>
+      <!-- درِ گاراژ — اول بسته است، ۱ تا ۲٫۲ ثانیه بالا می‌رود -->
+      <div class="garage-door-mask">
+        <div class="garage-door"></div>
+      </div>
+
+      <!-- قاب ورودی گاراژ — خط نور دور دهانه -->
+      <div class="garage-frame-edge"></div>
+    </div>
   </div>
 
-  <!-- مشکیِ خالصِ مکث پایانی — موقع محو شدن تونل بالا می‌آید -->
+  <!-- مشکیِ خالصِ مکث پایانی — با محو شدن گاراژ (۵٫۴ تا ۶٫۴ ثانیه) بالا می‌آید و می‌ماند -->
   <div class="blackout" aria-hidden="true"></div>
 
-  <!-- فلش سفیدِ لحظه روشن‌شدن لوگو (~۳٫۷۵ ثانیه) -->
-  <div class="flash" aria-hidden="true"></div>
-
-  <!-- جرقه‌های ریز دور لوگو — موقع تثبیت (۴٫۵ تا ~۷ ثانیه) چشمک می‌زنند -->
+  <!-- جرقه‌های ریز دور لوگو — موقع مکثِ پایانی (۹٫۸ تا ~۱۱٫۵ ثانیه) چشمک می‌زنند -->
   <div class="sparkles" aria-hidden="true">
     @for (s of sparkles; track s.id) {
       <span
@@ -51,13 +81,12 @@
     }
   </div>
 
-  <!-- صحنه مرکزی -->
+  <!-- صحنه مرکزی — لوگو که از تاریکی کم‌کم نور می‌گیرد -->
   <div class="stage">
     <div class="logo-zone">
-      <!-- قاب: تصویر لوگوی خودرو + «نت» (مدل ۶، انتخاب وحید) — از ثانیه
-           صفر به‌صورت سیلوئتِ تاریک دیده می‌شود، در ~۳٫۸ ثانیه «روشن»
-           می‌شود (بدون اسلاید/بزرگ‌شدن) و تا پایان اینترو تنها روی مشکی
-           می‌ماند. زیرنویس «سیستم نگهداری خودرو» داخل خود تصویر است. -->
+      <!-- تصویر لوگوی خودرو + «نت» (مدل ۶، انتخاب وحید) — از تاریکیِ بعد از
+           گاراژ (۶٫۴ ثانیه) کم‌کم نور می‌گیرد و تا پایان اینترو تنها روی
+           مشکی می‌ماند. زیرنویس «سیستم نگهداری خودرو» داخل خود تصویر است. -->
       <div class="logo-img-wrap">
         <img
           class="logo-img"
