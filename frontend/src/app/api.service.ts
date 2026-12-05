@@ -72,6 +72,18 @@ export interface ConfirmResult {
   message: string;
 }
 
+// جواب ثبت از راه فرم (راوند ۵۹) — همان دیکشنری قدم workflow:
+// ok، شماره رهگیری، پیام «مرحله بعدی»؛ و اگر درخواست تعمیراتی
+// تاییدیه در انتظار ساخت، needs_confirmation + summary آن.
+export interface FormResult {
+  ok: boolean;
+  tracking: string | null;
+  message: string;
+  needs_confirmation?: boolean;
+  confirmation_id?: string | null;
+  summary?: Record<string, unknown> | null;
+}
+
 export interface ModuleInfo {
   key: string;
   name: string;
@@ -192,5 +204,23 @@ export class ApiService {
   // تاریخچه کامل یک پلاک، برای مودال گاراژ
   getVehicleHistory(plate: string): Observable<VehicleHistory> {
     return this.http.get<VehicleHistory>(`${this.base}/vehicles/${encodeURIComponent(plate)}/history`);
+  }
+
+  // جزئیات یک رکورد با شماره رهگیری (راوند ۲۸)
+  getRecord(moduleKey: string, trackingId: string): Observable<{ module: string; name: string; record: Record<string, unknown> }> {
+    return this.http.get<{ module: string; name: string; record: Record<string, unknown> }>(
+      `${this.base}/records/${moduleKey}/${encodeURIComponent(trackingId)}`,
+    );
+  }
+
+  // --- تب «فرم‌ها» (راوند ۵۹) ---
+  // تاریخ امروز شمسی — فرم ارزیابی خالی یعنی همین تاریخ.
+  getToday(): Observable<{ today: string }> {
+    return this.http.get<{ today: string }>(`${this.base}/forms/today`);
+  }
+
+  // ثبت از راه فرم: همان قدم workflow که چت صدا می‌زند.
+  submitForm(endpoint: string, body: Record<string, unknown>): Observable<FormResult> {
+    return this.http.post<FormResult>(`${this.base}/forms/${endpoint}`, body);
   }
 }
