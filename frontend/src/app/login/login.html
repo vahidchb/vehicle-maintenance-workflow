@@ -1,0 +1,107 @@
+<!-- صفحه لاگین سه‌بعدی — ورودی اپ (راوند ۶۲).
+     کارت مرکزی + ۷ دسته‌بندی در حلقه سه‌بعدی دورش.
+     لاگین نمایشی است: هر نام کاربری و رمزی وارد می‌شود؛ احراز هویت
+     واقعی جدا وصل می‌شود. -->
+<div class="login" role="main">
+  <div class="login-bg" aria-hidden="true"></div>
+  <div class="login-floor" aria-hidden="true"></div>
+  <div class="login-orb login-orb-a" aria-hidden="true"></div>
+  <div class="login-orb login-orb-b" aria-hidden="true"></div>
+
+  <!-- حلقه سه‌بعدی ۷ دسته‌بندی — دور کارت لاگین، خودش می‌چرخد -->
+  <div
+    class="ring-zone"
+    (mouseenter)="pauseRing()"
+    (mouseleave)="resumeRing()"
+  >
+    <div class="ring" [style.transform]="ringRotation()">
+      @for (cat of categories; track cat.key; let i = $index) {
+        <button
+          type="button"
+          class="ring-card"
+          [class.active]="activeIndex() === i"
+          [style.transform]="cardTransform(i)"
+          (click)="selectCategory(i)"
+          [attr.aria-label]="'دسته ' + cat.label"
+        >
+          <!-- پشتیبان اگر عکس نبود: گرادیان آبی + آیکن (زیر عکس است) -->
+          <span class="ring-card-fallback" aria-hidden="true">{{ cat.icon }}</span>
+          <img
+            class="ring-card-img"
+            [src]="cat.image"
+            [alt]="cat.label"
+            (error)="onCategoryImageError($event)"
+            draggable="false"
+          />
+          <span class="ring-card-label">{{ cat.label }}</span>
+        </button>
+      }
+    </div>
+  </div>
+
+  <!-- کارت مرکزی لاگین — پارالاکس موس + لایه‌های عمق -->
+  <div
+    class="login-card-zone"
+    (pointermove)="onPointerMove($event)"
+    (pointerleave)="resetTilt()"
+  >
+    <div class="login-card" [style.transform]="cardTilt()">
+      <div class="login-card-layer login-logo">
+        <img
+          class="login-logo-img"
+          src="net-logo-car.webp"
+          alt="لوگوی سامانه نگهداری خودرو — نت"
+          draggable="false"
+        />
+      </div>
+
+      <h1 class="login-card-layer login-title">نت</h1>
+      <p class="login-card-layer login-tagline">سامانه نگهداری و تعمیرات خودرویی</p>
+
+      <form class="login-card-layer login-form" (ngSubmit)="onSubmit()">
+        <label class="login-field">
+          <span>نام کاربری</span>
+          <input
+            type="text"
+            name="username"
+            [(ngModel)]="username"
+            placeholder="نام کاربری"
+            autocomplete="username"
+          />
+        </label>
+        <label class="login-field">
+          <span>رمز عبور</span>
+          <input
+            type="password"
+            name="password"
+            [(ngModel)]="password"
+            placeholder="رمز عبور"
+            autocomplete="current-password"
+          />
+        </label>
+        <button class="login-enter" type="submit">ورود</button>
+      </form>
+
+      <p class="login-card-layer login-demo">
+        نسخه نمایشی — با هر نام کاربری و رمزی وارد می‌شوید
+      </p>
+    </div>
+  </div>
+
+  <!-- کنترل حلقه: فلش‌ها + نقطه‌ها -->
+  <div class="ring-controls">
+    <button type="button" class="ring-arrow" (click)="prevCategory()" aria-label="دسته قبلی">›</button>
+    <div class="ring-dots">
+      @for (cat of categories; track cat.key; let i = $index) {
+        <button
+          type="button"
+          class="ring-dot"
+          [class.active]="activeIndex() === i"
+          (click)="selectCategory(i)"
+          [attr.aria-label]="cat.label"
+        ></button>
+      }
+    </div>
+    <button type="button" class="ring-arrow" (click)="nextCategory()" aria-label="دسته بعدی">‹</button>
+  </div>
+</div>

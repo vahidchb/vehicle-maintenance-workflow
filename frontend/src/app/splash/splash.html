@@ -1,4 +1,4 @@
-<!-- اسپلش لودینگ آبی — قاب پایانی: تصویر لوگوی خودرو + «نت» (مدل ۶، راوند ۵۸) -->
+<!-- اسپلش لودینگ آبی — تونل نئونِ ریل DgfrlGsBIL7 + تصویر لوگوی خودرو (مدل ۶، راوند ۵۸) -->
 <!-- کلیک/تپ روی هر جای آن ردش می‌کند؛ نقش دکمه هم دارد (Enter). -->
 <div
   class="splash"
@@ -9,47 +9,44 @@
   tabindex="0"
   aria-label="رد کردن معرفی"
 >
-  <!-- هاله‌های نور آبی پس‌زمینه — سومی ابر مرکزی است که به سمت گوی جمع می‌شود -->
+  <!-- هاله‌های نور آبی پس‌زمینه -->
   <div class="nebula nebula-a" aria-hidden="true"></div>
   <div class="nebula nebula-b" aria-hidden="true"></div>
   <div class="nebula nebula-c" aria-hidden="true"></div>
 
-  <!-- موج نور که از چپ به راست می‌گذرد -->
+  <!-- موج نور — درست قبل از روشن‌شدن لوگو (~۳٫۳ ثانیه) می‌گذرد -->
   <div class="sweep sweep-1" aria-hidden="true"></div>
-  <div class="sweep sweep-2" aria-hidden="true"></div>
 
-  <!-- پرتوهای نور از پایین به سمت مرکز -->
-  <div class="beam beam-left" aria-hidden="true"></div>
-  <div class="beam beam-right" aria-hidden="true"></div>
+  <!-- شکاف نوریِ اول تونل — خط عمودی نازک فیروزه‌ای، بالای مرکز -->
+  <div class="slit" aria-hidden="true"></div>
 
-  <!-- ذره‌های نور که به سمت گوی مرکزی کشیده می‌شوند -->
-  <div class="particles" aria-hidden="true">
-    @for (p of particles; track p.id) {
-      <span
-        class="particle"
-        [style.left.%]="p.left"
-        [style.top.%]="p.top"
-        [style.width.px]="p.size"
-        [style.height.px]="p.size"
-        [style.animation-delay.s]="p.delay"
-        [style.animation-duration.s]="p.dur"
-        [style.--dx]="p.dx"
-        [style.--dy]="p.dy"
-      ></span>
+  <!-- تونل نئون: ۱۲ قاب مستطیلی هم‌مرکز که یکی‌یکی روشن می‌شوند +
+       نوارهای مورب کناری + خط‌های افقی کف -->
+  <div class="tunnel" aria-hidden="true">
+    @for (f of tunnelFrames; track f) {
+      <div class="tunnel-frame" [style.--i]="f"></div>
     }
+    <div class="tunnel-strip tunnel-strip-left"></div>
+    <div class="tunnel-strip tunnel-strip-right"></div>
+    <div class="tunnel-floor tunnel-floor-1"></div>
+    <div class="tunnel-floor tunnel-floor-2"></div>
+    <div class="tunnel-floor tunnel-floor-3"></div>
   </div>
 
-  <!-- ذره‌های انفجار — لحظه روشن‌شدن گوی، شعاعی به بیرون می‌پاشند -->
-  <div class="burst" aria-hidden="true">
-    @for (p of burstParticles; track p.id) {
+  <!-- مشکیِ خالصِ مکث پایانی — موقع محو شدن تونل بالا می‌آید -->
+  <div class="blackout" aria-hidden="true"></div>
+
+  <!-- فلش سفیدِ لحظه روشن‌شدن لوگو (~۳٫۷۵ ثانیه) -->
+  <div class="flash" aria-hidden="true"></div>
+
+  <!-- جرقه‌های ریز دور لوگو — موقع تثبیت (۴٫۵ تا ~۷ ثانیه) چشمک می‌زنند -->
+  <div class="sparkles" aria-hidden="true">
+    @for (s of sparkles; track s.id) {
       <span
-        class="burst-particle"
-        [style.width.px]="p.size"
-        [style.height.px]="p.size"
-        [style.animation-delay.s]="p.delay"
-        [style.animation-duration.s]="p.dur"
-        [style.--bx]="p.bx"
-        [style.--by]="p.by"
+        class="sparkle"
+        [style.left.%]="s.left"
+        [style.top.%]="s.top"
+        [style.--d]="s.delay"
       ></span>
     }
   </div>
@@ -57,28 +54,10 @@
   <!-- صحنه مرکزی -->
   <div class="stage">
     <div class="logo-zone">
-      <!-- گوی سفیدِ داغ — انرژی اول اینجا جمع می‌شود، بعد حلقه و لوگو می‌آیند -->
-      <div class="core" aria-hidden="true"></div>
-      <!-- حلقه‌ای که دور لوگو کشیده می‌شود — ضخیم و فیروزه‌ای، مثل فریم پایانی ریل -->
-      <div class="ring-wrap" aria-hidden="true">
-        <svg class="ring" viewBox="0 0 200 200">
-          <defs>
-            <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#a5f3fc" />
-              <stop offset="0.5" stop-color="#22d3ee" />
-              <stop offset="1" stop-color="#0284c7" />
-            </linearGradient>
-          </defs>
-          <circle class="ring-track" cx="100" cy="100" r="88" />
-          <circle class="ring-draw" cx="100" cy="100" r="88" />
-        </svg>
-        <div class="flare"></div>
-      </div>
-
-      <!-- قاب پایانی: تصویر لوگوی خودرو + «نت» (مدل ۶، انتخاب وحید) —
-           در فاز فرود (۱٫۶۵ ثانیه) با محو و بزرگ‌شدن ظاهر می‌شود و جای
-           «نت» سه‌بعدی CSS را می‌گیرد؛ زیرنویس «سیستم نگهداری خودرو»
-           خودش داخل تصویر است، پس زیرنویس جداگانه حذف شد -->
+      <!-- قاب: تصویر لوگوی خودرو + «نت» (مدل ۶، انتخاب وحید) — از ثانیه
+           صفر به‌صورت سیلوئتِ تاریک دیده می‌شود، در ~۳٫۸ ثانیه «روشن»
+           می‌شود (بدون اسلاید/بزرگ‌شدن) و تا پایان اینترو تنها روی مشکی
+           می‌ماند. زیرنویس «سیستم نگهداری خودرو» داخل خود تصویر است. -->
       <div class="logo-img-wrap">
         <img
           class="logo-img"

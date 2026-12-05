@@ -1,0 +1,179 @@
+/* صفحه خوش‌آمد (راوند ۶۱) — بوت اپ روی این صفحه است.
+   تم آبی سامانه (سرمه‌ای #0a1628، آبی برقی #2563eb، آبی روشن #38bdf8،
+   فیروزه‌ای #22d3ee، سفید) — یکدست با اسپلش و بقیه اپ. لوگوی خودرو
+   وسط است، زیرش «نت» + «سامانه نگهداری و تعمیرات خودرویی»، بعد سه
+   نشان اعتماد آبی (سپر/قفل/تیک) و دکمه «ورود به نت خودرویی» که
+   انیمیشن اسپلش را پخش می‌کند. */
+
+:host {
+  position: fixed;
+  inset: 0;
+  z-index: 1001; /* بالاتر از اسپلش (۱۰۰۰) — خوش‌آمد اول می‌آید */
+  display: block;
+}
+
+.welcome {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  /* سرمه‌ای عمیق + وینیت، مثل پس‌زمینه اسپلش */
+  background:
+    radial-gradient(720px 460px at 50% 42%, rgba(30, 64, 175, 0.5), transparent 70%),
+    radial-gradient(900px 620px at 50% 115%, rgba(8, 47, 73, 0.9), transparent 70%),
+    linear-gradient(180deg, #04081a 0%, #071233 55%, #050b1e 100%);
+}
+
+/* هاله ملایم پشت کارت — نفس آرام */
+.welcome-glow {
+  position: absolute;
+  width: 46vmax;
+  height: 46vmax;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.28), rgba(29, 78, 216, 0.12) 55%, transparent 70%);
+  filter: blur(60px);
+  pointer-events: none;
+  animation: welcome-glow 4.5s ease-in-out infinite alternate;
+}
+
+@keyframes welcome-glow {
+  from { opacity: 0.55; transform: translate(-50%, -50%) scale(0.96); }
+  to { opacity: 0.9; transform: translate(-50%, -50%) scale(1.05); }
+}
+
+.welcome-card {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 680px;
+  width: 100%;
+  padding: 32px 28px 28px;
+  border-radius: 20px;
+  border: 1px solid rgba(125, 211, 252, 0.18);
+  background: rgba(16, 31, 56, 0.55);
+  backdrop-filter: blur(14px);
+  box-shadow:
+    0 0 40px rgba(56, 189, 248, 0.18),
+    0 18px 48px rgba(2, 10, 30, 0.55);
+  animation: welcome-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes welcome-in {
+  from { opacity: 0; transform: translateY(18px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* لوگوی خودرو — همان فایل اسپلش */
+.welcome-logo-img {
+  display: block;
+  width: min(560px, 82vw);
+  height: auto;
+  border-radius: 14px;
+  border: 1px solid rgba(125, 211, 252, 0.18);
+  filter: drop-shadow(0 0 24px rgba(56, 189, 248, 0.35))
+    drop-shadow(0 14px 42px rgba(2, 10, 30, 0.6));
+}
+
+.welcome-title {
+  margin: 20px 0 0;
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #f5f5f7;
+  /* گرادیان آبیِ برند، مثل عنوان‌های اپ */
+  background: linear-gradient(135deg, #7dd3fc, #38bdf8 45%, #2563eb);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.welcome-tagline {
+  margin: 8px 0 0;
+  font-size: 15px;
+  color: #bfdbfe;
+}
+
+/* نشان‌های اعتماد — سه دایره آبی با آیکن خطی */
+.trust-marks {
+  display: flex;
+  gap: 14px;
+  margin-top: 22px;
+}
+
+.trust-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(37, 99, 235, 0.16);
+  color: #7dd3fc;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.22);
+}
+
+.trust-mark svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* دکمه ورود — تنها دکمه صفحه */
+.welcome-enter {
+  margin-top: 26px;
+  padding: 14px 44px;
+  border: none;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  color: #fff;
+  cursor: pointer;
+  background: linear-gradient(135deg, #38bdf8, #2563eb);
+  box-shadow:
+    0 0 24px rgba(56, 189, 248, 0.45),
+    0 8px 24px rgba(2, 10, 30, 0.5);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+.welcome-enter:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.1);
+  box-shadow:
+    0 0 32px rgba(56, 189, 248, 0.6),
+    0 12px 28px rgba(2, 10, 30, 0.55);
+}
+
+.welcome-enter:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.welcome-enter:focus-visible {
+  outline: 2px solid #7dd3fc;
+  outline-offset: 3px;
+}
+
+.welcome-hint {
+  margin: 16px 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+/* ---------- حرکت کمتر (دسترس‌پذیری) ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .welcome *,
+  .welcome *::before,
+  .welcome *::after {
+    animation-duration: 0.01s !important;
+    animation-delay: 0s !important;
+  }
+}
