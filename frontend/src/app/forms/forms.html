@@ -1,0 +1,483 @@
+<section class="card forms-card">
+  <header>
+    <h1>فرم‌ها</h1>
+    <p class="subtitle">اول موضوع را انتخاب کن؛ گریدش را ببین؛ از گرید «ثبت جدید» را بزن. ثبت از فرم، همان قدم چت است — با همان اعتبارسنجی و شماره رهگیری.</p>
+  </header>
+
+  @if (!selectedTopic()) {
+    <!-- لیست اسم موضوع‌ها — اول فقط همین دیده می‌شود -->
+    <div class="topic-list">
+      @for (t of topics; track t.id) {
+        <button type="button" class="topic-row" (click)="openTopic(t)">
+          <span class="topic-step">{{ t.step }}</span>
+          <span class="topic-main">
+            <span class="topic-title"><span class="topic-dot" aria-hidden="true"></span>{{ t.title }}</span>
+            <span class="topic-desc">{{ t.desc }}</span>
+          </span>
+          <span class="topic-count">{{ countFor(t.moduleKey) }} رکورد</span>
+          <span class="topic-arrow">‹</span>
+        </button>
+      }
+    </div>
+  } @else {
+    <div class="topic-head">
+      <button type="button" class="btn-ghost btn-small" (click)="backToList()">‹ همه موضوع‌ها</button>
+      <div class="topic-head-text">
+        <h2>{{ selectedTopic()!.title }}</h2>
+        <p class="topic-desc">{{ selectedTopic()!.desc }}</p>
+      </div>
+    </div>
+
+    @if (!showForm()) {
+      <!-- گرید همان موضوع + «ثبت جدید» -->
+      @if (selectedTopic()!.form) {
+        <button type="button" class="btn-new" (click)="openForm()">+ {{ selectedTopic()!.actionLabel }}</button>
+      } @else {
+        <p class="muted small">ردیف‌های بانک خرابی با ثبت خرابی ساخته می‌شوند؛ اینجا فقط برای دیدن است.</p>
+      }
+
+      @if (gridLoading()) {
+        <p class="muted">در حال بارگذاری…</p>
+      } @else if (gridError()) {
+        <p class="error">{{ gridError() }}</p>
+      } @else if (records().length === 0) {
+        <div class="empty-state">
+          <div class="empty-icon">📋</div>
+          <p class="empty-title">هنوز رکوردی ثبت نشده است</p>
+          <p>با دکمه «{{ selectedTopic()!.actionLabel }}» اولین رکورد را ثبت کن.</p>
+        </div>
+      } @else {
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                @for (col of columns(); track col.key) {
+                  <th>{{ col.label }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (rec of records(); track rec['tracking'] ?? rec['code']) {
+                <tr (click)="selectRecord(rec)" [class.selected]="selectedRecord() === rec">
+                  @for (col of columns(); track col.key) {
+                    <td>
+                      @if (col.key === 'tracking' || col.key === 'code') {
+                        <span class="tracking">{{ rec[col.key] }}</span>
+                      } @else if (col.key === 'status' || col.key === 'severity') {
+                        <span [class]="statusClass(rec[col.key])">{{ rec[col.key] }}</span>
+                      } @else {
+                        {{ rec[col.key] }}
+                      }
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="garage-pagination">
+          <span class="garage-count">صفحه {{ gridPage() }} از {{ gridTotalPages() }} — {{ gridTotal() }} رکورد</span>
+          @if (gridTotalPages() > 1) {
+            <div class="garage-pages">
+              <button type="button" (click)="setGridPage(gridPage() - 1)" [disabled]="gridPage() === 1">قبلی</button>
+              @for (p of gridPageNumbers(); track p) {
+                <button type="button" (click)="setGridPage(p)" [class.active]="p === gridPage()">{{ p }}</button>
+              }
+              <button type="button" (click)="setGridPage(gridPage() + 1)" [disabled]="gridPage() === gridTotalPages()">بعدی</button>
+            </div>
+          }
+        </div>
+      }
+
+      @if (selectedRecord()) {
+        <div class="detail">
+          <div class="detail-head">
+            <div class="detail-title"><h2>جزئیات {{ selectedRecord()!['tracking'] ?? selectedRecord()!['code'] }}</h2></div>
+            <button type="button" class="close" (click)="closeDetail()">✕</button>
+          </div>
+          <dl>
+            @for (entry of detailEntries(); track entry.label) {
+              <div class="detail-row">
+                <dt>{{ entry.label }}</dt>
+                <dd>{{ entry.value }}</dd>
+              </div>
+            }
+          </dl>
+        </div>
+      }
+
+      <!-- کار روی حکم کار — زیر گرید حکم کارها -->
+      @if (selectedTopic()!.id === 'work-order') {
+        <div class="wo-panel">
+          <h3>کار روی حکم کار</h3>
+          <p class="hint">تعمیرکار و قطعه اضافه کن، هزینه را ببین، حکم کار را ببند یا لغو کن.</p>
+          <div class="form-row">
+            <label class="field">شماره رهگیری حکم کار
+              <input [(ngModel)]="woPanel.woId" placeholder="مثال: WO-001" />
+            </label>
+            <button type="button" class="btn-ghost" (click)="loadWorkOrder()">بارگذاری</button>
+          </div>
+          @if (woLoaded()) {
+            <div class="lookup-card">
+              حکم کار <b>{{ woLoaded()!['tracking'] }}</b> — وضعیت {{ woLoaded()!['status'] }} — تعمیرگاه {{ woLoaded()!['shop'] }} — درخواست {{ woLoaded()!['request_id'] }}
+            </div>
+            <div class="form-grid">
+              <label class="field">تعمیرکار (نام یا کد پرسنلی)
+                <input [(ngModel)]="woPanel.mechanic" placeholder="مثال: PER-001" />
+              </label>
+              <label class="field">ساعت عادی
+                <input type="number" min="0" step="0.5" [(ngModel)]="woPanel.hoursNormal" />
+              </label>
+              <label class="field">ساعت اضافه‌کاری
+                <input type="number" min="0" step="0.5" [(ngModel)]="woPanel.hoursOvertime" />
+              </label>
+            </div>
+            <button type="button" class="btn-primary" (click)="submitWoMechanic()" [disabled]="formBusy()">اضافه‌کردن تعمیرکار</button>
+            <div class="form-grid">
+              <label class="field">نام قطعه
+                <input [(ngModel)]="woPanel.partName" placeholder="مثال: لنت ترمز" />
+              </label>
+              <label class="field">تعداد
+                <input type="number" min="0" step="1" [(ngModel)]="woPanel.partQty" />
+              </label>
+              <label class="field">قیمت واحد
+                <input type="number" min="0" step="1000" [(ngModel)]="woPanel.partPrice" />
+              </label>
+            </div>
+            <button type="button" class="btn-primary" (click)="submitWoPart()" [disabled]="formBusy()">اضافه‌کردن قطعه</button>
+            <div class="form-grid">
+              <label class="field">تاریخ پایان (شمسی — خالی = امروز)
+                <input [(ngModel)]="woPanel.endDate" [placeholder]="today()" />
+              </label>
+              <label class="field">دلیل لغو
+                <input [(ngModel)]="woPanel.cancelReason" placeholder="فقط برای لغو" />
+              </label>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn-primary" (click)="submitWoComplete()" [disabled]="formBusy()">بستن حکم کار</button>
+              <button type="button" class="btn-ghost" (click)="submitWoCancel()" [disabled]="formBusy()">لغو حکم کار</button>
+              <button type="button" class="btn-ghost" (click)="submitWoCost()" [disabled]="formBusy()">نمایش هزینه</button>
+            </div>
+            @if (woCost()) {
+              <pre class="cost-box">{{ woCost() }}</pre>
+            }
+          }
+          @if (formResult()) {
+            <div class="result" [class.ok]="formResult()!.ok" [class.err]="!formResult()!.ok">
+              <pre>{{ formResult()!.message }}</pre>
+            </div>
+          }
+        </div>
+      }
+    } @else {
+      <!-- فرم همان موضوع -->
+      <div class="form-view">
+        @if (selectedTopic()!.form === 'equipment') {
+          <div class="form-grid">
+            <label class="field">پلاک
+              <input [(ngModel)]="eq.plate" placeholder="مثال: 12ب345 ایران 11" />
+            </label>
+            <label class="field">نام خودرو
+              <input [(ngModel)]="eq.name" placeholder="مثال: پژو پارس" />
+            </label>
+            <label class="field">نوع
+              <input [(ngModel)]="eq.kind" placeholder="مثال: سواری" />
+            </label>
+            <label class="field">یگان
+              <input [(ngModel)]="eq.unit" placeholder="مثال: یگان کاشان" />
+            </label>
+          </div>
+          <p class="hint">پلاک را هرطور بنویس — «ایران ۱۱» یعنی کد استان؛ ارقام فارسی و خط‌تیره جاافتاده هم فهمیده می‌شود. یگان اجباری است.</p>
+          <button type="button" class="btn-primary" (click)="submitEquipment()" [disabled]="formBusy()">ثبت تجهیز</button>
+        }
+
+        @if (selectedTopic()!.form === 'evaluation') {
+          <div class="form-grid">
+            <label class="field">پلاک
+              <input [(ngModel)]="ev.plate" placeholder="مثال: 11ب123 ایران 15" />
+            </label>
+          </div>
+          <button type="button" class="btn-ghost" (click)="loadHistory(ev.plate)" [disabled]="historyLoading()">بارگذاری خودرو</button>
+          @if (historyLoading()) {
+            <p class="muted small">در حال بارگذاری…</p>
+          }
+          @if (historyError()) {
+            <p class="error small">{{ historyError() }}</p>
+          }
+          @if (history()) {
+            <div class="lookup-card">
+              خودرو: <b>{{ history()!.vehicle['name'] }}</b> — پلاک {{ history()!.vehicle['plate'] }} — یگان {{ history()!.vehicle['unit_name'] }}
+            </div>
+          }
+          <div class="form-grid">
+            <label class="field">زیرمجموعه (اختیاری)
+              <input [(ngModel)]="ev.subsystem" placeholder="مثال: موتور" />
+            </label>
+            <label class="field">خلاصه ارزیابی
+              <input [(ngModel)]="ev.summary" placeholder="خلاصه بازدید" />
+            </label>
+            <label class="field">تاریخ شمسی (خالی = امروز {{ today() }})
+              <input [(ngModel)]="ev.date" [placeholder]="today()" />
+            </label>
+          </div>
+          <p class="hint">ارزیابی همان بازدید است؛ ثبت‌کننده «شما» است.</p>
+          <button type="button" class="btn-primary" (click)="submitEvaluation()" [disabled]="formBusy()">ثبت ارزیابی</button>
+        }
+
+        @if (selectedTopic()!.form === 'fault') {
+          <div class="form-grid">
+            <label class="field">پلاک
+              <input [(ngModel)]="flt.plate" placeholder="مثال: 11ب123 ایران 15" />
+            </label>
+          </div>
+          <button type="button" class="btn-ghost" (click)="loadHistory(flt.plate)" [disabled]="historyLoading()">بارگذاری آخرین ارزیابی</button>
+          @if (historyLoading()) {
+            <p class="muted small">در حال بارگذاری…</p>
+          }
+          @if (historyError()) {
+            <p class="error small">{{ historyError() }}</p>
+          }
+          @if (latestEvaluation()) {
+            <div class="lookup-card">
+              آخرین ارزیابی: <b>{{ latestEvaluation()!['tracking'] }}</b> — زیرمجموعه {{ latestEvaluation()!['subsystem'] || '—' }} — {{ latestEvaluation()!['summary'] }} — آمادگی {{ latestEvaluation()!['readiness'] }}٪ · {{ latestEvaluation()!['status'] }}
+            </div>
+          }
+          <div class="form-grid">
+            <label class="field">شرح خرابی
+              <input [(ngModel)]="flt.description" placeholder="مثال: خرابی سیلندر" />
+            </label>
+            <label class="field">زیرمجموعه (اختیاری — پیش‌فرض زیرمجموعه ارزیابی)
+              <input [(ngModel)]="flt.subsystem" [placeholder]="latestEvaluation()?.['subsystem'] ? str(latestEvaluation()!['subsystem']) : 'مثال: موتور'" />
+            </label>
+            <label class="field">دسته خرابی
+              <select [(ngModel)]="flt.severity">
+                <option value="عملیاتی">عملیاتی</option>
+                <option value="عملیاتی مشروط">عملیاتی مشروط</option>
+                <option value="غیر عملیاتی">غیر عملیاتی</option>
+              </select>
+            </label>
+            <label class="field">تاثیر روی آمادگی (۰ تا ۱۰۰)
+              <input type="number" min="0" max="100" [(ngModel)]="flt.impact" />
+            </label>
+          </div>
+          <p class="hint">راهنمای تاثیر: حیاتی ۴۰–۷۰، مهم ۲۰–۴۰، کم‌اهمیت ۱–۱۰. اگر خرابی در بانک باشد، دسته و تاثیر بانک می‌برد. خرابی فقط روی آخرین ارزیابی ثبت می‌شود.</p>
+          <button type="button" class="btn-primary" (click)="submitFault()" [disabled]="formBusy()">ثبت خرابی</button>
+        }
+
+        @if (selectedTopic()!.form === 'repair-request') {
+          <div class="form-grid">
+            <label class="field">پلاک
+              <input [(ngModel)]="req.plate" placeholder="مثال: 11ب123 ایران 15" />
+            </label>
+          </div>
+          <button type="button" class="btn-ghost" (click)="loadHistory(req.plate)" [disabled]="historyLoading()">بارگذاری خرابی‌های باز</button>
+          @if (historyLoading()) {
+            <p class="muted small">در حال بارگذاری…</p>
+          }
+          @if (historyError()) {
+            <p class="error small">{{ historyError() }}</p>
+          }
+          @if (latestEvaluation()) {
+            <div class="lookup-card">
+              آخرین ارزیابی: <b>{{ latestEvaluation()!['tracking'] }}</b> — {{ latestEvaluation()!['summary'] }}
+            </div>
+            @if (openFaults().length === 0) {
+              <p class="muted small">این ارزیابی خرابی بازی برای درخواست ندارد؛ اول یک خرابی ثبت کن یا درخواست قبلی را تایید کن.</p>
+            } @else {
+              <div class="check-list">
+                @for (f of openFaults(); track f['tracking']) {
+                  <label class="check-row">
+                    <input type="checkbox" [(ngModel)]="req.checked[str(f['tracking'])]" />
+                    <span>{{ f['tracking'] }} — {{ f['description'] }} ({{ f['severity'] }})</span>
+                  </label>
+                }
+              </div>
+            }
+          }
+          <button type="button" class="btn-primary" (click)="submitRepairRequest()" [disabled]="formBusy() || openFaults().length === 0">آماده‌کردن درخواست</button>
+
+          @if (pending()) {
+            <div class="confirm-card">
+              <h3>تایید درخواست تعمیراتی</h3>
+              @if (pending()!.inspection) {
+                <p>ارزیابی {{ pending()!.inspection!.tracking }} — زیرمجموعه {{ pending()!.inspection!.subsystem || '—' }} — {{ pending()!.inspection!.summary }}</p>
+              }
+              <p>تجهیز: {{ pending()!.equipment }} (پلاک {{ pending()!.plate }})</p>
+              <ul>
+                @for (f of pending()!.faults; track f.tracking) {
+                  <li>{{ f.tracking }} — {{ f.description }}</li>
+                }
+              </ul>
+              <div class="btn-row">
+                <button type="button" class="btn-primary" (click)="confirmPending(true)" [disabled]="confirming()">تایید و ثبت درخواست</button>
+                <button type="button" class="btn-ghost" (click)="confirmPending(false)" [disabled]="confirming()">رد</button>
+              </div>
+            </div>
+          }
+        }
+
+        @if (selectedTopic()!.form === 'approve') {
+          <div class="form-grid">
+            <label class="field">پلاک (برای دیدن درخواست‌های در انتظار)
+              <input [(ngModel)]="appr.plate" placeholder="مثال: 11ب123 ایران 15" />
+            </label>
+          </div>
+          <button type="button" class="btn-ghost" (click)="loadHistory(appr.plate)" [disabled]="historyLoading()">بارگذاری درخواست‌ها</button>
+          @if (historyError()) {
+            <p class="error small">{{ historyError() }}</p>
+          }
+          @if (pendingRequests().length > 0) {
+            <div class="check-list">
+              @for (r of pendingRequests(); track r['tracking']) {
+                <button type="button" class="req-pick" (click)="appr.requestId = str(r['tracking'])">
+                  {{ r['tracking'] }} — ارزیابی {{ r['evaluation_id'] }} — {{ r['date'] }}
+                </button>
+              }
+            </div>
+          }
+          <div class="form-grid">
+            <label class="field">شماره رهگیری درخواست
+              <input [(ngModel)]="appr.requestId" placeholder="مثال: REQ-001" />
+            </label>
+            <label class="field">دلیل رد (فقط برای رد)
+              <input [(ngModel)]="appr.reason" placeholder="اختیاری" />
+            </label>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn-primary" (click)="submitApprove(true)" [disabled]="formBusy()">تایید درخواست</button>
+            <button type="button" class="btn-ghost" (click)="submitApprove(false)" [disabled]="formBusy()">رد درخواست</button>
+          </div>
+        }
+
+        @if (selectedTopic()!.form === 'work-order') {
+          <div class="form-grid">
+            <label class="field">پلاک (برای دیدن درخواست‌های تاییدشده)
+              <input [(ngModel)]="wo.plate" placeholder="مثال: 11ب123 ایران 15" />
+            </label>
+          </div>
+          <button type="button" class="btn-ghost" (click)="loadHistory(wo.plate)" [disabled]="historyLoading()">بارگذاری درخواست‌های تاییدشده</button>
+          @if (historyError()) {
+            <p class="error small">{{ historyError() }}</p>
+          }
+          @if (approvedRequests().length > 0) {
+            <div class="check-list">
+              @for (r of approvedRequests(); track r['tracking']) {
+                <button type="button" class="req-pick" (click)="wo.requestId = str(r['tracking'])">
+                  {{ r['tracking'] }} — ارزیابی {{ r['evaluation_id'] }} — {{ r['date'] }}
+                </button>
+              }
+            </div>
+          }
+          <div class="form-grid">
+            <label class="field">شماره رهگیری درخواست (تاییدشده)
+              <input [(ngModel)]="wo.requestId" placeholder="مثال: REQ-001" />
+            </label>
+            <label class="field">تعمیرگاه
+              <input [(ngModel)]="wo.garage" placeholder="مثال: تعمیرگاه مرکزی" />
+            </label>
+            <label class="field">تاریخ (خالی = امروز {{ today() }})
+              <input [(ngModel)]="wo.date" [placeholder]="today()" />
+            </label>
+          </div>
+          <p class="hint">اگر تعمیرگاه نباشد، با حداقل اطلاعات ساخته می‌شود؛ مشخصاتش را بعداً کامل کن. تعمیرکار و قطعه را بعد از ثبت، از «کار روی حکم کار» زیر گرید اضافه کن.</p>
+          <button type="button" class="btn-primary" (click)="submitWorkOrder()" [disabled]="formBusy()">ثبت حکم کار</button>
+        }
+
+        @if (selectedTopic()!.form === 'unit') {
+          <div class="form-grid">
+            <label class="field">نام یگان
+              <input [(ngModel)]="unit.name" placeholder="مثال: یگان کاشان" />
+            </label>
+            <label class="field">کد (اختیاری — خالی یعنی خودکار)
+              <input [(ngModel)]="unit.code" placeholder="مثال: U-12" />
+            </label>
+          </div>
+          <button type="button" class="btn-primary" (click)="submitUnit()" [disabled]="formBusy()">ثبت یگان</button>
+        }
+
+        @if (selectedTopic()!.form === 'garage') {
+          <div class="form-grid">
+            <label class="field">نام تعمیرگاه
+              <input [(ngModel)]="garage.name" placeholder="مثال: تعمیرگاه مرکزی" />
+            </label>
+            <label class="field">شهر
+              <input [(ngModel)]="garage.city" placeholder="مثال: کاشان" />
+            </label>
+            <label class="field">استان
+              <input [(ngModel)]="garage.province" placeholder="مثال: اصفهان" />
+            </label>
+            <label class="field">یگان
+              <input [(ngModel)]="garage.unit" placeholder="مثال: یگان کاشان" />
+            </label>
+            <label class="field">مدیر
+              <input [(ngModel)]="garage.managerName" placeholder="نام مدیر" />
+            </label>
+            <label class="field">تلفن مدیر
+              <input [(ngModel)]="garage.managerPhone" placeholder="مثال: 09123456789" />
+            </label>
+          </div>
+          <button type="button" class="btn-primary" (click)="submitGarage()" [disabled]="formBusy()">ثبت تعمیرگاه</button>
+          <div class="sub-form">
+            <h3>افزودن تعمیرکار به تعمیرگاه</h3>
+            <div class="form-grid">
+              <label class="field">تعمیرگاه (نام یا شماره رهگیری)
+                <input [(ngModel)]="garage.mechGarage" placeholder="مثال: GRG-001" />
+              </label>
+              <label class="field">پرسنل (نام یا کد پرسنلی)
+                <input [(ngModel)]="garage.mechPersonnel" placeholder="مثال: PER-001" />
+              </label>
+            </div>
+            <button type="button" class="btn-ghost" (click)="submitAssignMechanic()" [disabled]="formBusy()">اضافه‌کردن تعمیرکار</button>
+          </div>
+        }
+
+        @if (selectedTopic()!.form === 'personnel') {
+          <div class="form-grid">
+            <label class="field">نام
+              <input [(ngModel)]="personnel.firstName" placeholder="مثال: علی" />
+            </label>
+            <label class="field">نام خانوادگی
+              <input [(ngModel)]="personnel.lastName" placeholder="مثال: رضایی" />
+            </label>
+            <label class="field">کد ملی
+              <input [(ngModel)]="personnel.nationalId" placeholder="مثال: 0012345678" />
+            </label>
+            <label class="field">موبایل
+              <input [(ngModel)]="personnel.phone" placeholder="مثال: 09123456789" />
+            </label>
+            <label class="field">یگان
+              <input [(ngModel)]="personnel.unit" placeholder="مثال: یگان کاشان" />
+            </label>
+            <label class="field">سمت
+              <input [(ngModel)]="personnel.role" placeholder="مثال: تعمیرکار" />
+            </label>
+            <label class="field">تخصص
+              <input [(ngModel)]="personnel.specialty" placeholder="مثال: موتور" />
+            </label>
+            <label class="field">نرخ ساعت عادی
+              <input type="number" min="0" step="1000" [(ngModel)]="personnel.hourlyRate" />
+            </label>
+            <label class="field">نرخ اضافه‌کاری
+              <input type="number" min="0" step="1000" [(ngModel)]="personnel.overtimeRate" />
+            </label>
+            <label class="field">تاریخ شروع (شمسی)
+              <input [(ngModel)]="personnel.startDate" placeholder="مثال: 1405/01/01" />
+            </label>
+          </div>
+          <button type="button" class="btn-primary" (click)="submitPersonnel()" [disabled]="formBusy()">ثبت پرسنل</button>
+        }
+
+        @if (formResult()) {
+          <div class="result" [class.ok]="formResult()!.ok" [class.err]="!formResult()!.ok">
+            <pre>{{ formResult()!.message }}</pre>
+            @if (formResult()!.tracking) {
+              <p>شماره رهگیری: <b>{{ formResult()!.tracking }}</b></p>
+            }
+          </div>
+        }
+
+        <button type="button" class="btn-ghost" (click)="closeForm()">بازگشت به گرید</button>
+      </div>
+    }
+  }
+</section>

@@ -23,7 +23,15 @@ from maintenance.chat import SYSTEM_PROMPT, chat_one_turn
 from maintenance.dates import today_shamsi
 from maintenance.memory import count_messages_tokens
 from maintenance.seed import seed_demo_data
-from maintenance.workflow import WORKFLOW_STAGES, confirm_repair_request_step
+from maintenance.workflow import (
+    WORKFLOW_STAGES, add_mechanic_to_work_order_step,
+    add_part_to_work_order_step, approve_request_step,
+    assign_mechanic_to_garage_step, cancel_work_order_step,
+    complete_work_order_step, confirm_repair_request_step,
+    register_evaluation_step, register_equipment_step, register_fault_step,
+    register_repair_request_step, register_work_order_step,
+    reject_request_step, work_order_cost_step,
+)
 
 
 @asynccontextmanager
@@ -169,7 +177,9 @@ def chat(req: ChatRequest):
     memory = session_memory.load_session(session_id)
     # اگر بحث درباره یک پلاک مشخص است، بلوک کانتکس همان خودرو هم
     # به system prompt اضافه می‌شود (vehicle_context) — فقط همین دور.
-    plate = tool_select.detect_plate(req.message) or memory["active_plate"]
+    # حل پلاک چسبنده است (راوند ۴۸): پیام آخر، بعد پلاک فعال سشن،
+    # بعد شماره رهگیری، بعد آخرین پلاک تاریخچه.
+    plate = tool_select.resolve_plate_from_memory(memory, req.message)
     prompt = vehicle_context.system_prompt_for_plate(SYSTEM_PROMPT, plate)
     messages, included = session_memory.build_context(prompt, memory, req.message)
 
@@ -436,3 +446,253 @@ def record_detail(module_key: str, tracking_id: str):
     if record is None:
         raise HTTPException(status_code=404, detail=f"رکوردی با شماره {tracking_id} پیدا نشد.")
     return {"module": module["key"], "name": module["name"], "record": record}
+
+
+# --- تب «فرم‌ها» (راوند ۵۹) ---
+# ثبت‌ها از راه فرم، با همان قدم‌های workflow که چت صدا می‌زند؛ پس
+# اعتبارسنجی، شماره رهگیری، سلسله‌مراتب و پیام «مرحله بعدی» دقیقاً
+# همان چیزی است که چت می‌دهد. فرانت‌اند فقط ورودی‌ها را می‌گیرد و
+# جواب قدم را نشان می‌دهد؛ هیچ منطق ثبت تازه‌ای اینجا نیست.
+
+
+class FormResult(BaseModel):
+    ok: bool
+    tracking: str | None = None
+    message: str
+    # فقط وقتی قدم «درخواست تعمیراتی» تاییدیه در انتظار می‌سازد
+    needs_confirmation: bool = False
+    confirmation_id: str | None = None
+    summary: dict | None = None
+
+
+def _form_result(result: dict) -> FormResult:
+    """دیکشنری قدم workflow را به جواب فرم تبدیل کن."""
+    summary = result.get("summary")
+    if summary is not None and result.get("needs_confirmation"):
+        summary = dict(summary)
+        ids = summary.get("fault_ids") or (
+            [summary["fault_id"]] if summary.get("fault_id") else [])
+        # کارت تاییدیه فرانت‌اند لیست خرابی‌ها را می‌خواهد، نه فقط شماره‌ها
+        summary["faults"] = [
+            {"tracking": f["tracking"], "description": f["description"]}
+            for fid in ids
+            if (f := store.get_fault(fid)) is not None
+        ]
+    return FormResult(
+        ok=bool(result.get("ok")),
+        tracking=result.get("tracking"),
+        message=result.get("message", ""),
+        needs_confirmation=bool(result.get("needs_confirmation", False)),
+        confirmation_id=result.get("confirmation_id"),
+        summary=summary,
+    )
+
+
+class EquipmentForm(BaseModel):
+    plate: str
+    name: str
+    kind: str = ""
+    unit: str
+
+
+class EvaluationForm(BaseModel):
+    plate: str
+    subsystem: str = ""
+    summary: str
+    date: str | None = None
+
+
+class FaultForm(BaseModel):
+    evaluation_id: str
+    description: str
+    subsystem: str = ""
+    severity: str | None = None
+    impact: float | None = None
+
+
+class RepairRequestForm(BaseModel):
+    evaluation_id: str
+    fault_ids: list[str] | None = None
+
+
+class RequestActionForm(BaseModel):
+    request_id: str
+    reason: str = ""
+
+
+class WorkOrderForm(BaseModel):
+    request_id: str
+    garage: str = ""
+    date: str | None = None
+
+
+class WorkOrderMechanicForm(BaseModel):
+    work_order_id: str
+    personnel: str
+    hours_normal: float = 0
+    hours_overtime: float = 0
+
+
+class WorkOrderPartForm(BaseModel):
+    work_order_id: str
+    part_name: str
+    quantity: float = 1
+    unit_price: float = 0
+
+
+class WorkOrderCloseForm(BaseModel):
+    work_order_id: str
+    end_date: str | None = None
+    reason: str = ""
+
+
+class WorkOrderIdForm(BaseModel):
+    work_order_id: str
+
+
+class UnitForm(BaseModel):
+    name: str
+    code: str = ""
+
+
+class GarageForm(BaseModel):
+    name: str
+    city: str = ""
+    province: str = ""
+    unit: str = ""
+    manager_name: str = ""
+    manager_phone: str = ""
+
+
+class PersonnelForm(BaseModel):
+    first_name: str
+    last_name: str
+    national_id: str = ""
+    phone: str = ""
+    unit: str = ""
+    role: str = ""
+    specialty: str = ""
+    hourly_rate: float = 0
+    overtime_rate: float = 0
+    start_date: str | None = None
+
+
+class AssignMechanicForm(BaseModel):
+    garage: str
+    personnel: str
+
+
+@app.get("/api/forms/today")
+def forms_today():
+    """تاریخ امروز شمسی — فرم ارزیابی خالی یعنی همین تاریخ."""
+    return {"today": today_shamsi()}
+
+
+@app.post("/api/forms/equipment", response_model=FormResult)
+def forms_equipment(req: EquipmentForm):
+    return _form_result(register_equipment_step(
+        req.plate, req.name, req.kind, unit=req.unit))
+
+
+@app.post("/api/forms/evaluation", response_model=FormResult)
+def forms_evaluation(req: EvaluationForm):
+    return _form_result(register_evaluation_step(
+        req.plate, req.subsystem, req.summary, date=req.date))
+
+
+@app.post("/api/forms/fault", response_model=FormResult)
+def forms_fault(req: FaultForm):
+    return _form_result(register_fault_step(
+        req.evaluation_id, req.description, req.subsystem,
+        severity=req.severity, impact=req.impact))
+
+
+@app.post("/api/forms/repair-request", response_model=FormResult)
+def forms_repair_request(req: RepairRequestForm):
+    return _form_result(register_repair_request_step(
+        req.evaluation_id, fault_ids=req.fault_ids))
+
+
+@app.post("/api/forms/approve-request", response_model=FormResult)
+def forms_approve_request(req: RequestActionForm):
+    return _form_result(approve_request_step(req.request_id))
+
+
+@app.post("/api/forms/reject-request", response_model=FormResult)
+def forms_reject_request(req: RequestActionForm):
+    return _form_result(reject_request_step(req.request_id, req.reason))
+
+
+@app.post("/api/forms/work-order", response_model=FormResult)
+def forms_work_order(req: WorkOrderForm):
+    return _form_result(register_work_order_step(
+        req.request_id, req.garage, date=req.date))
+
+
+@app.post("/api/forms/work-order-mechanic", response_model=FormResult)
+def forms_work_order_mechanic(req: WorkOrderMechanicForm):
+    return _form_result(add_mechanic_to_work_order_step(
+        req.work_order_id, req.personnel,
+        req.hours_normal, req.hours_overtime))
+
+
+@app.post("/api/forms/work-order-part", response_model=FormResult)
+def forms_work_order_part(req: WorkOrderPartForm):
+    return _form_result(add_part_to_work_order_step(
+        req.work_order_id, req.part_name, req.quantity, req.unit_price))
+
+
+@app.post("/api/forms/complete-work-order", response_model=FormResult)
+def forms_complete_work_order(req: WorkOrderCloseForm):
+    return _form_result(complete_work_order_step(
+        req.work_order_id, req.end_date))
+
+
+@app.post("/api/forms/cancel-work-order", response_model=FormResult)
+def forms_cancel_work_order(req: WorkOrderCloseForm):
+    return _form_result(cancel_work_order_step(
+        req.work_order_id, req.reason))
+
+
+@app.post("/api/forms/work-order-cost", response_model=FormResult)
+def forms_work_order_cost(req: WorkOrderIdForm):
+    return _form_result(work_order_cost_step(req.work_order_id))
+
+
+@app.post("/api/forms/unit", response_model=FormResult)
+def forms_unit(req: UnitForm):
+    record = store.get_or_create_unit(req.name, req.code)
+    return FormResult(
+        ok=True, tracking=record["code"],
+        message=f"یگان ثبت شد: {record['name']} | کد: {record['code']}")
+
+
+@app.post("/api/forms/garage", response_model=FormResult)
+def forms_garage(req: GarageForm):
+    record = store.add_garage(req.name, req.city, req.province, req.unit,
+                              req.manager_name, req.manager_phone)
+    return FormResult(
+        ok=True, tracking=record["tracking"],
+        message=(f"تعمیرگاه ثبت شد. شماره رهگیری: {record['tracking']} | {record['name']}"
+                 + (f" | شهر: {req.city}" if req.city else "")
+                 + (f" | یگان: {req.unit}" if req.unit else "")))
+
+
+@app.post("/api/forms/personnel", response_model=FormResult)
+def forms_personnel(req: PersonnelForm):
+    record = store.add_personnel(
+        req.first_name, req.last_name, req.national_id, req.phone, req.unit,
+        req.role, req.specialty, req.hourly_rate, req.overtime_rate,
+        req.start_date)
+    return FormResult(
+        ok=True, tracking=record["code"],
+        message=(f"پرسنل ثبت شد. کد پرسنلی: {record['code']} | "
+                 f"{record['first_name']} {record['last_name']}"
+                 + (f" | تخصص: {req.specialty}" if req.specialty else "")
+                 + (f" | نرخ عادی: {req.hourly_rate:,.0f}" if req.hourly_rate else "")))
+
+
+@app.post("/api/forms/assign-mechanic-to-garage", response_model=FormResult)
+def forms_assign_mechanic_to_garage(req: AssignMechanicForm):
+    return _form_result(assign_mechanic_to_garage_step(
+        req.garage, req.personnel))

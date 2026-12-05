@@ -168,7 +168,7 @@ export class CarViewerComponent implements AfterViewInit, OnDestroy {
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
 
-    // نور: نیم‌کره + نور کلیدی با سایه + نور قرمز لبه (تم #E10600)
+    // نور: نیم‌کره + نور کلیدی با سایه + نور آبی لبه (تم #2563EB)
     scene.add(new THREE.HemisphereLight(0xffffff, 0x1a1a1e, 0.55));
     const key = new THREE.DirectionalLight(0xffffff, 2.2);
     key.position.set(4, 6, 3);
@@ -181,7 +181,7 @@ export class CarViewerComponent implements AfterViewInit, OnDestroy {
     key.shadow.camera.far = 20;
     key.shadow.bias = -0.0005;
     scene.add(key);
-    const rim = new THREE.PointLight(0xe10600, 30, 14, 2);
+    const rim = new THREE.PointLight(0x2563eb, 30, 14, 2);
     rim.position.set(-3.5, 1.6, -3);
     scene.add(rim);
 

@@ -1,0 +1,594 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import {
+  ApiService, FormResult, PendingConfirmation, VehicleHistory,
+} from '../api.service';
+
+// تب «فرم‌ها» (راوند ۵۹) — جریان: اسم موضوع‌ها → گرید همان موضوع →
+// «ثبت جدید» → فرم → ثبت با همان قدم workflow که چت صدا می‌زند.
+// چت دست نخورده و سر جایش کار می‌کند؛ این تب راه دیگری برای همان
+// قدم‌هاست، نه جایگزین آن.
+
+// ستون‌های هر گرید — همان COLUMNS نمای گرید (app.ts)، برای اینکه
+// گرید فرم‌ها دقیقاً همان گریدهای اپ را نشان بدهد.
+const COLUMNS: Record<string, { key: string; label: string }[]> = {
+  equipment: [
+    { key: 'tracking', label: 'رهگیری' },
+    { key: 'plate', label: 'پلاک' },
+    { key: 'name', label: 'نام' },
+    { key: 'kind', label: 'نوع' },
+    { key: 'unit_name', label: 'یگان' },
+  ],
+  evaluations: [
+    { key: 'tracking', label: 'رهگیری' },
+    { key: 'plate', label: 'پلاک' },
+    { key: 'subsystem', label: 'زیرمجموعه' },
+    { key: 'date', label: 'تاریخ' },
+    { key: 'summary', label: 'خلاصه' },
+    { key: 'readiness', label: 'آمادگی ٪' },
+    { key: 'status', label: 'وضعیت تجهیز' },
+  ],
+  faults: [
+    { key: 'tracking', label: 'رهگیری' },
+    { key: 'evaluation_id', label: 'ارزیابی' },
+    { key: 'plate', label: 'پلاک' },
+    { key: 'subsystem', label: 'زیرمجموعه' },
+    { key: 'description', label: 'شرح خرابی' },
+    { key: 'status', label: 'وضعیت' },
+    { key: 'severity', label: 'دسته' },
+    { key: 'impact', label: 'تاثیر ٪' },
+  ],
+  requests: [
+    { key: 'tracking', label: 'رهگیری' },
+    { key: 'plate', label: 'پلاک' },
+    { key: 'evaluation_id', label: 'ارزیابی' },
+    { key: 'fault_id', label: 'خرابی' },
+    { key: 'status', label: 'وضعیت' },
+    { key: 'date', label: 'تاریخ' },
+    { key: 'description', label: 'شرح' },
+  ],
+  work_orders: [
+    { key: 'tracking', label: 'رهگیری' },
+    { key: 'request_id', label: 'درخواست' },
+    { key: 'plate', label: 'پلاک' },
+    { key: 'shop', label: 'تعمیرگاه' },
+    { key: 'parts', label: 'قطعات' },
+    { key: 'status', label: 'وضعیت' },
+    { key: 'date', label: 'تاریخ' },
+  ],
+  units: [
+    { key: 'code', label: 'کد' },
+    { key: 'name', label: 'نام یگان' },
+  ],
+  garages: [
+    { key: 'tracking', label: 'رهگیری' },
+    { key: 'name', label: 'نام' },
+    { key: 'city', label: 'شهر' },
+    { key: 'province', label: 'استان' },
+    { key: 'manager_name', label: 'مدیر' },
+    { key: 'manager_phone', label: 'تلفن' },
+  ],
+  personnel: [
+    { key: 'code', label: 'کد پرسنلی' },
+    { key: 'first_name', label: 'نام' },
+    { key: 'last_name', label: 'نام خانوادگی' },
+    { key: 'national_id', label: 'کد ملی' },
+    { key: 'phone', label: 'تلفن' },
+    { key: 'unit_code', label: 'یگان' },
+    { key: 'role', label: 'سمت' },
+    { key: 'specialty', label: 'تخصص' },
+    { key: 'hourly_rate', label: 'نرخ عادی' },
+  ],
+  fault_bank: [
+    { key: 'tracking', label: 'رهگیری' },
+    { key: 'vehicle_name', label: 'خودرو' },
+    { key: 'subsystem', label: 'زیرمجموعه' },
+    { key: 'title', label: 'عنوان خرابی' },
+    { key: 'severity', label: 'دسته' },
+  ],
+};
+
+// برچسب فارسی فیلدها برای پنل جزئیات ردیف — همان FIELD_LABELS نمای گرید.
+const FIELD_LABELS: Record<string, string> = {
+  tracking: 'شماره رهگیری',
+  plate: 'پلاک',
+  name: 'نام',
+  kind: 'نوع',
+  unit_name: 'یگان',
+  subsystem: 'زیرمجموعه',
+  note: 'توضیح',
+  date: 'تاریخ',
+  summary: 'خلاصه',
+  evaluation_id: 'ارزیابی',
+  description: 'شرح',
+  fault_id: 'خرابی',
+  request_id: 'درخواست',
+  status: 'وضعیت',
+  readiness: 'آمادگی ٪',
+  severity: 'دسته',
+  impact: 'تاثیر ٪',
+  shop: 'تعمیرگاه',
+  parts: 'قطعات',
+  vehicle_name: 'خودرو',
+  title: 'عنوان خرابی',
+  code: 'کد',
+  first_name: 'نام',
+  last_name: 'نام خانوادگی',
+  national_id: 'کد ملی',
+  phone: 'تلفن',
+  specialty: 'تخصص',
+  hourly_rate: 'نرخ عادی',
+  overtime_rate: 'نرخ اضافه‌کاری',
+  city: 'شهر',
+  province: 'استان',
+  manager_name: 'مدیر',
+  manager_phone: 'تلفن',
+  unit_code: 'یگان',
+  role: 'سمت',
+  start_date: 'تاریخ شروع',
+  end_date: 'تاریخ پایان',
+  created_by: 'ثبت‌کننده',
+};
+
+type FormKind =
+  | 'equipment' | 'evaluation' | 'fault' | 'repair-request' | 'approve'
+  | 'work-order' | 'unit' | 'garage' | 'personnel' | null;
+
+interface Topic {
+  id: string;
+  moduleKey: string;
+  title: string;
+  desc: string;
+  step: string;
+  form: FormKind;
+  actionLabel: string;
+}
+
+const TOPICS: Topic[] = [
+  { id: 'equipment', moduleKey: 'equipment', title: 'ثبت تجهیز', desc: 'خودروی تازه با پلاک، نام و یگان', step: 'قدم ۱', form: 'equipment', actionLabel: 'ثبت تجهیز تازه' },
+  { id: 'evaluation', moduleKey: 'evaluations', title: 'ثبت ارزیابی', desc: 'بازدید خودرو و خلاصه آن — تاریخ شمسی', step: 'قدم ۲', form: 'evaluation', actionLabel: 'ثبت ارزیابی تازه' },
+  { id: 'fault', moduleKey: 'faults', title: 'ثبت خرابی', desc: 'خرابی روی آخرین ارزیابی خودرو', step: 'قدم ۳', form: 'fault', actionLabel: 'ثبت خرابی تازه' },
+  { id: 'repair-request', moduleKey: 'requests', title: 'درخواست تعمیراتی', desc: 'آماده‌کردن درخواست از خرابی‌های باز و تایید آن', step: 'قدم ۴', form: 'repair-request', actionLabel: 'ثبت درخواست تازه' },
+  { id: 'approve', moduleKey: 'requests', title: 'تایید / رد درخواست', desc: 'درخواست در انتظار تایید را تایید یا رد کن', step: 'قدم ۵', form: 'approve', actionLabel: 'تایید / رد درخواست' },
+  { id: 'work-order', moduleKey: 'work_orders', title: 'حکم کار', desc: 'ثبت حکم کار، تعمیرکار و قطعه، بستن یا لغو آن', step: 'قدم ۶', form: 'work-order', actionLabel: 'ثبت حکم کار تازه' },
+  { id: 'unit', moduleKey: 'units', title: 'ثبت یگان', desc: 'یگان تازه با نام و کد', step: '—', form: 'unit', actionLabel: 'ثبت یگان تازه' },
+  { id: 'garage', moduleKey: 'garages', title: 'ثبت تعمیرگاه', desc: 'تعمیرگاه تازه + اضافه‌کردن تعمیرکار به آن', step: '—', form: 'garage', actionLabel: 'ثبت تعمیرگاه تازه' },
+  { id: 'personnel', moduleKey: 'personnel', title: 'ثبت پرسنل', desc: 'پرسنل با کد ملی، یگان، سمت و نرخ ساعت', step: '—', form: 'personnel', actionLabel: 'ثبت پرسنل تازه' },
+  { id: 'fault-bank', moduleKey: 'fault_bank', title: 'بانک خرابی', desc: 'ردیف‌های بانک با ثبت خرابی ساخته می‌شوند — فقط برای دیدن', step: '—', form: null, actionLabel: '' },
+];
+
+const PAGE_SIZE = 12;
+
+// عدد انتهای شماره رهگیری (EV-6250366 → 6250366) — برای «آخرین» رکورد.
+function trackNum(t: unknown): number {
+  const s = String(t ?? '');
+  const n = parseInt(s.split('-').pop() || '0', 10);
+  return isNaN(n) ? 0 : n;
+}
+
+@Component({
+  selector: 'app-forms',
+  standalone: true,
+  imports: [FormsModule],
+  templateUrl: './forms.html',
+  styleUrl: './forms.css',
+})
+export class FormsComponent {
+  private api = inject(ApiService);
+
+  topics = TOPICS;
+  counts = signal<Record<string, number>>({});
+
+  selectedTopic = signal<Topic | null>(null);
+  records = signal<Record<string, unknown>[]>([]);
+  gridLoading = signal(false);
+  gridError = signal('');
+  gridPage = signal(1);
+  gridTotal = signal(0);
+  gridTotalPages = computed(() => Math.max(1, Math.ceil(this.gridTotal() / PAGE_SIZE)));
+  selectedRecord = signal<Record<string, unknown> | null>(null);
+
+  showForm = signal(false);
+  formBusy = signal(false);
+  formResult = signal<FormResult | null>(null);
+  today = signal('');
+
+  // نتیجه بارگذاری تاریخچه یک پلاک (برای فرم‌های وابسته به خودرو)
+  history = signal<VehicleHistory | null>(null);
+  historyLoading = signal(false);
+  historyError = signal('');
+
+  // کارت تاییدیه درخواست تعمیراتی (قدم ۴ — مثل مودال چت)
+  pending = signal<PendingConfirmation | null>(null);
+  confirming = signal(false);
+
+  // --- ورودی‌های فرم‌ها (plain fields + ngModel) ---
+  eq = { plate: '', name: '', kind: '', unit: '' };
+  ev = { plate: '', subsystem: '', summary: '', date: '' };
+  flt = { plate: '', description: '', subsystem: '', severity: 'عملیاتی مشروط', impact: 25 };
+  req = { plate: '', checked: {} as Record<string, boolean> };
+  appr = { requestId: '', reason: '', plate: '' };
+  wo = { plate: '', requestId: '', garage: '', date: '' };
+  woPanel = { woId: '', mechanic: '', hoursNormal: 0, hoursOvertime: 0, partName: '', partQty: 1, partPrice: 0, endDate: '', cancelReason: '' };
+  woLoaded = signal<Record<string, unknown> | null>(null);
+  woCost = signal('');
+  unit = { name: '', code: '' };
+  garage = { name: '', city: '', province: '', unit: '', managerName: '', managerPhone: '', mechGarage: '', mechPersonnel: '' };
+  personnel = { firstName: '', lastName: '', nationalId: '', phone: '', unit: '', role: '', specialty: '', hourlyRate: 0, overtimeRate: 0, startDate: '' };
+
+  constructor() {
+    this.api.getModules().subscribe({
+      next: (res) => {
+        const c: Record<string, number> = {};
+        for (const m of res.modules) c[m.key] = m.count;
+        this.counts.set(c);
+      },
+      error: () => undefined,
+    });
+    this.api.getToday().subscribe({
+      next: (res) => this.today.set(res.today),
+      error: () => undefined,
+    });
+  }
+
+  countFor(moduleKey: string): number {
+    return this.counts()[moduleKey] ?? 0;
+  }
+
+  // قالب آنگولار به String سراسری دسترسی ندارد — همین کمک‌کننده جایش است.
+  str(v: unknown): string {
+    return String(v ?? '');
+  }
+
+  columns(): { key: string; label: string }[] {
+    const t = this.selectedTopic();
+    return t ? COLUMNS[t.moduleKey] ?? [] : [];
+  }
+
+  // --- لیست موضوع‌ها → گرید ---
+  openTopic(t: Topic): void {
+    this.selectedTopic.set(t);
+    this.showForm.set(false);
+    this.formResult.set(null);
+    this.pending.set(null);
+    this.selectedRecord.set(null);
+    this.history.set(null);
+    this.historyError.set('');
+    this.gridPage.set(1);
+    this.loadGridPage();
+  }
+
+  backToList(): void {
+    this.selectedTopic.set(null);
+    this.showForm.set(false);
+    this.formResult.set(null);
+    this.pending.set(null);
+    this.selectedRecord.set(null);
+    this.history.set(null);
+    this.woLoaded.set(null);
+    this.woCost.set('');
+  }
+
+  loadGridPage(): void {
+    const t = this.selectedTopic();
+    if (!t) return;
+    this.gridLoading.set(true);
+    this.gridError.set('');
+    this.api.getRecords(t.moduleKey, this.gridPage(), PAGE_SIZE).subscribe({
+      next: (res) => {
+        this.gridTotal.set(res.total);
+        this.records.set(res.records);
+        this.gridLoading.set(false);
+      },
+      error: () => {
+        this.gridError.set('خطا: اول API پایتون را اجرا کن.');
+        this.gridLoading.set(false);
+      },
+    });
+  }
+
+  setGridPage(page: number): void {
+    const clamped = Math.min(Math.max(1, page), this.gridTotalPages());
+    if (clamped === this.gridPage()) return;
+    this.gridPage.set(clamped);
+    this.selectedRecord.set(null);
+    this.loadGridPage();
+  }
+
+  gridPageNumbers(): number[] {
+    const total = this.gridTotalPages();
+    const current = this.gridPage();
+    const start = Math.max(1, Math.min(current - 2, total - 4));
+    const end = Math.min(total, start + 4);
+    const pages: number[] = [];
+    for (let p = start; p <= end; p++) pages.push(p);
+    return pages;
+  }
+
+  statusClass(value: unknown): string {
+    if (value === 'تایید شده') return 'badge badge-ok';
+    if (value === 'در انتظار تایید') return 'badge badge-wait';
+    if (value === 'رد شده') return 'badge badge-bad';
+    if (value === 'لغو شده') return 'badge badge-info';
+    if (value === 'عملیاتی') return 'badge badge-ok';
+    if (value === 'عملیاتی مشروط') return 'badge badge-wait';
+    if (value === 'غیر عملیاتی') return 'badge badge-bad';
+    return 'badge badge-info';
+  }
+
+  selectRecord(rec: Record<string, unknown>): void {
+    this.selectedRecord.set(rec);
+  }
+
+  closeDetail(): void {
+    this.selectedRecord.set(null);
+  }
+
+  detailEntries(): { label: string; value: string }[] {
+    const rec = this.selectedRecord();
+    if (!rec) return [];
+    return Object.entries(rec).map(([key, value]) => ({
+      label: FIELD_LABELS[key] ?? key,
+      value: String(value ?? ''),
+    }));
+  }
+
+  // --- فرم ---
+  openForm(): void {
+    this.showForm.set(true);
+    this.formResult.set(null);
+    this.pending.set(null);
+  }
+
+  closeForm(): void {
+    this.showForm.set(false);
+    this.formResult.set(null);
+    this.pending.set(null);
+    this.gridPage.set(1);
+    this.loadGridPage();
+  }
+
+  // تاریخچه یک پلاک — برای فرم‌هایی که به خودرو و آخرین ارزیابی‌اش نیاز دارند.
+  // پلاک را همان‌طور که کاربر می‌نویسد می‌فرستیم؛ بک‌اند (R46) «ایران XX»،
+  // ارقام فارسی و خط‌تیره جاافتاده را خودش می‌فهمد.
+  loadHistory(plate: string): void {
+    const p = (plate || '').trim();
+    if (!p) {
+      this.historyError.set('اول پلاک را بنویس.');
+      return;
+    }
+    this.historyLoading.set(true);
+    this.historyError.set('');
+    this.history.set(null);
+    this.api.getVehicleHistory(p).subscribe({
+      next: (h) => {
+        this.history.set(h);
+        this.historyLoading.set(false);
+        // خرابی‌های باز آخرین ارزیابی، پیش‌فرض برای درخواست تیک خورده‌اند
+        const faults = this.openFaults();
+        for (const f of faults) this.req.checked[String(f['tracking'])] = true;
+      },
+      error: () => {
+        this.historyError.set('خودرویی با این پلاک پیدا نشد؛ اول تجهیز را ثبت کن.');
+        this.historyLoading.set(false);
+      },
+    });
+  }
+
+  latestEvaluation(): Record<string, unknown> | null {
+    const h = this.history();
+    if (!h || !h.evaluations.length) return null;
+    return [...h.evaluations].sort((a, b) => trackNum(b['tracking']) - trackNum(a['tracking']))[0];
+  }
+
+  openFaults(): Record<string, unknown>[] {
+    const h = this.history();
+    const ev = this.latestEvaluation();
+    if (!h || !ev) return [];
+    const requested = new Set<string>();
+    for (const r of h.requests) {
+      if (r['status'] !== 'رد شده' && r['fault_id']) requested.add(String(r['fault_id']));
+    }
+    return h.faults.filter(
+      (f) => f['evaluation_id'] === ev['tracking']
+        && f['status'] === 'باز'
+        && !requested.has(String(f['tracking'])),
+    );
+  }
+
+  pendingRequests(): Record<string, unknown>[] {
+    const h = this.history();
+    if (!h) return [];
+    return [...h.requests]
+      .filter((r) => r['status'] === 'در انتظار تایید')
+      .sort((a, b) => trackNum(b['tracking']) - trackNum(a['tracking']));
+  }
+
+  approvedRequests(): Record<string, unknown>[] {
+    const h = this.history();
+    if (!h) return [];
+    return [...h.requests]
+      .filter((r) => r['status'] === 'تایید شده')
+      .sort((a, b) => trackNum(b['tracking']) - trackNum(a['tracking']));
+  }
+
+  private submit(endpoint: string, body: Record<string, unknown>, after?: () => void): void {
+    this.formBusy.set(true);
+    this.formResult.set(null);
+    this.api.submitForm(endpoint, body).subscribe({
+      next: (res) => {
+        this.formResult.set(res);
+        this.formBusy.set(false);
+        if (res.ok) {
+          this.gridPage.set(1);
+          this.loadGridPage();
+          const c = this.counts();
+          const t = this.selectedTopic();
+          if (t && c[t.moduleKey] !== undefined) {
+            this.counts.set({ ...c, [t.moduleKey]: c[t.moduleKey] + 1 });
+          }
+        }
+        if (after) after();
+      },
+      error: () => {
+        this.formResult.set({ ok: false, tracking: null, message: 'خطا: اول API پایتون را اجرا کن.' });
+        this.formBusy.set(false);
+      },
+    });
+  }
+
+  submitEquipment(): void {
+    this.submit('equipment', { plate: this.eq.plate, name: this.eq.name, kind: this.eq.kind, unit: this.eq.unit });
+  }
+
+  submitEvaluation(): void {
+    this.submit('evaluation', {
+      plate: this.ev.plate, subsystem: this.ev.subsystem,
+      summary: this.ev.summary, date: this.ev.date || null,
+    });
+  }
+
+  submitFault(): void {
+    const ev = this.latestEvaluation();
+    if (!ev) {
+      this.formResult.set({ ok: false, tracking: null, message: 'اول پلاک را بارگذاری کن تا آخرین ارزیابی‌اش پیدا شود.' });
+      return;
+    }
+    this.submit('fault', {
+      evaluation_id: String(ev['tracking']),
+      description: this.flt.description,
+      subsystem: this.flt.subsystem || String(ev['subsystem'] ?? ''),
+      severity: this.flt.severity,
+      impact: this.flt.impact,
+    });
+  }
+
+  submitRepairRequest(): void {
+    const ev = this.latestEvaluation();
+    if (!ev) {
+      this.formResult.set({ ok: false, tracking: null, message: 'اول پلاک را بارگذاری کن تا آخرین ارزیابی‌اش پیدا شود.' });
+      return;
+    }
+    const ids = this.openFaults()
+      .filter((f) => this.req.checked[String(f['tracking'])])
+      .map((f) => String(f['tracking']));
+    this.submit('repair-request', { evaluation_id: String(ev['tracking']), fault_ids: ids }, () => {
+      const res = this.formResult();
+      if (res && res.needs_confirmation && res.summary) {
+        this.pending.set(res.summary as unknown as PendingConfirmation);
+      }
+    });
+  }
+
+  // تایید/رد تاییدیه درخواست تعمیراتی — همان endpoint مودال چت.
+  confirmPending(confirmed: boolean): void {
+    const p = this.pending();
+    if (!p) return;
+    this.confirming.set(true);
+    this.api.confirmRepairRequest(p.confirmation_id, confirmed, null).subscribe({
+      next: (res) => {
+        this.confirming.set(false);
+        this.pending.set(null);
+        this.formResult.set({ ok: res.ok, tracking: res.tracking, message: res.message });
+        if (res.ok) {
+          this.gridPage.set(1);
+          this.loadGridPage();
+        }
+      },
+      error: () => {
+        this.confirming.set(false);
+        this.formResult.set({ ok: false, tracking: null, message: 'خطا: اول API پایتون را اجرا کن.' });
+      },
+    });
+  }
+
+  submitApprove(confirmed: boolean): void {
+    const endpoint = confirmed ? 'approve-request' : 'reject-request';
+    this.submit(endpoint, { request_id: this.appr.requestId, reason: this.appr.reason });
+  }
+
+  submitWorkOrder(): void {
+    this.submit('work-order', {
+      request_id: this.wo.requestId, garage: this.wo.garage, date: this.wo.date || null,
+    }, () => {
+      const res = this.formResult();
+      if (res && res.ok && res.tracking) this.woPanel.woId = res.tracking;
+    });
+  }
+
+  loadWorkOrder(): void {
+    const id = (this.woPanel.woId || '').trim().toUpperCase();
+    if (!id) return;
+    // جزئیات حکم کار با endpoint رکورد تکی خوانده می‌شود
+    this.api.getRecord('work_orders', id).subscribe({
+      next: (res) => {
+        this.woLoaded.set(res.record);
+        this.woCost.set('');
+      },
+      error: () => {
+        this.woLoaded.set(null);
+        this.formResult.set({ ok: false, tracking: null, message: `حکم کاری با شماره ${id} پیدا نشد.` });
+      },
+    });
+  }
+
+  submitWoMechanic(): void {
+    this.submit('work-order-mechanic', {
+      work_order_id: this.woPanel.woId, personnel: this.woPanel.mechanic,
+      hours_normal: this.woPanel.hoursNormal, hours_overtime: this.woPanel.hoursOvertime,
+    });
+  }
+
+  submitWoPart(): void {
+    this.submit('work-order-part', {
+      work_order_id: this.woPanel.woId, part_name: this.woPanel.partName,
+      quantity: this.woPanel.partQty, unit_price: this.woPanel.partPrice,
+    });
+  }
+
+  submitWoComplete(): void {
+    this.submit('complete-work-order', {
+      work_order_id: this.woPanel.woId, end_date: this.woPanel.endDate || null,
+    }, () => this.loadWorkOrder());
+  }
+
+  submitWoCancel(): void {
+    this.submit('cancel-work-order', {
+      work_order_id: this.woPanel.woId, reason: this.woPanel.cancelReason,
+    }, () => this.loadWorkOrder());
+  }
+
+  submitWoCost(): void {
+    this.submit('work-order-cost', { work_order_id: this.woPanel.woId }, () => {
+      const res = this.formResult();
+      if (res) this.woCost.set(res.message);
+    });
+  }
+
+  submitUnit(): void {
+    this.submit('unit', { name: this.unit.name, code: this.unit.code });
+  }
+
+  submitGarage(): void {
+    this.submit('garage', {
+      name: this.garage.name, city: this.garage.city, province: this.garage.province,
+      unit: this.garage.unit, manager_name: this.garage.managerName, manager_phone: this.garage.managerPhone,
+    });
+  }
+
+  submitAssignMechanic(): void {
+    this.submit('assign-mechanic-to-garage', {
+      garage: this.garage.mechGarage, personnel: this.garage.mechPersonnel,
+    });
+  }
+
+  submitPersonnel(): void {
+    this.submit('personnel', {
+      first_name: this.personnel.firstName, last_name: this.personnel.lastName,
+      national_id: this.personnel.nationalId, phone: this.personnel.phone,
+      unit: this.personnel.unit, role: this.personnel.role, specialty: this.personnel.specialty,
+      hourly_rate: this.personnel.hourlyRate, overtime_rate: this.personnel.overtimeRate,
+      start_date: this.personnel.startDate || null,
+    });
+  }
+}

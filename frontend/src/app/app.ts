@@ -2,6 +2,8 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService, ModuleInfo, PendingConfirmation, ReportJob, ReportSpec, StageInfo, VehicleHistory } from './api.service';
 import { CarViewerComponent } from './car-viewer';
+import { FormsComponent } from './forms/forms';
+import { SplashComponent } from './splash/splash';
 
 // هر صفحه گاراژ چند کارت نشان می‌دهد — فقط همین صفحه از سرور می‌آید
 // (راوند ۲۴: پیجینگ سمت سرور)؛ با زیاد شدن خودروها لود صفحه سبک می‌ماند.
@@ -46,7 +48,7 @@ interface VehicleRecordGroup {
   items: { tracking: string; line: string }[];
 }
 
-type View = 'home' | 'garage' | 'chat' | 'articles' | 'grid' | 'modules';
+type View = 'home' | 'garage' | 'chat' | 'articles' | 'grid' | 'modules' | 'forms';
 
 // کلیدهای localStorage برای شماره جلسه چت — شماره جلسه در مرورگر می‌ماند
 // تا بعد از ریلود صفحه، همان جلسه (و حافظه‌اش در دیتابیس) ادامه پیدا کند.
@@ -209,12 +211,21 @@ const TURNTABLE_IMAGES: string[] = [
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, CarViewerComponent],
+  imports: [FormsModule, CarViewerComponent, FormsComponent, SplashComponent],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
 export class App {
   private api = inject(ApiService);
+
+  // --- اسپلش لودینگ آبی با لوگوی سه‌بعدی «نت» (راوند ۵۸) ---
+  // موقع بوت اپ می‌آید و بعد از ~۲٫۸ ثانیه خودش محو می‌شود؛ کلیک ردش
+  // می‌کند. فقط روی بوت اول نمایش داده می‌شود، نه با هر تغییر نما.
+  showSplash = signal(true);
+
+  hideSplash() {
+    this.showSplash.set(false);
+  }
 
   // --- نما: خانه، گاراژ، چت، سرچ مقاله، گرید، یا نمودار ماژول‌ها ---
   view = signal<View>('home');
@@ -804,6 +815,11 @@ export class App {
 
   goChat() {
     this.view.set('chat');
+  }
+
+  // تب فرم‌ها (راوند ۵۹): اسم موضوع‌ها → گرید → «ثبت جدید» → فرم
+  openForms() {
+    this.view.set('forms');
   }
 
   // سرچ مقاله: نمای جدا با هیستوری جدا، نه چت اصلی

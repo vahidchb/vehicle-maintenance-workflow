@@ -303,18 +303,22 @@ class ChatPathAuditTest(unittest.TestCase):
             p.start()
         try:
             with patch.object(chat, "ask") as mock_ask:
-                mock_ask.return_value = _fake_response(_fake_message(tool_calls=[
-                    _fake_call("register_fault", {
-                        "evaluation_id": self.ev,
-                        "description": "نشتی روغن", "subsystem": "موتور",
-                        "severity": "عملیاتی مشروط", "impact": 20,
-                    }, call_id="fault-1"),
-                    _fake_call("register_fault", {
-                        "evaluation_id": self.ev,
-                        "description": "صدای غیرعادی موتور", "subsystem": "موتور",
-                        "severity": "عملیاتی مشروط", "impact": 20,
-                    }, call_id="fault-2"),
-                ]))
+                mock_ask.side_effect = [
+                    _fake_response(_fake_message(tool_calls=[
+                        _fake_call("register_fault", {
+                            "evaluation_id": self.ev,
+                            "description": "نشتی روغن", "subsystem": "موتور",
+                            "severity": "عملیاتی مشروط", "impact": 20,
+                        }, call_id="fault-1"),
+                        _fake_call("register_fault", {
+                            "evaluation_id": self.ev,
+                            "description": "صدای غیرعادی موتور", "subsystem": "موتور",
+                            "severity": "عملیاتی مشروط", "impact": 20,
+                        }, call_id="fault-2"),
+                    ])),
+                    # راوند ۴۸: دور دوم متن می‌دهد و حلقه بسته می‌شود.
+                    _fake_response(_fake_message(content="خرابی‌ها ثبت شدند.")),
+                ]
                 result = chat_one_turn([
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": "برای پلاک 123 این دو خرابی را ثبت کن"},
@@ -347,9 +351,13 @@ class ChatPathAuditTest(unittest.TestCase):
         # بستن حکم کار مجاز نیست).
         workflow.register_evaluation_step("123", "موتور", "ارزیابی دوم")
         with patch.object(chat, "ask") as mock_ask:
-            mock_ask.return_value = _fake_response(_fake_message(tool_calls=[
-                _fake_call("complete_work_order", {"work_order_id": wo}),
-            ]))
+            mock_ask.side_effect = [
+                _fake_response(_fake_message(tool_calls=[
+                    _fake_call("complete_work_order", {"work_order_id": wo}),
+                ])),
+                # راوند ۴۸: دور دوم متن می‌دهد و حلقه بسته می‌شود.
+                _fake_response(_fake_message(content="حکم کار بسته شد.")),
+            ]
             result = chat_one_turn([
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"حکم کار {wo} را ببند"},
@@ -431,14 +439,14 @@ class MedDbPerfTest(unittest.TestCase):
         self.assertLess(time.time() - start, 2.0)
 
     def test_full_chat_turn_with_active_plate_fast(self):
-        """یک دور سلام با پلاک فعال (همان سناریوی هنگ وحید)، زیر ۰٫۵ ثانیه."""
+        """یک دور کامل با پلاک فعال (همان سناریوی هنگ وحید)، زیر ۰٫۵ ثانیه."""
         with patch.object(chat, "ask") as mock_ask:
             mock_ask.return_value = _fake_response(
                 _fake_message(content="سلام! چطور کمک کنم؟"))
             start = time.time()
             result = chat_one_turn([
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": "سلام"},
+                {"role": "user", "content": "وضعیت پلاک 123 چطور است؟"},
             ], active_plate=self.plate)
             elapsed = time.time() - start
         self.assertEqual(result["reply"], "سلام! چطور کمک کنم؟")

@@ -6,7 +6,8 @@
    (خلاصه غلتان + چند پیام آخر + پیام جدید).
 2. پیام را به مدل بده؛ مدل از حرف کاربر می‌فهمد در کدام مرحله
    workflow هستیم و ابزار مناسب را صدا می‌زند.
-3. نتیجه ابزار (با شماره رهگیری) را برگردان به مدل.
+3. نتیجه ابزار (با شماره رهگیری) را برگردان به مدل — تا سه دور در
+   هر پیام، هر دور یک قدم از روال (راوند ۴۸).
 4. جواب نهایی را نشان بده و حافظه جدید را ذخیره کن.
 """
 import json
@@ -34,12 +35,11 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 از حرف کاربر بفهم در کدام مرحله هستیم و قدم بعدی را خودت انجام بده؛
 مثلا اگر گفت «فلان خودرو فلان خرابی دارد»، اول خودرو را جستجو کن،
 بعد ارزیابی ثبت کن، بعد خرابی را برایش ثبت کن.
-در هر پیام فقط یک بار به مدل می‌روی؛ اگر کارت چند قدم دارد، فقط قدم اول را انجام بده و قدم بعدی را
-در جواب بگو تا کاربر «ادامه بده» بگوید. ابزار وابسته به نتیجه ابزار دیگر را در همان دور صدا نزن
-(مثلا خرابی را با شماره ارزیابی‌ای که هنوز ساخته نشده ثبت نکن).
+در هر پیام تا سه قدم زنجیره‌ای برو، به ترتیب روال؛ قدم نامرتب را نکن و قدم بعدی را بگو؛ قدم چهارم را با «ادامه بده» بخواه. ابزار وابسته به نتیجه دیگری را در همان فراخوانی نزن.
 اگر کاربر پلاک را صریح گفت (مثلا «پلاک ۱۰»)، همان پلاک را مستقیم در ابزار بگذار و جستجو نکن؛
 جستجو فقط وقتی است که خودرو را با نام گفته یا پلاکش مشخص نیست.
 عدد بعد از «ایران» کد استان است؛ پلاک را همان‌طور بگذار در ابزار و شکل «XXبYYY-ZZ» را دوباره نخواه.
+موضوع گفتگو همان پلاک است، حتی اگر پلاک را نگویند؛ پلاک تازه یعنی موضوع تازه.
 سلام و احوالپرسی و تشکر و خداحافظی کار نیست: اگر پیام کاربر فقط سلام
 یا گپ کوتاه است و قدم کاری نمی‌خواهد، فقط با متن جواب بده و هیچ ابزاری
 صدا نزن. قدم کاری را فقط وقتی انجام بده که همین پیام آن را خواسته باشد؛
@@ -129,13 +129,14 @@ def run_chat() -> None:
         # اگر بحث درباره یک پلاک مشخص است، بلوک کانتکس همان خودرو هم
         # به system prompt اضافه می‌شود (vehicle_context) — فقط همین دور.
         memory = session_memory.load_session(session_memory.CLI_SESSION_ID)
-        plate = tool_select.detect_plate(user_text) or memory["active_plate"]
+        plate = tool_select.resolve_plate_from_memory(memory, user_text)
         prompt = vehicle_context.system_prompt_for_plate(SYSTEM_PROMPT, plate)
         messages, included = session_memory.build_context(
             prompt, memory, user_text
         )
 
-        # 2) و 3) مدل + ابزار — تک‌مرحله‌ای: یک فراخوانی مدل در هر پیام
+        # 2) و 3) مدل + ابزار — زنجیره‌ای (راوند ۴۸): تا سه دور فراخوانی
+        # مدل در هر پیام، هر دور یک قدم از روال.
         result = chat_one_turn(messages, active_plate=memory["active_plate"])
         print(f"\nبات: {result['reply']}")
 
@@ -266,19 +267,111 @@ def _refresh_active_plate(active_plate: str | None) -> None:
         vehicle_context.refresh_vehicle_context(active_plate)
 
 
+# --- زنجیره قدم‌ها (راوند ۴۸) ---
+# در هر پیام تا سه دور به مدل می‌رویم و هر دور حداکثر «یک قدم» از روال
+# انجام می‌شود (چند register_fault برای یک ارزیابی، یک قدم است).
+# قدم باید قدم بعدی روال باشد؛ قدم نامرتب رد می‌شود و قدم بعدی گفته
+# می‌شود. قدم چهارم را کاربر با «ادامه بده» می‌گوید. گزارش تک‌مرحله‌ای
+# می‌ماند: اگر مدل build_report یا run_report زد، دور همان‌جا تمام است.
+MAX_CHAIN_ROUNDS = 3
+
+_STEP_ORDER = ["equipment", "evaluation", "fault", "repair_request", "work_order"]
+_NEXT_STEP = {
+    "equipment": "evaluation",
+    "evaluation": "fault",
+    "fault": "repair_request",
+    "repair_request": "work_order",
+    "work_order": "evaluation",
+}
+_STEP_FA = {
+    "equipment": "ثبت تجهیز",
+    "evaluation": "ثبت ارزیابی",
+    "fault": "ثبت خرابی",
+    "repair_request": "ثبت درخواست تعمیراتی",
+    "work_order": "ثبت حکم کار",
+}
+
+# ابزار → قدم روال. ابزارهای فقط‌خواندنی و راه‌اندازی/پلاک/یگان قدم
+# نیستند و زنجیره را جلو نمی‌برند.
+_TOOL_STEPS = {
+    "register_equipment": "equipment",
+    "register_evaluation": "evaluation",
+    "register_fault": "fault",
+    "register_repair_request": "repair_request",
+    "approve_request": "repair_request",
+    "reject_request": "repair_request",
+    "register_work_order": "work_order",
+    "add_mechanic_to_work_order": "work_order",
+    "add_part_to_work_order": "work_order",
+    "complete_work_order": "work_order",
+    "cancel_work_order": "work_order",
+}
+
+
+def _allowed_chain_steps(last_step: str | None,
+                         active_plate: str | None) -> set[str]:
+    """قدم‌های مجاز بعد از last_step (قدم آخر همین دور).
+
+    last_step داده نشده: قدم اول یا «ثبت تجهیز» است یا قدم بعدیِ مرحله
+    فعلی خودرو (از current_stage). مرحله evaluation هم ارزیابی تازه
+    می‌خواهد و هم خرابی برای آخرین ارزیابی — هر دو مجازند.
+    استثنا: قدم «حکم کار» در همان دور تکرار می‌شود — ثبت حکم کار،
+    اضافه‌کردن تعمیرکار و قطعه و بستنش همه یک قدم‌اند (پرامپت هم همین
+    را می‌گوید)؛ نگهبان مرحله جلوی تکرارش را بعد از عوض‌شدن مرحله
+    می‌گیرد، پس شل‌کردنش فقط همین‌جا اثر دارد.
+    """
+    if last_step is not None:
+        allowed = {_NEXT_STEP[last_step]}
+        if last_step == "work_order":
+            allowed.add("work_order")
+        return allowed
+    allowed = {"equipment"}
+    if active_plate:
+        stage_key = workflow.current_stage(active_plate)["stage_key"]
+        if stage_key == "evaluation":
+            allowed.add("evaluation")
+            if store.evaluations_for_plate(active_plate):
+                allowed.add("fault")
+        elif stage_key == "fault":
+            allowed.add("repair_request")
+        elif stage_key == "repair_request":
+            allowed.add("repair_request")
+        elif stage_key == "approval":
+            allowed.update({"work_order", "repair_request"})
+        elif stage_key == "work_order":
+            allowed.add("work_order")
+    return allowed
+
+
+def _blocked_message(name: str, reason: str, step: str | None,
+                     allowed_steps: set[str]) -> str:
+    """پیام رد اجرای یک ابزار، با دلیلش (stage/multi/hierarchy)."""
+    if reason == "stage":
+        return (f"اجرای ابزار {name} رد شد: این ابزار در مرحله فعلی مجاز نیست.")
+    if reason == "multi":
+        return (f"اجرای ابزار {name} رد شد: در همین دور بیش از یک عملیات "
+                "تغییردهنده درخواست شده است. هر مرحله را جداگانه انجام بده؛ "
+                "ثبت چند خرابی برای یک ارزیابی مجاز است.")
+    names = " یا ".join(f"«{_STEP_FA[s]}»" for s in _STEP_ORDER
+                        if s in allowed_steps)
+    return (f"اجرای ابزار {name} رد شد: قدم «{_STEP_FA.get(step, step)}» "
+            f"الان نوبت نیست؛ قدم بعدی {names} است. اول همان قدم را انجام "
+            "بده، بعد قدم بعدی را بگو.")
 
 
 def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict:
     """یک پیام کاربر را جواب بده؛ ابزار را هم در همین تابع مدیریت کن.
 
-    تک‌مرحله‌ای: در هر پیام فقط «یک بار» به مدل می‌رویم (یک فراخوانی
-    ask). اگر مدل ابزار خواست، همه ابزارهای مجاز همان دور اجرا می‌شوند و
-    نتیجه همه ابزارها در جواب نهایی جمع می‌شود (پیام‌های ابزار به فارسی نوشته
-    شده‌اند و شماره رهگیری و قدم بعدی را دارند). اگر کارت چند قدم دارد
-    (مثلا «ارزیابی ثبت کن و خرابی ثبت کن»)، قدم اول انجام می‌شود و
-    پیام ابزار می‌گوید قدم بعدی چیست — کاربر «ادامه بده» می‌گوید و
-    قدم بعدی در پیام بعد انجام می‌شود. این‌طوری هر جواب فقط یک
-    فراخوانی مدل طول می‌کشد و «در حال فکر کردن» کوتاه می‌شود.
+    زنجیره‌ای (راوند ۴۸ — به‌جای تک‌مرحله‌ای): در هر پیام تا «سه دور»
+    به مدل می‌رویم (MAX_CHAIN_ROUNDS). هر دور حداکثر یک قدم از روال
+    انجام می‌شود (چند register_fault برای یک ارزیابی، یک قدم است) و
+    قدم باید قدم بعدی روال باشد؛ قدم نامرتب رد می‌شود و قدم بعدی گفته
+    می‌شود. بعد از هر دور، نتیجه ابزارها به مدل برگردانده می‌شود تا دور
+    بعد قدم بعدی را بزند. اگر مدل با متن جواب داد (بدون ابزار)، دور
+    همان‌جا تمام است؛ اگر سه دور ابزار زد و هنوز متن نداد، جواب با
+    «برای قدم بعدی بگو «ادامه بده».» تمام می‌شود. گزارش تک‌مرحله‌ای
+    می‌ماند: اگر مدل build_report یا run_report زد، دور همان‌جا تمام
+    است و زنجیره‌ای با چیز دیگری ندارد.
 
     active_plate: پلاک خودروی فعلی سشن (از session_memory)؛ اگر داده نشد،
     پلاک از پیام کاربر یا از نتیجه ابزارهای همین دور پیدا می‌شود.
@@ -290,7 +383,7 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
     اگر در این دور، درخواست تعمیراتی آماده شده باشد، pending_confirmation پر است
     تا رابط کاربری پنجره تایید را نشان بدهد.
 
-    انتخاب ابزار: قبل از فراخوانی به مدل، زیرمجموعه ابزارها از اول
+    انتخاب ابزار: قبل از هر فراخوانی به مدل، زیرمجموعه ابزارها از اول
     حساب می‌شود (tool_select) — پس اگر در همین دور پلاک مشخص شد
     (مثلا جستجوی خودرو)، ابزار قدم بعدی همان خودرو هم در دسترس مدل است.
     """
@@ -300,107 +393,161 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
     # تاییدیه‌های قبلی را نگه دار تا فقط تاییدیه «جدید» این دور را برگردانیم
     seen_ids = {p["confirmation_id"] for p in store.list_pending_confirmations()}
 
-    tools = tool_select.select_tools(messages, active_plate)
-    try:
-        response = ask(messages, tools=tools)
-    except Exception as exc:
-        # تماس با مدل شکست (مثلا ۴۰۵ از LLM_BASE_URL اشتباه) — به‌جای
-        # خطای ۵۰۰ سرور، یک جواب فارسی بده تا کاربر بداند .env را چک کند.
-        detail = str(exc)[:200]
-        return {"reply": ("نتوانستم با سرویس هوش مصنوعی تماس بگیرم. "
-                          f"(خطا: {detail}) اگر این خطا تکرار شد، "
-                          "LLM_BASE_URL و LLM_MODEL را در فایل .env بررسی کن "
-                          "و بک‌اند را ری‌استارت کن."),
-                "pending_confirmation": None,
-                "active_plate": active_plate or ""}
-    msg = response.choices[0].message
-    messages.append(msg.model_dump(exclude_none=True))
-
-    # اگر مدل ابزار نخواست، جواب نهایی همین است
-    if not msg.tool_calls:
-        _refresh_active_plate(active_plate)
-        return {"reply": msg.content or "",
-                "pending_confirmation": _new_confirmation(seen_ids),
-                "active_plate": active_plate or ""}
-
-    # انتخاب پویا فقط برای کاهش ابزارهای ارسالی نیست؛ مرز مجاز بودن اجرا
-    # هم هست. مدل نمی‌تواند نام ابزاری خارج از فهرست همین دور را اجرا کند.
-    # حتی در حالت A/B که همه ابزارها به مدل نشان داده می‌شوند، اجرای
-    # سمت سرور همچنان باید به ابزارهای مجاز مرحله محدود بماند.
-    allowed_names = set(tool_select.tool_names(
-        tool_select.select_tools(messages, active_plate, respect_switch=False)
-    ))
-    requested_names = [call.function.name for call in msg.tool_calls]
-    blocked = {name for name in requested_names if name not in allowed_names}
-
-    # یک دور فقط یک عملیات تغییردهنده مجاز است؛ استثنا: چند register_fault
-    # برای ثبت چند خرابی یک ارزیابی، که batch معتبر همین workflow است.
-    read_only = {
-        "search_vehicle", "search_articles", "read_article", "run_report",
-        "build_report",
-        "search_fault_bank", "search_repair_request", "search_evaluation",
-        "search_work_order", "search_unit", "search_garage", "search_personnel",
-    }
-    mutations = [name for name in requested_names if name not in read_only]
-    if len(mutations) > 1 and not all(name == "register_fault" for name in mutations):
-        blocked.update(mutations[1:])
-    elif len(mutations) > 1:
-        # batch خرابی فقط برای یک ارزیابی مجاز است تا همه خرابی‌ها
-        # داخل یک درخواست/تاییدیه واحد گروه‌بندی شوند.
-        evaluation_ids = []
-        for call in msg.tool_calls:
-            if call.function.name == "register_fault":
-                try:
-                    args = json.loads(call.function.arguments or "{}")
-                    evaluation_ids.append(str(args.get("evaluation_id") or "").strip().upper())
-                except (TypeError, ValueError):
-                    evaluation_ids.append("")
-        first_evaluation = evaluation_ids[0] if evaluation_ids else ""
-        if any(evaluation_id != first_evaluation for evaluation_id in evaluation_ids):
-            seen = False
-            for call in msg.tool_calls:
-                if call.function.name != "register_fault":
-                    continue
-                try:
-                    args = json.loads(call.function.arguments or "{}")
-                    current_evaluation = str(args.get("evaluation_id") or "").strip().upper()
-                except (TypeError, ValueError):
-                    current_evaluation = ""
-                if current_evaluation != first_evaluation or seen:
-                    blocked.add(call.function.name)
-                else:
-                    seen = True
-
     # مرز rowid برای تاییدیه خودکار: فقط ردیف‌های ساخته‌شده در همین دور
     # تازه‌اند (راوند ۲۹؛ قبلاً همه خرابی‌ها/ارزیابی‌ها خوانده می‌شدند).
+    # مرز «قبل از حلقه» گرفته می‌شود و تاییدیه «یک بار» آخر دور ساخته
+    # می‌شود (راوند ۴۸).
     max_fault_rowid = store.max_rowid("faults")
     max_evaluation_rowid = store.max_rowid("evaluations")
-    results: list[str] = []
-    for call in msg.tool_calls:
-        name = call.function.name
-        if name in blocked:
-            result = (f"اجرای ابزار {name} رد شد: این ابزار در مرحله فعلی مجاز نیست "
-                      "یا در همین پیام بیش از یک عملیات تغییردهنده درخواست شده است. "
-                      "هر مرحله را جداگانه انجام بده؛ ثبت چند خرابی برای یک ارزیابی مجاز است.")
-        else:
-            try:
-                print(f"[tool] {name} را صدا می‌زنم...")
-                result = run_tool(name, call.function.arguments)
-            except Exception as exc:
-                print(f"[tool-error] {name}: {type(exc).__name__}: {exc}")
-                result = f"اجرای ابزار {name} با خطای داخلی مواجه شد؛ جزئیات در لاگ سرور ثبت شد."
-        results.append(result)
-        messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
-        if name not in blocked:
-            found = tool_select.plate_from_tool_call(name, call.function.arguments, result)
-            if found is not None:
-                active_plate = found
+
+    all_results: list[str] = []
+    # (فراخوانی، نتیجه، رد شد؟) همه دورها — برای spec گزارش‌ساز.
+    all_calls: list[tuple] = []
+    final_text: str | None = None
+    report_ran = False
+    llm_error_note: str | None = None
+    last_step: str | None = None
+    rounds_with_tools = 0
+
+    for round_no in range(1, MAX_CHAIN_ROUNDS + 1):
+        # پلاک این دور را از اول حل کن (راوند ۴۸ — چسبندگی پلاک): پیام
+        # آخر، بعد پلاک فعال سشن، بعد شماره رهگیری، بعد آخرین پلاک
+        # تاریخچه. همین پلاکِ حل‌شده قدم مجاز زنجیره و ابزار مرحله را
+        # تعیین می‌کند، نه فقط پارامتر ورودی — وگرنه پیامی که پلاک را
+        # صریح می‌گوید ولی active_plate ندارد، قدمش رد می‌شد.
+        resolved_plate = tool_select.resolve_plate(messages, active_plate)
+        if resolved_plate is not None:
+            active_plate = resolved_plate
+        tools = tool_select.select_tools(messages, active_plate)
+        try:
+            response = ask(messages, tools=tools)
+        except Exception as exc:
+            if round_no == 1:
+                # دور اول و هنوز هیچ نتیجه‌ای نیست — دقیقاً جواب قدیمی
+                # نگهبان خطای LLM (تست test_chat_llm_error روی همین
+                # متن و call_count==1 پین شده است).
+                detail = str(exc)[:200]
+                return {"reply": ("نتوانستم با سرویس هوش مصنوعی تماس بگیرم. "
+                                  f"(خطا: {detail}) اگر این خطا تکرار شد، "
+                                  "LLM_BASE_URL و LLM_MODEL را در فایل .env بررسی کن "
+                                  "و بک‌اند را ری‌استارت کن."),
+                        "pending_confirmation": None,
+                        "active_plate": active_plate or ""}
+            # دورهای بعد: قدم‌های انجام‌شده می‌مانند؛ خطا را به جواب
+            # اضافه می‌کنیم و حلقه را می‌بندیم.
+            llm_error_note = ("⚠️ تماس با سرویس هوش مصنوعی برای قدم بعدی قطع شد؛ "
+                              "قدم‌های انجام‌شده بالا آمده‌اند. "
+                              "برای ادامه «ادامه بده» بگو.")
+            break
+        msg = response.choices[0].message
+        messages.append(msg.model_dump(exclude_none=True))
+
+        # اگر مدل ابزار نخواست، جواب نهایی همین است
+        if not msg.tool_calls:
+            final_text = msg.content or ""
+            break
+        rounds_with_tools += 1
+
+        # انتخاب پویا فقط برای کاهش ابزارهای ارسالی نیست؛ مرز مجاز بودن اجرا
+        # هم هست. مدل نمی‌تواند نام ابزاری خارج از فهرست همین دور را اجرا کند.
+        # حتی در حالت A/B که همه ابزارها به مدل نشان داده می‌شوند، اجرای
+        # سمت سرور همچنان باید به ابزارهای مجاز مرحله محدود بماند.
+        allowed_names = set(tool_select.tool_names(
+            tool_select.select_tools(messages, active_plate, respect_switch=False)))
+        allowed_steps = _allowed_chain_steps(last_step, active_plate)
+        # ردشده‌ها با شناسه فراخوانی نگه داشته می‌شوند (نه با نام ابزار)
+        # تا در batch خرابی فقط فراخوانی‌های ارزیابی دیگر رد شوند، نه
+        # همه خرابی‌ها با هم (راوند ۴۸؛ قبلاً رد با نام بود و همه
+        # register_faultها با هم رد می‌شدند).
+        blocked: dict[str, str] = {}
+        blocked_step: dict[str, str | None] = {}
+        round_step: str | None = None
+        batch_evaluation: str | None = None
+        for call in msg.tool_calls:
+            name = call.function.name
+            step = _TOOL_STEPS.get(name)
+            if name not in allowed_names:
+                blocked[call.id] = "stage"
+                blocked_step[call.id] = step
+                continue
+            if step is None:
+                # فقط‌خواندنی یا راه‌اندازی — قدم نیست، همیشه مجاز است.
+                continue
+            if step not in allowed_steps:
+                blocked[call.id] = "hierarchy"
+                blocked_step[call.id] = step
+                continue
+            if name == "register_fault":
+                # batch خرابی فقط برای یک ارزیابی مجاز است تا همه خرابی‌ها
+                # داخل یک درخواست/تاییدیه واحد گروه‌بندی شوند.
+                try:
+                    args = json.loads(call.function.arguments or "{}")
+                    evaluation_id = str(args.get("evaluation_id") or "").strip().upper()
+                except (TypeError, ValueError):
+                    evaluation_id = ""
+                if batch_evaluation is None:
+                    if round_step is not None:
+                        blocked[call.id] = "multi"
+                        blocked_step[call.id] = step
+                        continue
+                    batch_evaluation = evaluation_id
+                    round_step = "fault"
+                elif evaluation_id != batch_evaluation:
+                    blocked[call.id] = "multi"
+                    blocked_step[call.id] = step
+                    continue
+            else:
+                # یک دور فقط یک عملیات تغییردهنده مجاز است.
+                if round_step is not None:
+                    blocked[call.id] = "multi"
+                    blocked_step[call.id] = step
+                    continue
+                round_step = step
+
+        for call in msg.tool_calls:
+            name = call.function.name
+            if call.id in blocked:
+                result = _blocked_message(name, blocked[call.id],
+                                          blocked_step[call.id], allowed_steps)
+            else:
+                try:
+                    print(f"[tool] {name} را صدا می‌زنم...")
+                    result = run_tool(name, call.function.arguments)
+                except Exception as exc:
+                    print(f"[tool-error] {name}: {type(exc).__name__}: {exc}")
+                    result = f"اجرای ابزار {name} با خطای داخلی مواجه شد؛ جزئیات در لاگ سرور ثبت شد."
+                if name in ("build_report", "run_report"):
+                    report_ran = True
+            all_results.append(result)
+            all_calls.append((call, result, call.id in blocked))
+            messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
+            if call.id not in blocked:
+                found = tool_select.plate_from_tool_call(name, call.function.arguments, result)
+                if found is not None:
+                    active_plate = found
+
+        if round_step is not None:
+            last_step = round_step
+        if report_ran:
+            # گزارش تک‌مرحله‌ای است: نه با تغییری زنجیره می‌شود، نه
+            # بعدش دور دیگری می‌زنیم.
+            break
 
     _auto_create_confirmations(
         store.rows_after("faults", max_fault_rowid),
         store.rows_after("evaluations", max_evaluation_rowid))
     _refresh_active_plate(active_plate)
-    reply = "\n\n".join(result for result in results if result)
+
+    parts = [result for result in all_results if result]
+    if final_text:
+        parts.append(final_text)
+    if llm_error_note:
+        parts.append(llm_error_note)
+    cap_hit = (rounds_with_tools == MAX_CHAIN_ROUNDS and final_text is None
+               and not report_ran and llm_error_note is None)
+    if cap_hit:
+        parts.append("برای قدم بعدی بگو «ادامه بده».")
+    reply = "\n\n".join(parts)
     # اگر این دور گزارش‌ساز اجرا شد و موفق بود، spec آن را برگردان تا
     # API آن را به فرانت‌اند بدهد و دکمه «دانلود PDF» زیر پیام بیاید.
     # spec از روی آرگومان‌های خود فراخوانی خوانده می‌شود، نه از متن جواب؛
@@ -410,10 +557,10 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
     # راوند ۳۳: run_report هم اگر لیست بی‌قید را به build_report سپرده
     # باشد، spec از همان کانال thread-local می‌آید.
     report_spec = None
-    for call, result in zip(msg.tool_calls, results):
+    for call, result, is_blocked in all_calls:
         if call.function.name not in ("build_report", "run_report"):
             continue
-        if call.function.name in blocked:
+        if is_blocked:
             continue
         if result.startswith(report_builder.ERROR_PREFIX):
             continue

@@ -75,9 +75,16 @@ class PromptRulesPreservedTest(unittest.TestCase):
         self.assertIn("سلام و احوالپرسی و تشکر و خداحافظی کار نیست", flat)
         self.assertIn("هیچ ابزاری صدا نزن", flat)
 
-    def test_single_round(self):
-        self.assertIn("در هر پیام فقط یک بار به مدل می‌روی", SYSTEM_PROMPT)
+    def test_chain_rounds(self):
+        # راوند ۴۸: قانون تک‌مرحله‌ای («فقط یک بار») با زنجیره سه‌قدمی
+        # عوض شد — پرامپت باید همین قانون تازه را بگوید، نه قانون قدیم را.
+        self.assertNotIn("در هر پیام فقط یک بار به مدل می‌روی", SYSTEM_PROMPT)
+        self.assertIn("در هر پیام تا سه قدم زنجیره‌ای برو، به ترتیب روال", SYSTEM_PROMPT)
+        self.assertIn("قدم نامرتب را نکن و قدم بعدی را بگو", SYSTEM_PROMPT)
+        self.assertIn("قدم چهارم را با «ادامه بده» بخواه", SYSTEM_PROMPT)
         self.assertIn("«ادامه بده»", SYSTEM_PROMPT)
+        self.assertIn("موضوع گفتگو همان پلاک است، حتی اگر پلاک را نگویند؛ "
+                      "پلاک تازه یعنی موضوع تازه.", SYSTEM_PROMPT)
 
     def test_latest_evaluation_fault_guard(self):
         self.assertIn("فقط روی آخرین ارزیابی", SYSTEM_PROMPT)
