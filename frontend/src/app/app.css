@@ -14,14 +14,12 @@
 }
 .layout { display: flex; flex-direction: column; min-height: 100vh; }
 
-/* نوار بالای صفحه — برند + تب‌ها، چسبان بالا. شفافیت ۰٫۷۲ (دور سوم
-   راوند ۶۲) تا سر صاعقه و فلش توفان از پشت نوار مات دیده شود؛
-   `backdrop-filter` تارِ روی آن را نگه می‌دارد. */
+/* نوار بالای صفحه — برند + تب‌ها، چسبان بالا */
 .topbar {
   position: sticky; top: 0; z-index: 90;
   display: flex; align-items: center; gap: 24px;
   padding: 12px 28px;
-  background: rgba(10, 22, 40, 0.72); backdrop-filter: blur(10px);
+  background: rgba(10, 22, 40, 0.88); backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 10px; cursor: pointer; flex-shrink: 0; }
@@ -41,10 +39,8 @@
   box-shadow: inset 0 0 0 1px var(--line2), 0 0 18px rgba(37, 99, 235, 0.25);
 }
 
-/* ناحیه اصلی — `position` + `z-index` برای این است که محتوای اپ روی
-   لایه توفان (`<app-storm />`، ‏z-index ۰) بنشیند و باران/فلش از پشت
-   متن دیده شود، نه روی آن (راوند ۶۲ دور دوم) */
-.main { position: relative; z-index: 1; flex: 1; padding: 26px; max-width: 1080px; margin: 0 auto; width: 100%; }
+/* ناحیه اصلی */
+.main { flex: 1; padding: 26px; max-width: 1080px; margin: 0 auto; width: 100%; }
 .card {
   background: linear-gradient(180deg, #101f38, #0c1729);
   border: 1px solid var(--line); border-radius: 16px;

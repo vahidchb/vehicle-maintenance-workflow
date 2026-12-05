@@ -1,32 +1,48 @@
-// اسپلش لودینگ — صحنه گاراژ + روشن‌شدن تدریجی لوگو از تاریکی (راوند ۶۲، دور سوم)
-// بعد از لاگین: گاراژ تاریک → در بالا می‌رود → چراغ‌های خودرو روشن می‌شوند →
-// خودرو از گاراژ بیرون می‌آید → تاریکی → لوگو کم‌کم از تاریکی نور می‌گیرد →
-// مکثِ تمیز روی لوگوی روشن → محوِ آرام به اپ. کل اینترو ~۱۱٫۵ ثانیه.
-// تونل نئونِ راوند ۶۱ حذف شد — صحنه گاراژ جای ورودی تونل را گرفت؛ دو لحظه‌ای
-// که باید بمانند: بیرون آمدن خودرو از گاراژ، و روشن‌شدن تدریجی لوگو از تاریکی.
-// کلیک/تپ ردش می‌کند؛ اگر تایمرها به هر دلیل کار نکردند، انیمیشن CSS پشتیبان
-// (host-kill) لایه را تا ~۱۳٫۷ ثانیه پنهان می‌کند. حرکت کمتر
-// (prefers-reduced-motion): فقط لوگوی روشن + اینتروی کوتاه، بدون گاراژ.
-// اگر فایل splash-car.webp نباشد، سیلوئتِ CSS جای خودرو می‌نشیند —
-// هیچ‌وقت تصویر خراب دیده نمی‌شود. هیچ تماس شبکه‌ای ندارد و وابستگی
-// تازه نمی‌خواهد.
+// اسپلش لودینگ — قاب پایانی: تصویر لوگوی خودرو + «نت» (مدل ۶، انتخاب وحید؛ راوند ۵۸)
+// موقع بوت اپ روی همه‌چیز می‌آید: اول نورهای آبی «جمع» می‌شوند و در
+// مرکز یک گوی سفیدِ داغ روشن می‌شود (core)، بعد حلقه‌ای از ذره‌های
+// فیروزه‌ای به بیرون می‌پاشد (burst)، بعد حلقه ضخیم فیروزه‌ای دور لوگو
+// کشیده می‌شود و تصویر لوگو با محو و بزرگ‌شدن فرود می‌آید و آرام می‌ایستد.
+// در پایان کل لایه محو می‌شود. کلیک/تپ ردش می‌کند؛ اگر تایمرها به هر دلیل
+// کار نکردند، یک انیمیشن CSS پشتیبان (host-kill) لایه را تا ۵ ثانیه
+// پنهان می‌کند. هیچ تماس شبکه‌ای ندارد و وابستگی تازه نمی‌خواهد.
 import { Component, EventEmitter, OnDestroy, OnInit, Output, signal } from '@angular/core';
 
 // چند میلی‌ثانیه اینترو کامل طول بکشد، بعد محو شروع می‌شود
-// (دور سوم راوند ۶۲: گاراژ ~۶٫۴ ثانیه + روشن‌شدن تدریجی لوگو + مکث ~۲ ثانیه‌ای)
-const INTRO_MS = 11500;
-// محو شدن چقدر طول بکشد (۰٫۶ ثانیه)
-const FADE_MS = 600;
-// حرکت کمتر: فقط لوگوی روشن + اینتروی کوتاه (محو همان ۰٫۶ ثانیه می‌ماند
-// تا با transition در CSS هم‌خوان باشد)
-const INTRO_MS_REDUCED = 1200;
+const INTRO_MS = 2800;
+// محو شدن چقدر طول بکشد
+const FADE_MS = 450;
 
-// یک جرقه: فقط شماره‌اش را می‌خواهد — مکان و تأخیر از ‎--d در CSS می‌آیند
-interface TunnelSparkle {
+interface SplashParticle {
   id: number;
   left: number; // درصد از عرض
   top: number; // درصد از ارتفاع
-  delay: number; // پله تأخیر چشمک (۰ تا ۷)
+  size: number; // px
+  delay: number; // ثانیه — شروع حرکت
+  dur: number; // ثانیه — طول حرکت
+  dx: string; // جابه‌جایی به سمت مرکز (مثلا -12vw)
+  dy: string;
+}
+
+interface SplashBurstParticle {
+  id: number;
+  size: number; // px
+  delay: number; // ثانیه — شروع پاشش (همه حوالی لحظه انفجار)
+  dur: number; // ثانیه — طول پرواز به بیرون
+  bx: string; // جابه‌جایی شعاعی به بیرون (مثلا 120px)
+  by: string;
+}
+
+// تصادفی قطعی (seed ثابت) تا چیدمان ذره‌ها در هر بار لود یکی باشد
+function mulberry32(seed: number) {
+  let a = seed;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 @Component({
@@ -40,36 +56,55 @@ export class SplashComponent implements OnInit, OnDestroy {
   // true یعنی محو شدن شروع شده (کلاس leaving روی host)
   leaving = signal(false);
 
-  // true یعنی فایل splash-car.webp پیدا نشد — سیلوئتِ CSS جای خودرو می‌نشیند
-  carImgMissing = signal(false);
-
   private hideTimer: ReturnType<typeof setTimeout> | null = null;
   private removeTimer: ReturnType<typeof setTimeout> | null = null;
-  private introMs = INTRO_MS;
-  private fadeMs = FADE_MS;
 
-  // ۸ جرقه ریز دور لوگو — موقع مکثِ پایانی (۹٫۸ تا ~۱۱٫۵ ثانیه) چشمک می‌زنند
-  readonly sparkles: TunnelSparkle[] = [
-    { id: 0, left: 24, top: 30, delay: 0 },
-    { id: 1, left: 30, top: 68, delay: 2 },
-    { id: 2, left: 68, top: 24, delay: 1 },
-    { id: 3, left: 76, top: 62, delay: 3 },
-    { id: 4, left: 42, top: 18, delay: 5 },
-    { id: 5, left: 58, top: 78, delay: 4 },
-    { id: 6, left: 18, top: 52, delay: 6 },
-    { id: 7, left: 82, top: 40, delay: 7 },
-  ];
+  // ۲۶ ذره نور آبی که از اطراف به سمت مرکز (گوی داغ) کشیده می‌شوند —
+  // همه تا ~۰٫۹ ثانیه به مرکز می‌رسند تا گوی روشن شود (قبلاً تا ۵۵٪
+  // مسیر می‌رفتند و تا ۲٫۳ ثانیه پخش بودند)
+  readonly particles: SplashParticle[] = (() => {
+    const rand = mulberry32(20261205);
+    const list: SplashParticle[] = [];
+    for (let i = 0; i < 26; i++) {
+      const left = 4 + rand() * 92;
+      const top = 6 + rand() * 88;
+      list.push({
+        id: i,
+        left,
+        top,
+        size: 2 + rand() * 4,
+        delay: 0.05 + rand() * 0.8,
+        dur: 0.55 + rand() * 0.35,
+        // جابه‌جایی تا مرکز گوی (۵۰٪ عرض، ۴۶٪ ارتفاع — مرکز حلقه)
+        dx: `${((50 - left) * 0.95).toFixed(1)}vw`,
+        dy: `${((46 - top) * 0.95).toFixed(1)}vh`,
+      });
+    }
+    return list;
+  })();
+
+  // ۱۸ ذره فیروزه‌ای که لحظه انفجار (~۰٫۹ ثانیه) از گوی به بیرون
+  // می‌پاشند — حلقه ذره‌ها دور هسته، مثل فریم وسط ریل مرجع
+  readonly burstParticles: SplashBurstParticle[] = (() => {
+    const rand = mulberry32(20261205);
+    const list: SplashBurstParticle[] = [];
+    for (let i = 0; i < 18; i++) {
+      const angle = rand() * Math.PI * 2;
+      const radius = 70 + rand() * 130; // ۷۰ تا ۲۰۰ پیکسل از مرکز
+      list.push({
+        id: i,
+        size: 3 + rand() * 4,
+        delay: 0.9 + rand() * 0.15,
+        dur: 0.6 + rand() * 0.4,
+        bx: `${(Math.cos(angle) * radius).toFixed(0)}px`,
+        by: `${(Math.sin(angle) * radius).toFixed(0)}px`,
+      });
+    }
+    return list;
+  })();
 
   ngOnInit() {
-    // حرکت کمتر: اینتروی کوتاه، بدون گاراژ (CSS هم همه انیمیشن‌ها را
-    // به حالت نهایی‌شان می‌رساند — گاراژ محو، لوگو مستقیم روشن دیده می‌شود)
-    if (
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    ) {
-      this.introMs = INTRO_MS_REDUCED;
-    }
-    this.hideTimer = setTimeout(() => this.startLeaving(), this.introMs);
+    this.hideTimer = setTimeout(() => this.startLeaving(), INTRO_MS);
   }
 
   ngOnDestroy() {
@@ -85,7 +120,7 @@ export class SplashComponent implements OnInit, OnDestroy {
     if (this.leaving()) return;
     this.leaving.set(true);
     this.clearTimers();
-    this.removeTimer = setTimeout(() => this.done.emit(), this.fadeMs);
+    this.removeTimer = setTimeout(() => this.done.emit(), FADE_MS);
   }
 
   private clearTimers() {

@@ -1,4 +1,4 @@
-<!-- اسپلش لودینگ آبی — صحنه گاراژ + روشن‌شدن تدریجی لوگو از تاریکی (راوند ۶۲، دور سوم) -->
+<!-- اسپلش لودینگ آبی — قاب پایانی: تصویر لوگوی خودرو + «نت» (مدل ۶، راوند ۵۸) -->
 <!-- کلیک/تپ روی هر جای آن ردش می‌کند؛ نقش دکمه هم دارد (Enter). -->
 <div
   class="splash"
@@ -9,84 +9,76 @@
   tabindex="0"
   aria-label="رد کردن معرفی"
 >
-  <!-- هاله‌های نور آبی پس‌زمینه -->
+  <!-- هاله‌های نور آبی پس‌زمینه — سومی ابر مرکزی است که به سمت گوی جمع می‌شود -->
   <div class="nebula nebula-a" aria-hidden="true"></div>
   <div class="nebula nebula-b" aria-hidden="true"></div>
   <div class="nebula nebula-c" aria-hidden="true"></div>
 
-  <!-- صحنه گاراژ (۰ تا ~۶٫۴ ثانیه): در بالا می‌رود، چراغ‌ها روشن می‌شوند،
-       خودرو بیرون می‌آید، بعد همه‌چیز به تاریکی می‌رود -->
-  <div class="garage" aria-hidden="true">
-    <div class="garage-frame">
-      <!-- نورِ بیرونِ گاراژ که با باز شدن در می‌تابد -->
-      <div class="garage-light"></div>
+  <!-- موج نور که از چپ به راست می‌گذرد -->
+  <div class="sweep sweep-1" aria-hidden="true"></div>
+  <div class="sweep sweep-2" aria-hidden="true"></div>
 
-      <!-- خودرو — بیرون می‌آید (بزرگ‌تر + پایین‌تر)؛ پرتوها و هاله با اویند -->
-      <div class="garage-car-move">
-        @if (!carImgMissing()) {
-          <img
-            class="garage-car"
-            src="splash-car.webp"
-            alt=""
-            draggable="false"
-            (error)="carImgMissing.set(true)"
-          />
-        } @else {
-          <!-- پشتیبان: اگر فایل splash-car.webp نباشد، سیلوئتِ CSS خودرو -->
-          <svg class="garage-silhouette" viewBox="0 0 720 320" aria-hidden="true">
-            <path
-              d="M 38 262 L 44 214 Q 48 196 78 190 L 175 184 Q 235 118 305 104 Q 385 92 448 104 Q 525 116 585 162 L 655 176 Q 688 182 694 202 L 694 240 Q 690 262 664 262 Z"
-              fill="#0a1628"
-              stroke="rgba(103,232,249,0.55)"
-              stroke-width="2"
-            />
-            <polygon points="255,176 300,126 352,120 352,172" fill="rgba(125,211,252,0.10)" stroke="rgba(103,232,249,0.25)" stroke-width="1" />
-            <polygon points="368,120 430,122 490,142 545,166 368,172" fill="rgba(125,211,252,0.10)" stroke="rgba(103,232,249,0.25)" stroke-width="1" />
-            <circle cx="228" cy="262" r="36" fill="#050b1e" stroke="rgba(103,232,249,0.7)" stroke-width="2" />
-            <circle cx="600" cy="262" r="36" fill="#050b1e" stroke="rgba(103,232,249,0.7)" stroke-width="2" />
-            <circle cx="228" cy="262" r="14" fill="none" stroke="rgba(125,211,252,0.35)" stroke-width="2" />
-            <circle cx="600" cy="262" r="14" fill="none" stroke="rgba(125,211,252,0.35)" stroke-width="2" />
-            <ellipse cx="684" cy="206" rx="7" ry="4" fill="#e0f2fe" />
-            <ellipse cx="684" cy="206" rx="14" ry="8" fill="rgba(224,242,254,0.25)" />
-          </svg>
-        }
-        <!-- پرتوهای چراغ جلو + هاله نور روی کف -->
-        <div class="beam beam-left"></div>
-        <div class="beam beam-right"></div>
-        <div class="headlight-glow"></div>
-      </div>
+  <!-- پرتوهای نور از پایین به سمت مرکز -->
+  <div class="beam beam-left" aria-hidden="true"></div>
+  <div class="beam beam-right" aria-hidden="true"></div>
 
-      <!-- درِ گاراژ — اول بسته است، ۱ تا ۲٫۲ ثانیه بالا می‌رود -->
-      <div class="garage-door-mask">
-        <div class="garage-door"></div>
-      </div>
-
-      <!-- قاب ورودی گاراژ — خط نور دور دهانه -->
-      <div class="garage-frame-edge"></div>
-    </div>
-  </div>
-
-  <!-- مشکیِ خالصِ مکث پایانی — با محو شدن گاراژ (۵٫۴ تا ۶٫۴ ثانیه) بالا می‌آید و می‌ماند -->
-  <div class="blackout" aria-hidden="true"></div>
-
-  <!-- جرقه‌های ریز دور لوگو — موقع مکثِ پایانی (۹٫۸ تا ~۱۱٫۵ ثانیه) چشمک می‌زنند -->
-  <div class="sparkles" aria-hidden="true">
-    @for (s of sparkles; track s.id) {
+  <!-- ذره‌های نور که به سمت گوی مرکزی کشیده می‌شوند -->
+  <div class="particles" aria-hidden="true">
+    @for (p of particles; track p.id) {
       <span
-        class="sparkle"
-        [style.left.%]="s.left"
-        [style.top.%]="s.top"
-        [style.--d]="s.delay"
+        class="particle"
+        [style.left.%]="p.left"
+        [style.top.%]="p.top"
+        [style.width.px]="p.size"
+        [style.height.px]="p.size"
+        [style.animation-delay.s]="p.delay"
+        [style.animation-duration.s]="p.dur"
+        [style.--dx]="p.dx"
+        [style.--dy]="p.dy"
       ></span>
     }
   </div>
 
-  <!-- صحنه مرکزی — لوگو که از تاریکی کم‌کم نور می‌گیرد -->
+  <!-- ذره‌های انفجار — لحظه روشن‌شدن گوی، شعاعی به بیرون می‌پاشند -->
+  <div class="burst" aria-hidden="true">
+    @for (p of burstParticles; track p.id) {
+      <span
+        class="burst-particle"
+        [style.width.px]="p.size"
+        [style.height.px]="p.size"
+        [style.animation-delay.s]="p.delay"
+        [style.animation-duration.s]="p.dur"
+        [style.--bx]="p.bx"
+        [style.--by]="p.by"
+      ></span>
+    }
+  </div>
+
+  <!-- صحنه مرکزی -->
   <div class="stage">
     <div class="logo-zone">
-      <!-- تصویر لوگوی خودرو + «نت» (مدل ۶، انتخاب وحید) — از تاریکیِ بعد از
-           گاراژ (۶٫۴ ثانیه) کم‌کم نور می‌گیرد و تا پایان اینترو تنها روی
-           مشکی می‌ماند. زیرنویس «سیستم نگهداری خودرو» داخل خود تصویر است. -->
+      <!-- گوی سفیدِ داغ — انرژی اول اینجا جمع می‌شود، بعد حلقه و لوگو می‌آیند -->
+      <div class="core" aria-hidden="true"></div>
+      <!-- حلقه‌ای که دور لوگو کشیده می‌شود — ضخیم و فیروزه‌ای، مثل فریم پایانی ریل -->
+      <div class="ring-wrap" aria-hidden="true">
+        <svg class="ring" viewBox="0 0 200 200">
+          <defs>
+            <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#a5f3fc" />
+              <stop offset="0.5" stop-color="#22d3ee" />
+              <stop offset="1" stop-color="#0284c7" />
+            </linearGradient>
+          </defs>
+          <circle class="ring-track" cx="100" cy="100" r="88" />
+          <circle class="ring-draw" cx="100" cy="100" r="88" />
+        </svg>
+        <div class="flare"></div>
+      </div>
+
+      <!-- قاب پایانی: تصویر لوگوی خودرو + «نت» (مدل ۶، انتخاب وحید) —
+           در فاز فرود (۱٫۶۵ ثانیه) با محو و بزرگ‌شدن ظاهر می‌شود و جای
+           «نت» سه‌بعدی CSS را می‌گیرد؛ زیرنویس «سیستم نگهداری خودرو»
+           خودش داخل تصویر است، پس زیرنویس جداگانه حذف شد -->
       <div class="logo-img-wrap">
         <img
           class="logo-img"

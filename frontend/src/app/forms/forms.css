@@ -1,23 +1,16 @@
-/* تب «فرم‌ها» (راوند ۵۹) — تم تیره اپ (#0a1628 + آبی #2563eb) با
+/* تب «فرم‌ها» (راوند ۵۹) — تم تیره اپ (#0a0a0c + قرمز #e10600) با
    شیشه‌مورفیسم و نارنجی کم‌رنگِ مرجع ریل (Gravity Calendar):
    نارنجی فقط روی دکمه «ثبت جدید» (+ New) و نقطه‌های کوچک لیست است —
    نه شست‌وشوی نارنجی، نه هاله روی ردیف‌ها و فوکوس‌ها.
-   برای تنظیم نارنجی فقط همین متغیرها را عوض کن.
-   راوند ۶۴ — دقیقاً مثل Gravity Calendar (فقط نمایشی؛ منطق، فیلدها،
-   اعتبارسنجی و جریان لیست → گرید → «ثبت جدید» → فرم دست نخورده):
-   بلوک‌های شیشه‌ای با جاذبه از بالا می‌افتند و روی تخته جا می‌افتند
-   (سقوط + جهش کوچک)، تخته سه‌بعدی با خط لیزر نارنجی و کف نورانی،
-   پنل جزئیات مثل پنل SELECTED BLOCK ریل، و «ثبت جدید» مثل + New
-   که بلوک تازه را می‌اندازد. تم آبی سیستم حفظ شده؛ پس‌زمینه قهوه‌ای
-   گرم ریل کپی نشده. همه‌اش CSS خالص؛ بدون وابستگی تازه. */
+   برای تنظیم نارنجی فقط همین متغیرها را عوض کن. */
 :host {
-  --blue: #2563eb;
-  --blue-bright: #38bdf8;
-  --blue-soft: #7dd3fc;
-  --grad: linear-gradient(135deg, #38bdf8, #2563eb);
-  --card2: #122036;
+  --red: #e10600;
+  --red-bright: #ff2a1f;
+  --red-soft: #ff6b5e;
+  --grad: linear-gradient(135deg, #ff2a1f, #e10600);
+  --card2: #16161a;
   --line: rgba(255, 255, 255, 0.09);
-  --line2: rgba(37, 99, 235, 0.45);
+  --line2: rgba(225, 6, 0, 0.45);
   --text: #f5f5f7;
   --muted: #a1a1aa;
   --muted2: #71717a;
@@ -32,19 +25,17 @@
 }
 
 .forms-card {
-  background: linear-gradient(180deg, #101f38, #0c1729);
+  background: linear-gradient(180deg, #141417, #101012);
   border: 1px solid var(--line);
   border-radius: 16px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   padding: 22px;
-  /* بستر سه‌بعدی برای شیب دکمه‌ها و کارت‌ها */
-  perspective: 1400px;
 }
 
 header { text-align: center; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 header h1 {
   font-size: 22px; margin: 0 0 6px;
-  background: linear-gradient(90deg, #7dd3fc, #2563eb);
+  background: linear-gradient(90deg, #ff6b5e, #e10600);
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 header .subtitle { color: var(--muted); font-size: 13px; margin: 0; }
@@ -53,62 +44,28 @@ header .subtitle { color: var(--muted); font-size: 13px; margin: 0; }
 .error { color: #fca5a5; text-align: center; padding: 32px 0; }
 .error.small { padding: 4px 0 10px; text-align: right; font-size: 13px; }
 
-/* --- لیست اسم موضوع‌ها — تخته سه‌بعدی ریل: بلوک‌های شیشه‌ای روی
-   تخته‌ای که کمی به عقب خوابیده (rotateX)، با خط لیزر نارنجی بالای
-   تخته و هاله کف زیر بلوک‌ها --- */
-.topic-list {
-  position: relative;
-  display: flex; flex-direction: column; gap: 10px; margin-top: 18px;
-  perspective: 1400px;
-  transform: rotateX(5deg); transform-origin: center top;
-  padding-bottom: 30px;
-}
-/* خط لیزر نارنجی بالای تخته — مثل خط لیزر ریل */
-.topic-list::before {
-  content: ""; display: block; height: 2px; border-radius: 2px; flex-shrink: 0;
-  background: linear-gradient(90deg, transparent, rgba(240, 162, 74, 0.85), transparent);
-  box-shadow: 0 0 14px rgba(240, 162, 74, 0.55);
-  animation: laser-pulse 3.2s ease-in-out infinite;
-}
-/* کف تخته — هاله ملایم آبی زیر بلوک‌ها */
-.topic-list::after {
-  content: ""; position: absolute; left: 6%; right: 6%; bottom: 0; height: 46px;
-  background: radial-gradient(ellipse at center, rgba(37, 99, 235, 0.30), transparent 70%);
-  pointer-events: none; z-index: 0;
-}
+/* --- لیست اسم موضوع‌ها — ردیف‌های شیشه‌ای مثل بلوک‌های ریل --- */
+.topic-list { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
 .topic-row {
-  position: relative; overflow: hidden; z-index: 1;
   display: flex; align-items: center; gap: 14px;
   padding: 14px 18px; text-align: right; cursor: pointer;
   background: var(--glass); color: var(--text); font-family: inherit;
-  border: 1px solid var(--glass-line); border-radius: 14px;
+  border: 1px solid var(--glass-line); border-radius: 16px;
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   box-shadow: var(--glass-shadow);
-  transition: border-color 0.25s ease, background 0.25s ease,
-    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
-  /* بلوک شیشه‌ای با جاذبه می‌افتد و روی تخته جا می‌افتد — امضای ریل */
-  animation: block-drop 0.8s backwards;
-  animation-delay: calc(var(--i, 0) * 80ms);
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.15s ease;
 }
-.topic-row > * { position: relative; z-index: 1; }
 .topic-row:hover {
-  border-color: rgba(125, 211, 252, 0.55);
-  background: rgba(255, 255, 255, 0.08);
-  /* کارت به سمت بیننده بلند می‌شود و کمی به عقب خم می‌شود */
-  transform: translateY(-2px) translateZ(24px) rotateX(-3deg);
-  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(125, 211, 252, 0.25), 0 0 32px rgba(37, 99, 235, 0.35);
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.07);
+  transform: translateY(-1px);
 }
-.topic-row:focus-visible { outline: 2px solid var(--blue-bright); outline-offset: 2px; }
-.topic-row:hover .topic-step { border-color: var(--blue-bright); color: var(--blue-soft); }
-.topic-row:hover .topic-title { color: #fff; }
-.topic-row:hover .topic-arrow { transform: translateX(-4px); color: var(--blue-soft); }
 /* برچسب قدم — مثل لیبل‌های کوچک ریل (SELECTED BLOCK): خنثی، نه نارنجی */
 .topic-step {
   flex-shrink: 0; font-size: 11px; font-weight: bold; white-space: nowrap;
   letter-spacing: 0.04em;
   color: var(--muted); border: 1px solid var(--line);
   background: transparent; padding: 4px 10px; border-radius: 99px;
-  transition: border-color 0.25s ease, color 0.25s ease;
 }
 .topic-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 /* نقطه نارنجی کوچک کنار عنوان — مثل نقطه‌های لیست THIS WEEK در ریل */
@@ -116,15 +73,13 @@ header .subtitle { color: var(--muted); font-size: 13px; margin: 0; }
   display: inline-block; width: 7px; height: 7px; border-radius: 50%;
   background: var(--orange); box-shadow: 0 0 8px rgba(240, 162, 74, 0.55);
   margin-left: 8px; vertical-align: middle; flex-shrink: 0;
-  animation: dot-pulse 2.8s ease-in-out infinite;
-  animation-delay: calc(var(--i, 0) * 250ms);
 }
 .topic-title { font-size: 15px; font-weight: bold; display: flex; align-items: center; }
 .topic-desc { font-size: 13px; color: var(--muted); }
 .topic-count { flex-shrink: 0; font-size: 12.5px; color: var(--muted2); white-space: nowrap; }
-.topic-arrow { flex-shrink: 0; color: var(--muted2); font-size: 18px; transition: transform 0.25s ease, color 0.25s ease; }
+.topic-arrow { flex-shrink: 0; color: var(--muted2); font-size: 18px; }
 
-.topic-head { display: flex; align-items: flex-start; gap: 14px; margin: 18px 0 6px; animation: block-drop-sm 0.5s backwards; }
+.topic-head { display: flex; align-items: flex-start; gap: 14px; margin: 18px 0 6px; }
 .topic-head-text h2 { font-size: 18px; margin: 0 0 4px; color: var(--text); }
 .topic-head-text .topic-desc { margin: 0; }
 
@@ -132,19 +87,17 @@ header .subtitle { color: var(--muted); font-size: 13px; margin: 0; }
 .btn-primary {
   padding: 13px 26px; border: none; border-radius: 99px; cursor: pointer;
   font-family: inherit; font-size: 15px; font-weight: bold; color: #fff;
-  background: var(--grad); box-shadow: 0 8px 24px rgba(37, 99, 235, 0.4);
+  background: var(--grad); box-shadow: 0 8px 24px rgba(225, 6, 0, 0.4);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
-.btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 12px 28px rgba(37, 99, 235, 0.5); }
-.btn-primary:active:not(:disabled) { transform: translateY(0) scale(0.97); }
+.btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 12px 28px rgba(225, 6, 0, 0.5); }
 .btn-primary:disabled { opacity: 0.45; cursor: default; }
 .btn-ghost {
   padding: 13px 26px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 99px; cursor: pointer;
   font-family: inherit; font-size: 15px; font-weight: bold; color: var(--text); background: rgba(255, 255, 255, 0.04);
-  transition: background 0.15s ease, transform 0.15s ease;
+  transition: background 0.15s ease;
 }
 .btn-ghost:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
-.btn-ghost:active:not(:disabled) { transform: scale(0.97); }
 .btn-ghost:disabled { opacity: 0.45; cursor: default; }
 .btn-small { padding: 9px 18px; font-size: 13.5px; flex-shrink: 0; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
@@ -157,36 +110,29 @@ header .subtitle { color: var(--muted); font-size: 13px; margin: 0; }
   font-family: inherit; font-size: 15px; font-weight: bold; color: #2a1503;
   background: linear-gradient(135deg, #f6b25c, var(--orange-deep));
   box-shadow: 0 8px 22px rgba(240, 162, 74, 0.22);
-  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease;
-  /* مثل + New ریل: بلوک تازه از بالا می‌افتد + تپش آرامِ هاله */
-  animation:
-    block-drop-sm 0.55s 0.1s backwards,
-    cta-glow 3.4s ease-in-out 0.65s infinite;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
-.btn-new:hover:not(:disabled) { transform: translateY(-2px) rotateX(-8deg); box-shadow: 0 14px 30px rgba(240, 162, 74, 0.35); }
-.btn-new:active:not(:disabled) { transform: scale(0.97); }
+.btn-new:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 12px 26px rgba(240, 162, 74, 0.32); }
 .btn-new:disabled { opacity: 0.45; cursor: default; }
 
 /* --- گرید (همان گریدهای اپ) --- */
-.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: #0c1729; animation: block-drop 0.7s backwards; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 16px; background: #101012; }
 table { width: 100%; border-collapse: collapse; }
 thead th {
-  text-align: right; font-size: 12.5px; color: var(--blue-soft); font-weight: bold;
-  padding: 13px 12px; background: rgba(37, 99, 235, 0.1); white-space: nowrap;
-  border-bottom: 1px solid rgba(37, 99, 235, 0.25);
+  text-align: right; font-size: 12.5px; color: var(--red-soft); font-weight: bold;
+  padding: 13px 12px; background: rgba(225, 6, 0, 0.1); white-space: nowrap;
+  border-bottom: 1px solid rgba(225, 6, 0, 0.25);
 }
-thead th:first-child { border-top-right-radius: 14px; }
-thead th:last-child { border-top-left-radius: 14px; }
+thead th:first-child { border-top-right-radius: 16px; }
+thead th:last-child { border-top-left-radius: 16px; }
 td { padding: 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); font-size: 13.5px; vertical-align: middle; color: #d4d4d8; }
-/* سطرهای جدول: <tr> در مرورگر transform نمی‌پذیرد، پس ورودشان
-   محو پلکانی است (opacity) نه جابه‌جایی */
-tbody tr { cursor: pointer; transition: background 0.15s ease; animation: row-fade 0.4s ease backwards; animation-delay: calc(var(--i, 0) * 40ms); }
+tbody tr { cursor: pointer; transition: background 0.15s ease; }
 tbody tr:last-child td { border-bottom: none; }
 tbody tr:hover { background: rgba(255, 255, 255, 0.04); }
-tbody tr.selected { background: rgba(37, 99, 235, 0.1); }
+tbody tr.selected { background: rgba(225, 6, 0, 0.1); }
 .tracking {
   font-family: monospace; font-size: 12px; font-weight: bold; white-space: nowrap;
-  background: rgba(37, 99, 235, 0.12); color: #bfdbfe;
+  background: rgba(225, 6, 0, 0.12); color: #ffb4ad;
   padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line2);
 }
 .badge { font-size: 12px; font-weight: bold; white-space: nowrap; padding: 4px 11px; border-radius: 99px; }
@@ -195,78 +141,44 @@ tbody tr.selected { background: rgba(37, 99, 235, 0.1); }
 .badge-info { background: rgba(255, 255, 255, 0.08); color: #d4d4d8; border: 1px solid rgba(255, 255, 255, 0.2); }
 .badge-bad { background: rgba(225, 6, 0, 0.15); color: #f87171; border: 1px solid rgba(225, 6, 0, 0.55); }
 
-.garage-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 20px 4px 4px; animation: block-drop-sm 0.4s ease 0.15s backwards; }
+.garage-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 20px 4px 4px; }
 .garage-count { color: var(--muted); font-size: 13px; }
 .garage-pages { display: flex; gap: 6px; }
 .garage-pages button { min-width: 36px; height: 36px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line); background: transparent; color: var(--text); font-size: 13.5px; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
 .garage-pages button:hover:not(:disabled) { border-color: var(--line2); }
-.garage-pages button.active { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: bold; }
+.garage-pages button.active { background: #e10600; border-color: #e10600; color: #fff; font-weight: bold; }
 .garage-pages button:disabled { opacity: 0.35; cursor: default; }
 
-.empty-state { text-align: center; padding: 44px 16px; animation: block-drop-sm 0.45s backwards; }
+.empty-state { text-align: center; padding: 44px 16px; }
 .empty-icon { font-size: 44px; margin-bottom: 10px; }
 .empty-state p { color: var(--muted); margin: 4px 0; font-size: 14px; }
 .empty-state .empty-title { color: var(--text); font-size: 16px; font-weight: bold; }
 
-.detail { margin-top: 20px; border: 1px solid var(--glass-line); border-radius: 14px; padding: 18px; background: var(--glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--glass-shadow); animation: block-drop 0.7s backwards; }
+.detail { margin-top: 20px; border: 1px solid var(--glass-line); border-radius: 16px; padding: 18px; background: var(--glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--glass-shadow); }
 .detail-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.detail-title { display: flex; flex-direction: column; align-items: flex-start; }
-/* برچسب پنل SELECTED BLOCK ریل — حروف باز، نقطه نارنجیِ «الان» */
-.selected-label {
-  display: inline-flex; align-items: center; gap: 6px;
-  font-size: 10.5px; font-weight: bold; letter-spacing: 0.18em;
-  color: var(--blue-soft); margin-bottom: 4px;
-}
-.selected-dot {
-  width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
-  background: var(--orange); box-shadow: 0 0 8px rgba(240, 162, 74, 0.6);
-  animation: dot-pulse 2.8s ease-in-out infinite;
-}
 .detail-title h2 { font-size: 16px; margin: 0; color: var(--text); }
-.close { border: none; background: rgba(255, 255, 255, 0.08); color: var(--text); cursor: pointer; font-size: 14px; width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0; transition: background 0.15s ease, transform 0.15s ease; }
-.close:hover { background: rgba(37, 99, 235, 0.25); transform: scale(1.08); }
+.close { border: none; background: rgba(255, 255, 255, 0.08); color: var(--text); cursor: pointer; font-size: 14px; width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0; }
+.close:hover { background: rgba(225, 6, 0, 0.25); }
 .detail dl { margin: 12px 0 0; }
-.detail-row { display: flex; gap: 12px; padding: 7px 0; border-top: 1px solid rgba(255, 255, 255, 0.07); animation: block-drop-sm 0.35s ease backwards; animation-delay: calc(var(--i, 0) * 40ms); }
+.detail-row { display: flex; gap: 12px; padding: 7px 0; border-top: 1px solid rgba(255, 255, 255, 0.07); }
 .detail-row dt { color: var(--muted); font-size: 13px; min-width: 120px; }
 .detail-row dd { margin: 0; font-size: 13px; color: var(--text); }
 
 /* --- فرم --- */
 .form-view { margin-top: 16px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
-/* فرزندان مستقیم فرم مثل بلوک‌های تازه یکی‌یکی از بالا می‌افتند */
-.form-view > * { animation: block-drop-sm 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
-.form-view > *:nth-child(2) { animation-delay: 60ms; }
-.form-view > *:nth-child(3) { animation-delay: 120ms; }
-.form-view > *:nth-child(4) { animation-delay: 180ms; }
-.form-view > *:nth-child(5) { animation-delay: 240ms; }
-.form-view > *:nth-child(6) { animation-delay: 300ms; }
-.form-view > *:nth-child(7) { animation-delay: 360ms; }
-.form-view > *:nth-child(8) { animation-delay: 420ms; }
-.form-view > *:nth-child(9) { animation-delay: 480ms; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; width: 100%; }
-/* فیلدهای هر گرید هم پلکانی می‌آیند */
-.form-grid .field { animation: block-drop-sm 0.4s ease backwards; animation-delay: calc(var(--i, 0) * 55ms); }
-.form-grid .field:nth-child(1) { --i: 0; }
-.form-grid .field:nth-child(2) { --i: 1; }
-.form-grid .field:nth-child(3) { --i: 2; }
-.form-grid .field:nth-child(4) { --i: 3; }
-.form-grid .field:nth-child(5) { --i: 4; }
-.form-grid .field:nth-child(6) { --i: 5; }
-.form-grid .field:nth-child(7) { --i: 6; }
-.form-grid .field:nth-child(8) { --i: 7; }
-.form-grid .field:nth-child(9) { --i: 8; }
-.form-grid .field:nth-child(10) { --i: 9; }
 .form-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; width: 100%; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); flex: 1; min-width: 200px; }
 .field input, .field select {
   padding: 11px 14px; border-radius: 12px; font-family: inherit; font-size: 14px;
-  color: var(--text); background: #0b1526; border: 1px solid var(--line);
+  color: var(--text); background: #0d0d0f; border: 1px solid var(--line);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .field input:focus, .field select:focus {
   outline: none; border-color: rgba(255, 255, 255, 0.25);
   box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06);
 }
-.field select option { background: #101f38; }
+.field select option { background: #141417; }
 .hint { color: var(--muted); font-size: 13px; margin: 0; line-height: 1.8; }
 
 .lookup-card {
@@ -279,32 +191,20 @@ tbody tr.selected { background: rgba(37, 99, 235, 0.1); }
 .lookup-card b { color: #fff; }
 
 .check-list { display: flex; flex-direction: column; gap: 8px; width: 100%; }
-.check-list > * { animation: block-drop-sm 0.35s ease backwards; animation-delay: calc(var(--i, 0) * 45ms); }
-.check-list > *:nth-child(1) { --i: 0; }
-.check-list > *:nth-child(2) { --i: 1; }
-.check-list > *:nth-child(3) { --i: 2; }
-.check-list > *:nth-child(4) { --i: 3; }
-.check-list > *:nth-child(5) { --i: 4; }
-.check-list > *:nth-child(6) { --i: 5; }
-.check-list > *:nth-child(7) { --i: 6; }
-.check-list > *:nth-child(8) { --i: 7; }
 .check-row {
   display: flex; align-items: center; gap: 10px; padding: 11px 14px;
   background: var(--glass); border: 1px solid var(--glass-line); border-radius: 12px;
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   font-size: 13.5px; color: var(--text); cursor: pointer;
-  transition: border-color 0.2s ease, transform 0.2s ease;
 }
-.check-row:hover { border-color: rgba(125, 211, 252, 0.5); transform: translateY(-1px); }
 .check-row input { accent-color: var(--orange); width: 17px; height: 17px; flex-shrink: 0; }
 .req-pick {
   display: block; width: 100%; text-align: right; padding: 11px 14px; cursor: pointer;
   background: var(--glass); border: 1px solid var(--glass-line); border-radius: 12px;
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   font-family: inherit; font-size: 13.5px; color: var(--text);
-  transition: border-color 0.2s ease, transform 0.2s ease;
 }
-.req-pick:hover { border-color: rgba(125, 211, 252, 0.5); transform: translateY(-1px); }
+.req-pick:hover { border-color: rgba(255, 255, 255, 0.2); }
 
 .result { width: 100%; padding: 16px; border-radius: 14px; }
 .result pre {
@@ -315,7 +215,7 @@ tbody tr.selected { background: rgba(37, 99, 235, 0.1); }
 .result.err { background: rgba(225, 6, 0, 0.1); border: 1px solid rgba(225, 6, 0, 0.45); color: #fca5a5; }
 
 .confirm-card {
-  width: 100%; padding: 18px; border-radius: 14px;
+  width: 100%; padding: 18px; border-radius: 16px;
   background: var(--glass); border: 1px solid var(--glass-line);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   box-shadow: var(--glass-shadow);
@@ -329,65 +229,13 @@ tbody tr.selected { background: rgba(37, 99, 235, 0.1); }
 
 .wo-panel { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
 .wo-panel h3 { margin: 0; font-size: 16px; color: var(--text); }
-.wo-panel > * { animation: block-drop-sm 0.4s ease backwards; }
-.wo-panel > *:nth-child(2) { animation-delay: 60ms; }
-.wo-panel > *:nth-child(3) { animation-delay: 120ms; }
-.wo-panel > *:nth-child(4) { animation-delay: 180ms; }
-.wo-panel > *:nth-child(5) { animation-delay: 240ms; }
-.wo-panel > *:nth-child(6) { animation-delay: 300ms; }
 .cost-box {
   width: 100%; margin: 0; padding: 14px 16px; border-radius: 14px;
-  background: #0b1526; border: 1px solid var(--line);
+  background: #0d0d0f; border: 1px solid var(--line);
   font-family: inherit; font-size: 13.5px; line-height: 1.9; color: var(--text); white-space: pre-line;
 }
 
-/* --- کی‌فریم‌های حرکت (راوند ۶۴ — جاذبه ریل) --- */
-/* سقوط بلوک شیشه‌ای با جاذبه: از بالا شتاب می‌گیرد، روی تخته
-   می‌نشیند (کمی فرو می‌رود)، یک جهش کوچک می‌کند و جا می‌افتد.
-   توابع زمانیِ داخل فریم‌ها: شتاب سقوط، بعد فنرِ جهش. */
-@keyframes block-drop {
-  0% { opacity: 0; transform: translateY(-220px) rotateX(22deg) scale(0.97); animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19); }
-  58% { opacity: 1; transform: translateY(10px) rotateX(-4deg) scale(1.005); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
-  76% { transform: translateY(-6px) rotateX(2deg) scale(1); animation-timing-function: ease-out; }
-  90% { transform: translateY(2px) rotateX(0deg); }
-  100% { opacity: 1; transform: translateY(0) rotateX(0deg) scale(1); }
-}
-/* سقوط کوچک‌تر — فیلدها، ردیف‌های جزئیات، سربرگ موضوع، دکمه «ثبت جدید» */
-@keyframes block-drop-sm {
-  0% { opacity: 0; transform: translateY(-56px) rotateX(14deg); animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19); }
-  62% { opacity: 1; transform: translateY(6px) rotateX(-2deg); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
-  82% { transform: translateY(-3px) rotateX(1deg); animation-timing-function: ease-out; }
-  100% { opacity: 1; transform: translateY(0) rotateX(0deg); }
-}
-/* تپش خط لیزر نارنجی بالای تخته */
-@keyframes laser-pulse {
-  0%, 100% { opacity: 0.55; }
-  50% { opacity: 1; }
-}
-/* تپش نقطه نارنجی کنار عنوان — مثل نقطه «الان» ریل */
-@keyframes dot-pulse {
-  0%, 100% { box-shadow: 0 0 6px rgba(240, 162, 74, 0.4); }
-  50% { box-shadow: 0 0 14px rgba(240, 162, 74, 0.9); }
-}
-/* ورود سطرهای گرید — فقط محو (tr در مرورگر transform نمی‌پذیرد) */
-@keyframes row-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-/* تپش آرامِ هاله دکمه «ثبت جدید» */
-@keyframes cta-glow {
-  0%, 100% { box-shadow: 0 8px 22px rgba(240, 162, 74, 0.22); }
-  50% { box-shadow: 0 10px 30px rgba(240, 162, 74, 0.45); }
-}
-
 @media (max-width: 640px) {
-  /* موبایل: تخته صاف می‌شود و سقوط کوتاه‌تر؛ ورود پلکانی می‌ماند */
-  .topic-list { transform: none; padding-bottom: 18px; }
-  .topic-row { flex-wrap: wrap; animation: block-drop-sm 0.55s backwards; animation-delay: calc(var(--i, 0) * 60ms); }
-  .topic-row:hover { transform: translateY(-1px); box-shadow: var(--glass-shadow); }
+  .topic-row { flex-wrap: wrap; }
   .topic-count { display: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
 }

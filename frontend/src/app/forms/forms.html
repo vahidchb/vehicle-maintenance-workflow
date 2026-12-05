@@ -7,8 +7,8 @@
   @if (!selectedTopic()) {
     <!-- لیست اسم موضوع‌ها — اول فقط همین دیده می‌شود -->
     <div class="topic-list">
-      @for (t of topics; track t.id; let i = $index) {
-        <button type="button" class="topic-row" [style.--i]="i" (click)="openTopic(t)">
+      @for (t of topics; track t.id) {
+        <button type="button" class="topic-row" (click)="openTopic(t)">
           <span class="topic-step">{{ t.step }}</span>
           <span class="topic-main">
             <span class="topic-title"><span class="topic-dot" aria-hidden="true"></span>{{ t.title }}</span>
@@ -57,8 +57,8 @@
               </tr>
             </thead>
             <tbody>
-              @for (rec of records(); track rec['tracking'] ?? rec['code']; let i = $index) {
-                <tr (click)="selectRecord(rec)" [style.--i]="i" [class.selected]="selectedRecord() === rec">
+              @for (rec of records(); track rec['tracking'] ?? rec['code']) {
+                <tr (click)="selectRecord(rec)" [class.selected]="selectedRecord() === rec">
                   @for (col of columns(); track col.key) {
                     <td>
                       @if (col.key === 'tracking' || col.key === 'code') {
@@ -92,15 +92,12 @@
       @if (selectedRecord()) {
         <div class="detail">
           <div class="detail-head">
-            <div class="detail-title">
-              <span class="selected-label"><span class="selected-dot" aria-hidden="true"></span>بلوک انتخاب‌شده</span>
-              <h2>جزئیات {{ selectedRecord()!['tracking'] ?? selectedRecord()!['code'] }}</h2>
-            </div>
+            <div class="detail-title"><h2>جزئیات {{ selectedRecord()!['tracking'] ?? selectedRecord()!['code'] }}</h2></div>
             <button type="button" class="close" (click)="closeDetail()">✕</button>
           </div>
           <dl>
-            @for (entry of detailEntries(); track entry.label; let i = $index) {
-              <div class="detail-row" [style.--i]="i">
+            @for (entry of detailEntries(); track entry.label) {
+              <div class="detail-row">
                 <dt>{{ entry.label }}</dt>
                 <dd>{{ entry.value }}</dd>
               </div>
