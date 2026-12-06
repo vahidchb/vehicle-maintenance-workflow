@@ -322,3 +322,16 @@ tbody tr.selected { background: rgba(37, 99, 235, 0.10); }
   .factory-chooser-overlay, .factory-chooser { animation: none !important; }
   .topic-content { animation: none !important; }
 }
+
+/* --- بنر تابلوی زوم‌شده بالای گرید (۲۰۲۶-۱۲-۰۶، به‌خواست وحید) --- */
+/* با باز شدن موضوع، صحنه حذف نمی‌شود: زوم‌شده به‌عنوان بنر ۴۰۰ پیکسلی بالا می‌ماند
+   (وسط صحنه — همان‌جایی که تابلو بعد از زوم است) و گرید زیر آن است؛
+   دکمه «همه موضوع‌ها» زوم را پاک می‌کند و به صحنه کامل برمی‌گردد. */
+.factory-scene-wrap { transition: height .5s ease; }
+.factory-scene-wrap.topic-open { height: 400px; }
+.factory-scene-wrap.topic-open .scene-positioner {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .factory-scene-wrap { transition: none !important; }
+}

@@ -245,12 +245,12 @@ export class FormsComponent {
   // تابلوهای عکس کارخانه — هر تابلو به موضوع‌های واقعی همین کامپوننت می‌رسد.
   // zoomScale = پر شدن عرض صفحه با تابلو (۱۰۰ / عرض تابلو٪)؛ zoomX/Y = مرکز تابلو.
   factoryPanels: FactoryPanel[] = [
-    { id: 'vehicles', title: 'مدیریت خودروها', topicIds: ['equipment'], zoomX: '23%', zoomY: '16%', zoomScale: 3.2 },
-    { id: 'evaluation', title: 'ارزیابی و بازرسی', topicIds: ['evaluation'], zoomX: '51%', zoomY: '19%', zoomScale: 3.8 },
-    { id: 'requests', title: 'درخواست تعمیرات', topicIds: ['repair-request'], zoomX: '79%', zoomY: '22%', zoomScale: 4.2 },
-    { id: 'parts', title: 'قطعات و تعمیرات', topicIds: ['fault', 'work-order'], zoomX: '22%', zoomY: '39%', zoomScale: 3.2 },
-    { id: 'reports', title: 'مدیریت اطلاعات پایه', topicIds: ['unit', 'garage', 'personnel'], zoomX: '51%', zoomY: '40%', zoomScale: 3.8 },
-    { id: 'docs', title: 'بانک خرابی', topicIds: ['fault-bank'], zoomX: '79%', zoomY: '40%', zoomScale: 4.2 },
+    { id: 'vehicles', title: 'مدیریت خودروها', topicIds: ['equipment'], zoomX: '23%', zoomY: '16%', zoomScale: 4.0 },
+    { id: 'evaluation', title: 'ارزیابی و بازرسی', topicIds: ['evaluation'], zoomX: '51%', zoomY: '19%', zoomScale: 4.75 },
+    { id: 'requests', title: 'درخواست تعمیرات', topicIds: ['repair-request'], zoomX: '79%', zoomY: '22%', zoomScale: 5.25 },
+    { id: 'parts', title: 'قطعات و تعمیرات', topicIds: ['fault', 'work-order'], zoomX: '22%', zoomY: '39%', zoomScale: 4.0 },
+    { id: 'reports', title: 'مدیریت اطلاعات پایه', topicIds: ['unit', 'garage', 'personnel'], zoomX: '51%', zoomY: '40%', zoomScale: 4.75 },
+    { id: 'docs', title: 'بانک خرابی', topicIds: ['fault-bank'], zoomX: '79%', zoomY: '40%', zoomScale: 5.25 },
   ];
   selectedFactoryPanel = signal<FactoryPanel | null>(null);
   zoomedPanel = signal<string | null>(null);
@@ -272,8 +272,9 @@ export class FormsComponent {
     return s ? String(s) : '1';
   }
 
-  // کلیک روی تابلو: دوربین ۱٫۲ ثانیه جلو می‌رود تا تابلو کل صفحه شود،
-  // ۲ ثانیه مکث می‌کند، بعد گرید (تک‌موضوع) یا انتخاب‌گر (چندموضوع) باز می‌شود.
+  // کلیک روی تابلو: دوربین ۱٫۲ ثانیه جلو می‌رود تا تابلو از صفحه بزرگ‌تر شود،
+  // ۳ ثانیه مکث می‌کند، بعد گرید (تک‌موضوع) یا انتخاب‌گر (چندموضوع) باز می‌شود.
+  // زوم روی همان تابلو می‌ماند تا دکمه برگشت زده شود (backToList پاکش می‌کند).
   openFactoryPanel(id: string): void {
     if (this.zoomedPanel()) return; // یک زوم در جریان است
     const panel = this.factoryPanels.find(p => p.id === id);
@@ -288,7 +289,7 @@ export class FormsComponent {
       } else {
         this.selectedFactoryPanel.set(panel);
       }
-    }, 3200);
+    }, 4200);
   }
 
   factoryPanelTopics(): Topic[] {
@@ -321,8 +322,8 @@ export class FormsComponent {
 
   // --- لیست موضوع‌ها → گرید ---
   openTopic(t: Topic): void {
+    // زوم روی تابلو می‌ماند (بنر بالای گرید) تا دکمه برگشت زده شود.
     this.selectedFactoryPanel.set(null);
-    this.zoomedPanel.set(null);
     this.selectedTopic.set(t);
     this.showForm.set(false);
     this.formResult.set(null);
