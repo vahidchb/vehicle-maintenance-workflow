@@ -39,7 +39,7 @@
     </nav>
   </header>
 
-  <main class="main">
+  <main class="main" [class.main-wide]="view() === 'forms'">
     <!-- نمای خانه — لندینگ به سبک 3DTUNNERS (فعلا بدون لاگین) -->
     @if (view() === 'home') {
       <!-- هیرو: متن + گردونه سه‌بعدی خودرو (۷ زاویه دنا پلاس، چرخش خودکار) -->

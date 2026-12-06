@@ -246,17 +246,19 @@ export class FormsComponent {
   }
 
   // تابلوهای عکس کارخانه — هر تابلو به موضوع‌های واقعی همین کامپوننت می‌رسد.
-  // zoomScale = پر شدن عرض صفحه با تابلو (۱۰۰ / عرض تابلو٪)؛ zoomX/Y = مرکز تابلو.
+  // زوم روی مرکز «آیکون» هر تابلوست (نه مرکز تابلو) و zoomScale طوری است که «کل آیکون»
+  // در بنر ۵۲۰ پیکسلی بالای گرید و در نمای زوم‌شده کامل دیده شود و از کادر بیرون نزند.
+  // مرکز و اندازه آیکون‌ها از خود عکس (factory-photo-icons.webp) با PIL اندازه‌گیری شد.
   factoryPanels: FactoryPanel[] = [
     // عناوین و موضوع تابلوها — به‌خواست وحید (۲۰۲۶-۱۲-۰۶): هر تابلو یک موضوع.
     // «شناسنامه تجهیز» = لیست تجهیزات با سرچ + ثبت ارزیابی از همان‌جا.
     // ثبت خرابی / ثبت یگان / بانک خرابی تابلویی ندارند (فقط در چت) — اگر جایی می‌خواهیشان بگو.
-    { id: 'vehicles', title: 'درخواست تعمیراتی', topicIds: ['repair-request'], zoomX: '23%', zoomY: '16%', zoomScale: 4.0 },
-    { id: 'evaluation', title: 'ارزیابی و بازرسی', topicIds: ['evaluation'], zoomX: '51%', zoomY: '19%', zoomScale: 4.75 },
-    { id: 'requests', title: 'شناسنامه تجهیز', topicIds: ['equipment'], zoomX: '79%', zoomY: '22%', zoomScale: 5.25 },
-    { id: 'parts', title: 'ایست پرسنل', topicIds: ['personnel'], zoomX: '22%', zoomY: '39%', zoomScale: 4.0 },
-    { id: 'reports', title: 'تعمیرگاه ها', topicIds: ['garage'], zoomX: '51%', zoomY: '40%', zoomScale: 4.75 },
-    { id: 'docs', title: 'حکم کار', topicIds: ['work-order'], zoomX: '79%', zoomY: '40%', zoomScale: 5.25 },
+    { id: 'vehicles', title: 'درخواست تعمیراتی', topicIds: ['repair-request'], zoomX: '20.7%', zoomY: '18.4%', zoomScale: 3.4 },
+    { id: 'evaluation', title: 'ارزیابی و بازرسی', topicIds: ['evaluation'], zoomX: '49.7%', zoomY: '20.7%', zoomScale: 3.6 },
+    { id: 'requests', title: 'شناسنامه تجهیز', topicIds: ['equipment'], zoomX: '77.3%', zoomY: '25.3%', zoomScale: 2.9 },
+    { id: 'parts', title: 'ایست پرسنل', topicIds: ['personnel'], zoomX: '17.9%', zoomY: '42.2%', zoomScale: 3.5 },
+    { id: 'reports', title: 'تعمیرگاه ها', topicIds: ['garage'], zoomX: '49.6%', zoomY: '42.6%', zoomScale: 3.6 },
+    { id: 'docs', title: 'حکم کار', topicIds: ['work-order'], zoomX: '78.1%', zoomY: '43.0%', zoomScale: 3.7 },
   ];
   selectedFactoryPanel = signal<FactoryPanel | null>(null);
   zoomedPanel = signal<string | null>(null);
@@ -278,8 +280,9 @@ export class FormsComponent {
     return s ? String(s) : '1';
   }
 
-  // کلیک روی تابلو: دوربین ۱٫۲ ثانیه جلو می‌رود تا تابلو از صفحه بزرگ‌تر شود،
-  // ۳ ثانیه مکث می‌کند، بعد گرید (تک‌موضوع) یا انتخاب‌گر (چندموضوع) باز می‌شود.
+  // کلیک روی تابلو: دوربین ۱٫۲ ثانیه جلو می‌رود تا تابلو بزرگ شود،
+  // ۲ ثانیه مکث می‌کند، بعد گرید (تک‌موضوع) یا انتخاب‌گر (چندموضوع) خودش باز می‌شود —
+  // برای باز شدن گرید لازم نیست دوباره کلیک کنی.
   // زوم روی همان تابلو می‌ماند تا دکمه برگشت زده شود (backToList پاکش می‌کند).
   openFactoryPanel(id: string): void {
     if (this.zoomedPanel()) return; // یک زوم در جریان است
@@ -295,7 +298,7 @@ export class FormsComponent {
       } else {
         this.selectedFactoryPanel.set(panel);
       }
-    }, 4200);
+    }, 3200);
   }
 
   factoryPanelTopics(): Topic[] {

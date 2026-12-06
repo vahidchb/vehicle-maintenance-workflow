@@ -41,6 +41,7 @@
 
 /* ناحیه اصلی */
 .main { flex: 1; padding: 26px; max-width: 1080px; margin: 0 auto; width: 100%; }
+.main.main-wide { max-width: 1500px; }
 .card {
   background: linear-gradient(180deg, #101f38, #0c1729);
   border: 1px solid var(--line); border-radius: 16px;
