@@ -1,16 +1,32 @@
-/* اسپلش لودینگ آبی — قاب پایانی: تصویر لوگوی خودرو + «نت» (مدل ۶، راوند ۵۸)
-   زمان‌بندی اینترو (~۲٫۸ ثانیه، مثل فریم‌های ریل logo_anymate):
-   ۰٫۰–۰٫۹ ثانیه: جمع‌شدن — هاله‌ها به مرکز می‌روند + ۲۶ ذره به گوی مرکزی می‌رسند
-   ۰٫۸۵–۱٫۰ ثانیه: گوی سفیدِ داغ روشن می‌شود (هسته سفید + هاله فیروزه‌ای)
-   ۰٫۹–۱٫۵ ثانیه: انفجار — ۱۸ ذره فیروزه‌ای شعاعی به بیرون می‌پاشند + فلش نور
-   ۱٫۰۵–۱٫۸۵ ثانیه: حلقه ضخیم فیروزه‌ای دور لوگو کشیده می‌شود
-   ۱٫۶۵–۲٫۶ ثانیه: تصویر لوگوی خودرو + «نت» با محو و بزرگ‌شدن فرود می‌آید و می‌ایستد
-     (حلقه هم‌زمان با فرود محو می‌شود تا قاب پایانی فقط خود تصویر باشد)
-   ۲٫۱۵–۲٫۸ ثانیه: خط برند (قرمزِ اپ → آبی) + راهنمای رد کردن
-   بعد از فرود: مکث آرام — شناور ملایم تصویر
-   ۲٫۸ ثانیه: محو شدن (۰٫۴۵ ثانیه) و حذف از DOM
-   برای عوض کردن طول اینترو، فقط INTRO_MS در splash.ts را عوض کن.
-   برای عوض کردن تصویر قاب پایانی، فقط فایل public/net-logo-car.webp را عوض کن. */
+/* اسپلش گاراژ — سکانس وحید (اصلاحیه):
+   ۰٫۰–۱٫۰ ثانیه: خاموش — ماشین تاریک و ساکت، هیچ نور و لرزشی نیست
+   ۱٫۰ ثانیه: موتور روشن می‌شود — لرزشِ درجا شروع می‌شود، زنونِ کم‌نور
+     ظاهر می‌شود (یک سوسوی کوچکِ جرقه)
+   ۱٫۰–۲٫۵ ثانیه: حرکتِ آرام به چپ (کمی)
+   ۲٫۵–۵٫۵ ثانیه: نزدیک‌شدنِ آرام به دوربین — اول‌شخص، ماشین به سمتِ ما
+     می‌آید؛ نور زنون با نزدیک‌شدن قوی‌تر می‌شود (کم‌نور → پرنور)
+   ۵٫۵ ثانیه: فلشِ ناگهانی — کل صفحه یک‌باره کاملاً روشن می‌شود
+     (لحظه عبور ماشین از کنار ما)
+   ۵٫۵–۶٫۵ ثانیه: ماشین از زاویه اول‌شخص عبور می‌کند و از کادر بیرون
+     می‌رود — برنمی‌گردد؛ عکس ماشین کامل حذف می‌شود
+   ۶٫۵–۸٫۰ ثانیه: خاک از پشتِ جای ماشین سریع بلند می‌شود و بعد به زمین
+     می‌نشیند
+   ۷٫۰–۹٫۲ ثانیه: لوگو تاریک شروع می‌شود و آرام روشن می‌شود
+     (سایه به روشن، آهسته) — به اندازه ماشین، جای ماشین
+   ۹٫۲–۹٫۵ ثانیه: مکث تمیز — لوگوی روشن و کامل می‌ایستد
+   ۹٫۵ ثانیه: محو شدن (۰٫۴۵ ثانیه) و حذف از DOM
+   حرکت فقط جابه‌جایی + بزرگ‌شدن + چرخشِ کم است؛ نه لغزش به پهلو،
+   نه تاب‌خوردگی، نه کش‌آمدن. چرخ‌ها و بدنه یک لایه‌اند و با هم حرکت
+   می‌کنند؛ نور چراغ از جای خودِ چراغ می‌آید و با ماشین حرکت می‌کند —
+   چون پرتوها و هاله‌ها فرزندِ همان لایه متحرک‌اند، با همان تبدیل
+   حرکت می‌کنند و هیچ‌وقت از چراغ جدا نمی‌ایستند. پس‌زمینه گاراژ
+   ثابت است (دوربین اول‌شخص ما سر جایش ایستاده؛ فقط ماشین حرکت
+   می‌کند)، پس لایه ماشین نمی‌تواند از پس‌زمینه جلو بیفتد.
+   مختصات از روی تصویر splash-car.webp با پیکسل اندازه گرفته شده
+   (۲۰۴۸×۱۱۵۲، ۱۶:۹ — روی صحنه ۱۶:۹ دقیق می‌نشیند):
+   چراغ اصلی ≈ (۷۲٪، ۵۵٫۵٪) — نوار LED جلو، چراغ دور ≈ (۸۰٪، ۵۴٪)،
+   چرخ عقب ≈ (۳۳٪، ۶۴٪)، چرخ جلو ≈ (۶۷٪، ۶۶٪).
+   برای عوض کردن طول اینترو، فقط INTRO_MS در splash.ts را عوض کن. */
 
 :host {
   position: fixed;
@@ -18,13 +34,13 @@
   z-index: 1000; /* بالاتر از مودال‌ها (۱۰۰) و نوار بالا (۹۰) */
   display: block;
   /* پشتیبان اضطراری: اگر تایمرهای کامپوننت به هر دلیل کار نکردند،
-     خود CSS تا ۵ ثانیه لایه را پنهان می‌کند (در مسیر عادی، کامپوننت
-     لایه را در ~۳٫۲۵ ثانیه از DOM برمی‌دارد و این انیمیشن دیده نمی‌شود) */
-  animation: host-kill 5s linear 0.2s forwards;
+     خود CSS تا ۱۱ ثانیه لایه را پنهان می‌کند (در مسیر عادی، کامپوننت
+     لایه را در ~۹٫۹۵ ثانیه از DOM برمی‌دارد و این انیمیشن دیده نمی‌شود) */
+  animation: host-kill 11s linear 0.2s forwards;
 }
 
 @keyframes host-kill {
-  0%, 82% { opacity: 1; visibility: visible; }
+  0%, 91% { opacity: 1; visibility: visible; }
   100% { opacity: 0; visibility: hidden; }
 }
 
@@ -33,10 +49,8 @@
   inset: 0;
   overflow: hidden;
   cursor: pointer;
-  /* سرمه‌ای عمیق + وینیت تیره که به تم #0a0a0c اپ وصل می‌شود */
   background:
     radial-gradient(720px 460px at 50% 42%, rgba(30, 64, 175, 0.5), transparent 70%),
-    radial-gradient(900px 620px at 50% 115%, rgba(8, 47, 73, 0.9), transparent 70%),
     linear-gradient(180deg, #04081a 0%, #071233 55%, #050b1e 100%);
   transition: opacity 0.45s ease;
 }
@@ -51,162 +65,333 @@
   pointer-events: none;
 }
 
-/* ---------- هاله‌های نور پس‌زمینه ---------- */
-.nebula {
+/* ---------- صحنه گاراژ — ۱۶:۹ وسط صفحه ---------- */
+.garage-stage {
   position: absolute;
-  border-radius: 50%;
-  filter: blur(70px);
-  pointer-events: none;
-}
-
-.nebula-a {
-  width: 58vmax;
-  height: 58vmax;
-  top: -24%;
-  left: -12%;
-  background: radial-gradient(circle, rgba(29, 78, 216, 0.55), transparent 65%);
-  animation: nebula-pulse 4.5s ease-in-out infinite alternate;
-}
-
-.nebula-b {
-  width: 46vmax;
-  height: 46vmax;
-  bottom: -22%;
-  right: -10%;
-  background: radial-gradient(circle, rgba(8, 145, 178, 0.5), transparent 65%);
-  animation: nebula-pulse 4.5s ease-in-out 0.6s infinite alternate;
-}
-
-/* ابر مرکزی — مثل سحابی آبیِ فریم انفجار: از کوچک شروع می‌کند، به
-   سمت گوی ورم می‌کند و بعد از انفجار کم‌نور و ثابت پشت لوگو می‌ماند */
-.nebula-c {
-  width: 36vmax;
-  height: 36vmax;
+  top: 50%;
   left: 50%;
-  top: 46%;
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.55), rgba(29, 78, 216, 0.25) 55%, transparent 70%);
-  animation: nebula-gather 2.8s ease-out both;
+  width: min(100vw, calc(100vh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  transform: translate(-50%, -50%);
+  overflow: hidden;
+  background: #020617;
 }
 
-@keyframes nebula-gather {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.35); }
-  30% { opacity: 0.85; transform: translate(-50%, -50%) scale(1); }
-  55% { opacity: 0.55; transform: translate(-50%, -50%) scale(1.18); }
-  100% { opacity: 0.35; transform: translate(-50%, -50%) scale(1.1); }
-}
-
-@keyframes nebula-pulse {
-  from { opacity: 0.45; transform: scale(0.96); }
-  to { opacity: 0.85; transform: scale(1.05); }
-}
-
-/* ---------- موج نور ---------- */
-.sweep {
+.garage-bg,
+.garage-car {
   position: absolute;
-  top: -12%;
-  bottom: -12%;
-  width: 36%;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(125, 211, 252, 0.22) 42%,
-    rgba(224, 242, 254, 0.5) 50%,
-    rgba(125, 211, 252, 0.22) 58%,
-    transparent
+  inset: 0;
+  background-image: url('/splash-car.webp');
+  background-size: cover;
+  background-position: 50% 50%;
+  background-repeat: no-repeat;
+}
+
+/* پس‌زمینه گاراژ — ثابت است (دوربین اول‌شخص سر جایش ایستاده)؛ بعد از
+   رفتن ماشین محو می‌شود تا عکس ماشین (که توی همین تصویر است) کامل
+   حذف شود و فقط پس‌زمینه تیره بماند. محو شدن زیر فلشِ روشن‌شدن و
+   خروج ماشین پنهان می‌شود. */
+.garage-bg {
+  animation: bg-out 9.5s both;
+}
+
+@keyframes bg-out {
+  0%, 57.9% { opacity: 1; }
+  68.4%, 100% { opacity: 0; }
+}
+
+/* لایه ماشین — فقط سیلوئت خودرو، برش‌خورده به شکل بدنه؛ چندضلعی
+   از روی خودِ تصویر اندازه گرفته شده (نقشه لبه + ردیابی خط سقف) و
+   دقیقاً روی خطِ بیرونی خودرو می‌نشیند: خط سقف و شیشه جلو (۳۸–۵۹٪)،
+   دماغه (۸۷٫۵٪)، کف (لاستیک‌ها ۷۱–۷۳٫۵٪، رکاب ۷۰٫۵٪) و عقب
+   (۲۴٫۸٪). اگر چندضلعی از خطِ بیرونی فاصله بگیرد، لبه‌اش وسط بدنه
+   می‌افتد و چون لایه متحرک روشن‌تر از پس‌زمینه تیره است، یک «برش»
+   مورب روی ماشین دیده می‌شود (ماشین دیگر یک تکه خوانده نمی‌شود).
+   ماسکِ شعاعی آن‌قدر بزرگ است که کل ماشین در ناحیه مات بماند. */
+.garage-car {
+  clip-path: polygon(
+    27% 48.6%, 29.9% 45%, 32.9% 41.9%, 35.9% 39.8%, 38.9% 38.7%,
+    41.8% 38.3%, 44.8% 38.1%, 47.8% 38.2%, 50.8% 38.5%, 53.8% 39%,
+    56.7% 39.8%, 59.7% 41.3%, 62.7% 43.6%, 65.7% 46.7%, 68.7% 48.9%,
+    71.6% 49.2%, 74.6% 49.8%, 77.6% 51.8%, 80.6% 56.8%, 83.5% 58.7%,
+    86.5% 58.7%, 87.5% 62%, 87.5% 66%, 86.5% 70%, 84% 73%, 80% 74%,
+    76% 73%, 72% 73.5%, 67% 73.5%, 61% 73%, 57% 71%, 51% 70.5%,
+    45% 70.5%, 39% 71%, 33% 71%, 28% 71%, 25.5% 70%, 25% 66%,
+    24.8% 62%, 24.8% 58%, 25.2% 54%, 26% 51%
   );
-  transform: translateX(-340%) skewX(-16deg);
+  -webkit-mask-image: radial-gradient(ellipse 86% 80% at 58% 58%, #000 66%, transparent 92%);
+  mask-image: radial-gradient(ellipse 86% 80% at 58% 58%, #000 66%, transparent 92%);
 }
 
-.sweep-1 {
-  animation: sweep-x 1s cubic-bezier(0.4, 0, 0.2, 1) 0.05s both;
+/* لرزشِ درجا — روی این لفاف است، نه روی لایه ماشین، تا ماشین و
+   چراغ‌ها و پرتوها با هم بلرزند و هیچ‌وقت از هم جدا نشوند.
+   تا ۱ ثانیه (موتور خاموش) ساکت است؛ از ۱ ثانیه (موتور روشن) تا
+   خروج ماشین، خیلی ملایم (±۰٫۴ پیکسل). */
+.car-tremble {
+  position: absolute;
+  inset: 0;
+  animation: idle-tremble 0.5s linear 1s infinite normal backwards;
 }
 
-.sweep-2 {
-  width: 18%;
-  opacity: 0.7;
-  /* موج دوم دقیقاً لحظه انفجار (۰٫۹۲ ثانیه) می‌گذرد */
-  animation: sweep-x 0.8s cubic-bezier(0.4, 0, 0.2, 1) 0.92s both;
+@keyframes idle-tremble {
+  0%, 100% { transform: translateY(0); }
+  25% { transform: translateY(0.4px); }
+  75% { transform: translateY(-0.4px); }
 }
 
-@keyframes sweep-x {
-  to { transform: translateX(460%) skewX(-16deg); }
+/* گروه متحرک ماشین — لایه ماشین + پرتوها + هاله‌ها با هم حرکت می‌کنند.
+   حرکت فقط جابه‌جایی + بزرگ‌شدن + چرخشِ کم است؛ نه لغزش به پهلو،
+   نه تاب‌خوردگی، نه کش‌آمدن. ماشین اول کمی به چپ می‌رود، بعد آرام
+   به دوربین (به سمتِ ما) نزدیک می‌شود، بعد از کنار ما عبور می‌کند و
+   از کادر بیرون می‌رود — برنمی‌گردد. */
+.car-group {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  animation: car-reveal-lunge 9.5s both;
 }
 
-/* ---------- پرتوهای نور ---------- */
+@keyframes car-reveal-lunge {
+  0% {
+    transform: translate(0, 0) scale(1) rotate(0deg);
+    filter: brightness(0.25);
+    opacity: 1;
+    animation-timing-function: ease-out;
+  }
+  10.5% {
+    transform: translate(0, 0) scale(1) rotate(0deg);
+    filter: brightness(0.35);
+    opacity: 1;
+    animation-timing-function: ease-out;
+  }
+  26.3% {
+    transform: translate(-2%, 0.5%) scale(1.02) rotate(-0.8deg);
+    filter: brightness(0.6);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.35, 0, 0.3, 1);
+  }
+  57.9% {
+    transform: translate(-3%, 2%) scale(1.45) rotate(-2deg);
+    filter: brightness(1);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.25, 1);
+  }
+  63.2% {
+    transform: translate(-28%, 6%) scale(1.9) rotate(-3deg);
+    filter: brightness(1.05);
+    opacity: 1;
+  }
+  68.4% {
+    transform: translate(-75%, 10%) scale(2.3) rotate(-4deg);
+    filter: brightness(1.05);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-75%, 10%) scale(2.3) rotate(-4deg);
+    filter: brightness(1.05);
+    opacity: 0;
+  }
+}
+
+/* ---------- پرتوهای چراغ — از جای خودِ چراغ شروع می‌شوند و چون
+   فرزند .car-group هستند، با همان تبدیلِ لایه ماشین حرکت می‌کنند ---------- */
 .beam {
   position: absolute;
-  bottom: -8%;
-  width: 34vw;
-  height: 72vh;
   pointer-events: none;
-  background: linear-gradient(to top, rgba(34, 211, 238, 0.25), transparent 75%);
-  clip-path: polygon(46% 100%, 54% 100%, 100% 0, 0 0);
+  mix-blend-mode: screen;
+  filter: blur(4px);
   opacity: 0;
-  /* پرتوها موقع جمع‌شدن انرژی بالا می‌آیند و بعد از انفجار کم‌نور می‌مانند */
-  animation: beam-glow 1.6s ease-out 0.45s both;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.95),
+    rgba(191, 219, 254, 0.6) 35%,
+    rgba(147, 197, 253, 0.2) 70%,
+    transparent
+  );
+  clip-path: polygon(0 42%, 0 58%, 100% 0, 100% 100%);
 }
 
-.beam-left { left: 6%; }
-.beam-right { right: 6%; }
-
-@keyframes beam-glow {
-  0% { opacity: 0; }
-  45% { opacity: 0.9; }
-  100% { opacity: 0.12; }
+.beam-main {
+  left: 72%;
+  top: 55.5%;
+  width: 28%;
+  height: 15%;
+  transform: translateY(-50%) rotate(6deg);
+  transform-origin: left center;
+  animation: beam-ignite 9.5s both;
 }
 
-/* ---------- ذره‌ها ---------- */
-.particles {
+.beam-far {
+  left: 80%;
+  top: 54%;
+  width: 15%;
+  height: 9%;
+  transform: translateY(-50%) rotate(4deg);
+  transform-origin: left center;
+  opacity: 0;
+  animation: beam-ignite-dim 9.5s both;
+}
+
+/* روشن‌شدن زنون: اول کم‌نور (موتور روشن می‌شود، یک سوسوی کوچکِ
+   جرقه)، بعد با نزدیک‌شدن ماشین قوی‌تر می‌شود تا لحظه عبور پرنور
+   شود؛ موقع خروج ماشین با آن محو می‌شود */
+@keyframes beam-ignite {
+  0%, 10.5% { opacity: 0; }
+  11.6% { opacity: 0.3; }
+  13.2% { opacity: 0.15; }
+  15.8% { opacity: 0.35; }
+  26.3% { opacity: 0.5; }
+  57.9% { opacity: 1; }
+  63.2% { opacity: 0.7; }
+  68.4%, 100% { opacity: 0; }
+}
+
+@keyframes beam-ignite-dim {
+  0%, 10.5% { opacity: 0; }
+  11.6% { opacity: 0.2; }
+  13.2% { opacity: 0.1; }
+  15.8% { opacity: 0.22; }
+  26.3% { opacity: 0.32; }
+  57.9% { opacity: 0.65; }
+  63.2% { opacity: 0.45; }
+  68.4%, 100% { opacity: 0; }
+}
+
+/* هاله چراغ — به شکل نوارِ چراغ است: بیضیِ پهن و کوتاه، هم‌عرضِ
+   نوار LED جلو، نه دایره (دایره مثل «گوی نور» شناور دیده می‌شد).
+   مرکز آن دقیقاً روی چراغ است و چون فرزند .car-group است، موقع
+   حرکت ماشین با چراغ حرکت می‌کند و هیچ‌وقت جدا نمی‌ایستد.
+   با نزدیک‌شدن ماشین هم بزرگ‌تر می‌شود (لایه بزرگ می‌شود) و هم
+   پرنورتر (opacity) — نور با نزدیک‌شدن قوی‌تر می‌شود. */
+.hl-glow {
+  position: absolute;
+  width: 10%;
+  height: 4.2%;
+  border-radius: 50%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background: radial-gradient(
+    ellipse at center,
+    #ffffff 0%,
+    rgba(219, 234, 254, 0.9) 25%,
+    rgba(147, 197, 253, 0.5) 55%,
+    transparent 75%
+  );
+  box-shadow: 0 0 34px 10px rgba(147, 197, 253, 0.45);
+  opacity: 0;
+  animation: hl-ignite 9.5s both;
+}
+
+.hl-main {
+  left: 72%;
+  top: 55.5%;
+}
+
+.hl-far {
+  left: 80%;
+  top: 54%;
+  width: 6%;
+  height: 2.8%;
+}
+
+@keyframes hl-ignite {
+  0%, 10.5% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+  11.6% { opacity: 0.3; transform: translate(-50%, -50%) scale(0.6); }
+  13.2% { opacity: 0.15; transform: translate(-50%, -50%) scale(0.55); }
+  15.8% { opacity: 0.35; transform: translate(-50%, -50%) scale(0.65); }
+  26.3% { opacity: 0.55; transform: translate(-50%, -50%) scale(0.75); }
+  57.9% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  63.2% { opacity: 0.7; transform: translate(-50%, -50%) scale(1); }
+  68.4%, 100% { opacity: 0; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* حوض نور روی کف جلوی ماشین */
+.floor-pool {
+  position: absolute;
+  left: 76%;
+  top: 72%;
+  width: 36%;
+  height: 13%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  filter: blur(6px);
+  background: radial-gradient(
+    ellipse at center,
+    rgba(186, 230, 253, 0.6),
+    rgba(59, 130, 246, 0.25) 55%,
+    transparent 75%
+  );
+  opacity: 0;
+  animation: pool-in 9.5s both;
+}
+
+@keyframes pool-in {
+  0%, 10.5% { opacity: 0; }
+  15.8% { opacity: 0.3; }
+  26.3% { opacity: 0.5; }
+  57.9% { opacity: 0.85; }
+  63.2% { opacity: 0.4; }
+  68.4%, 100% { opacity: 0; }
+}
+
+/* ---------- تاریکیِ سیلوئت (روی گاراژِ ثابت، زیر گروه ماشین) ---------- */
+.darken {
   position: absolute;
   inset: 0;
+  z-index: 1;
+  background: #020617;
+  opacity: 0.82;
   pointer-events: none;
+  animation: darken-out 9.5s both;
 }
 
-.particle {
-  position: absolute;
-  border-radius: 50%;
-  background: radial-gradient(circle, #e0f2fe, #38bdf8 60%, transparent 75%);
-  box-shadow: 0 0 8px 2px rgba(56, 189, 248, 0.7);
-  opacity: 0;
-  animation: particle-in linear both;
+@keyframes darken-out {
+  0%, 10.5% { opacity: 0.82; }
+  26.3% { opacity: 0.6; }
+  57.9% { opacity: 0.28; }
+  68.4%, 100% { opacity: 0; }
 }
 
-@keyframes particle-in {
-  0% { opacity: 0; transform: translate(0, 0) scale(0.6); }
-  25% { opacity: 1; }
-  /* ذره در مرکز (گوی) محو می‌شود — انرژی «وارد هسته» می‌شود */
-  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.05); }
-}
-
-/* ---------- ذره‌های انفجار (به بیرون) ---------- */
-.burst {
+/* ---------- فلشِ ناگهانی — لحظه عبور ماشین کل صفحه یک‌باره کاملاً
+   روشن می‌شود (نه تدریجی): از ۵۷٫۸٪ به ۵۸٫۴٪ (۰٫۰۶ ثانیه) مستقیم
+   به سفیدِ کامل می‌پرد، کمی می‌ماند و بعد فروکش می‌کند تا خاک و
+   لوگو از تاریکی بیرون بیایند. ---------- */
+.flood {
   position: absolute;
   inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 130% 105% at 50% 50%,
+    #ffffff 0%,
+    #eff6ff 45%,
+    #dbeafe 75%,
+    #bfdbfe 100%
+  );
+  opacity: 0;
+  animation: flood-peak 9.5s both;
+}
+
+@keyframes flood-peak {
+  0%, 57.8% { opacity: 0; }
+  58.4%, 60.5% { opacity: 1; }
+  65%, 100% { opacity: 0; }
+}
+
+/* ---------- خاک (Canvas) ---------- */
+.dust {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
 }
 
-.burst-particle {
-  position: absolute;
-  left: 50%;
-  top: 46%; /* مرکز گوی/حلقه */
-  border-radius: 50%;
-  background: radial-gradient(circle, #ffffff, #67e8f9 55%, transparent 75%);
-  box-shadow: 0 0 10px 2px rgba(103, 232, 249, 0.8);
-  opacity: 0;
-  animation: burst-out linear both;
-}
-
-@keyframes burst-out {
-  0% { opacity: 0; transform: translate(-50%, -50%) translate(0, 0) scale(0.6); }
-  12% { opacity: 1; }
-  100% { opacity: 0; transform: translate(-50%, -50%) translate(var(--bx), var(--by)) scale(0.15); }
-}
-
-/* ---------- صحنه مرکزی ---------- */
+/* ---------- صحنه مرکزی: قاب پایانی لوگو ---------- */
 .stage {
   position: relative;
-  z-index: 2;
+  z-index: 5;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -214,7 +399,7 @@
   justify-content: center;
   padding: 24px;
   text-align: center;
-  perspective: 1000px;
+  pointer-events: none;
 }
 
 .logo-zone {
@@ -222,159 +407,84 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  /* زنجیره سه‌بعدی: perspective روی .stage تا لایه‌های translateZ
-     باید از اینجا هم عبور کند، وگرنه عمق کلمه تخت می‌شود */
-  transform-style: preserve-3d;
 }
 
-/* ---------- گوی سفیدِ داغ (هسته) ---------- */
-/* مرکز صحنه: انرژی اول اینجا جمع می‌شود — سفیدِ داغ وسط، هاله فیروزه‌ای
-   دورش. در لحظه انفجار (~۱ ثانیه) می‌درخشد، بعد کوچک و کم‌نور می‌شود و
-   تا پایان اینترو مثل هاله‌ای ملایم پشت «نت» می‌ماند. */
-.core {
+/* هاله نرم پشت لوگو — با لوگو ظاهر می‌شود */
+.logo-glow {
   position: absolute;
   left: 50%;
-  top: 46%;
-  width: 110px;
-  height: 110px;
-  border-radius: 50%;
-  pointer-events: none;
-  background: radial-gradient(
-    circle,
-    #ffffff 0%,
-    #e0f2fe 18%,
-    #7dd3fc 38%,
-    rgba(56, 189, 248, 0.55) 55%,
-    transparent 70%
-  );
-  box-shadow:
-    0 0 60px 30px rgba(125, 211, 252, 0.55),
-    0 0 140px 60px rgba(37, 99, 235, 0.4);
-  opacity: 0;
-  animation: core-ignite 2.8s ease-out both;
-}
-
-@keyframes core-ignite {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(0); }
-  20% { opacity: 1; transform: translate(-50%, -50%) scale(0.8); }
-  30% { opacity: 1; transform: translate(-50%, -50%) scale(1.05); }
-  36% { opacity: 1; transform: translate(-50%, -50%) scale(1.35); }
-  50% { opacity: 0.45; transform: translate(-50%, -50%) scale(0.75); }
-  100% { opacity: 0.32; transform: translate(-50%, -50%) scale(0.68); }
-}
-
-/* ---------- حلقه + فلش ---------- */
-.ring-wrap {
-  position: absolute;
-  left: 50%;
-  top: 46%;
+  top: 50%;
+  width: min(820px, 94vw);
+  height: min(540px, 72vh);
   transform: translate(-50%, -50%);
-  width: clamp(300px, 58vw, 430px);
-  aspect-ratio: 1;
-  pointer-events: none;
-  /* حلقه فقط مقدمه فرود است: هم‌زمان با آمدن تصویر (۱٫۷۵ ثانیه) محو
-     می‌شود تا قاب پایانی فقط خود تصویر لوگو باشد */
-  animation: ring-wrap-out 0.5s ease 1.75s both;
-}
-
-@keyframes ring-wrap-out {
-  from { opacity: 1; }
-  to { opacity: 0; }
-}
-
-.ring {
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
-}
-
-.ring-track {
-  fill: none;
-  stroke: rgba(103, 232, 249, 0.22);
-  stroke-width: 5;
-}
-
-.ring-draw {
-  fill: none;
-  stroke: url(#ringGrad);
-  /* حلقه ضخیم — مثل فریم پایانی ریل: حلقه پهنِ فیروزه‌ای دور نشان */
-  stroke-width: 9;
-  stroke-linecap: round;
-  stroke-dasharray: 553; /* 2π × 88 */
-  stroke-dashoffset: 553;
-  filter: drop-shadow(0 0 8px rgba(34, 211, 238, 0.9)) drop-shadow(0 0 22px rgba(56, 189, 248, 0.5));
-  animation:
-    ring-draw 0.8s cubic-bezier(0.4, 0, 0.2, 1) 1.05s both,
-    ring-calm 2.6s ease-in-out 2s infinite;
-}
-
-@keyframes ring-draw {
-  to { stroke-dashoffset: 0; }
-}
-
-/* مکث پایانی: حلقه کشیده‌شده ثابت می‌ماند، فقط نفسِ خیلی ملایم می‌کشد */
-@keyframes ring-calm {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.93; }
-}
-
-.flare {
-  position: absolute;
-  inset: -45%;
   border-radius: 50%;
+  pointer-events: none;
   background: radial-gradient(
-    circle at center,
-    rgba(224, 242, 254, 0.9),
-    rgba(56, 189, 248, 0.35) 35%,
-    transparent 65%
+    ellipse at center,
+    rgba(147, 197, 253, 0.5),
+    rgba(37, 99, 235, 0.22) 55%,
+    transparent 75%
   );
+  filter: blur(10px);
   opacity: 0;
-  transform: scale(0.35);
-  /* فلش دقیقاً با انفجار گوی (۰٫۸۸ ثانیه) می‌ترکد */
-  animation: flare-pop 0.9s ease-out 0.88s both;
+  animation: logo-glow-in 9.5s both;
 }
 
-@keyframes flare-pop {
-  0% { opacity: 0; transform: scale(0.35); }
-  35% { opacity: 0.9; transform: scale(1); }
-  100% { opacity: 0; transform: scale(1.25); }
+@keyframes logo-glow-in {
+  0%, 73.7% { opacity: 0; }
+  89.5% { opacity: 0.4; }
+  96.8%, 100% { opacity: 0.75; }
 }
 
-/* ---------- قاب پایانی: تصویر لوگو ---------- */
-/* تصویر لوگوی خودرو + «نت» (مدل ۶، انتخاب وحید) — در فاز فرود
-   (۱٫۶۵ ثانیه) با محو و بزرگ‌شدن ظاهر می‌شود و قاب پایانی اسپلش است.
-   زیرنویس «سیستم نگهداری خودرو» داخل خود تصویر است، پس زیرنویس
-   جداگانه حذف شد. گوشه‌های گرد + حاشیه نازک آبی + هاله، قاب تیره تصویر
-   را با پس‌زمینه سرمه‌ای یکی می‌کند. */
+/* قاب پایانی: تصویر لوگوی خودرو + «نت» (مدل ۶، انتخاب وحید) —
+   به اندازه ماشین، جای ماشین؛ تاریک شروع می‌شود و آرام روشن می‌شود:
+   از ۷ ثانیه (بعد از نشستن خاک) شروع می‌کند و تا ۹٫۲ ثانیه به روشنِ
+   کامل می‌رسد — یهویی ظاهر نمی‌شود */
 .logo-img-wrap {
   position: relative;
   z-index: 1;
-  /* فرود بعد از کشیده‌شدن حلقه شروع می‌شود (۱٫۶۵ ثانیه) */
-  animation: logo-img-in 0.95s cubic-bezier(0.22, 1, 0.36, 1) 1.65s both;
+  opacity: 0;
+  animation: logo-img-in 9.5s both;
 }
 
 @keyframes logo-img-in {
-  from {
+  0%, 73.7% {
     opacity: 0;
-    transform: translateY(26px) scale(0.82);
+    transform: translateY(16px) scale(0.96);
+    filter: brightness(0.1);
   }
-  55% { opacity: 1; }
-  to {
+  84.2% {
+    opacity: 0.45;
+    transform: translateY(8px) scale(0.98);
+    filter: brightness(0.45);
+  }
+  89.5% {
+    opacity: 0.75;
+    transform: translateY(4px) scale(0.99);
+    filter: brightness(0.7);
+  }
+  94.7% {
+    opacity: 0.95;
+    transform: translateY(1px) scale(0.997);
+    filter: brightness(0.9);
+  }
+  96.8%, 100% {
     opacity: 1;
     transform: translateY(0) scale(1);
+    filter: brightness(1);
   }
 }
 
 .logo-img {
   display: block;
-  width: min(720px, 88vw);
+  width: min(780px, 90vw);
   height: auto;
   border-radius: 14px;
   border: 1px solid rgba(125, 211, 252, 0.18);
   filter: drop-shadow(0 0 24px rgba(56, 189, 248, 0.35))
     drop-shadow(0 14px 42px rgba(2, 10, 30, 0.6));
-  /* بعد از فرود، شناور آرام — مکث پایانی مثل فریم آخر ریل ساکن است */
-  animation: logo-img-float 4.8s ease-in-out 2.7s infinite;
+  /* بعد از فرود، شناور آرام — مکث پایانی ساکن است */
+  animation: logo-img-float 4.8s ease-in-out 9.3s infinite;
 }
 
 @keyframes logo-img-float {
@@ -397,11 +507,12 @@
   filter: blur(6px);
   opacity: 0;
   transform: scaleX(0.5);
-  animation: shadow-in 0.8s ease-out 2s both;
+  animation: shadow-in 9.5s both;
 }
 
 @keyframes shadow-in {
-  to { opacity: 0.9; transform: scaleX(1); }
+  0%, 89.5% { opacity: 0; transform: scaleX(0.5); }
+  100% { opacity: 0.9; transform: scaleX(1); }
 }
 
 /* ---------- خط برند + راهنما ---------- */
@@ -413,28 +524,28 @@
   background: rgba(148, 163, 184, 0.25);
   overflow: hidden;
   opacity: 0;
-  animation: fade-up 0.6s ease 2.35s both;
+  animation: fade-up 0.6s ease 9.2s both;
 }
 
 .brand-line-fill {
   display: block;
   height: 100%;
   width: 0;
-  /* آبیِ برند اپ → فیروزه‌ایِ اسپلش */
   background: linear-gradient(90deg, #2563eb, #38bdf8 60%, #7dd3fc);
-  animation: line-fill 0.7s cubic-bezier(0.4, 0, 0.2, 1) 2.4s both;
+  animation: line-fill 0.7s cubic-bezier(0.4, 0, 0.2, 1) 9.25s both;
 }
 
 @keyframes line-fill {
   to { width: 100%; }
 }
 
+/* راهنمای رد کردن — از اول دیده می‌شود تا کاربر بداند می‌تواند رد کند */
 .skip-hint {
   margin: 26px 0 0;
   font-size: 12px;
   color: #64748b;
   opacity: 0;
-  animation: fade-up 0.6s ease 2.55s both;
+  animation: fade-up 0.6s ease 0.8s both;
 }
 
 @keyframes fade-up {
@@ -442,8 +553,140 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ---------- حرکت کمتر (دسترس‌پذیری) ---------- */
+/* ---------- رد کردن: ضربه اول مستقیم سراغ لوگو ----------
+   گاراژ پنهان می‌شود و لوگو همان‌جا کامل و روشن نشان داده می‌شود
+   (۱٫۸ ثانیه می‌ماند و بعد خودش می‌رود؛ ضربه دوم همان‌جا ردش می‌کند) */
+.splash.skipped .garage-stage {
+  display: none;
+}
+
+.splash.skipped .logo-img-wrap,
+.splash.skipped .logo-glow,
+.splash.skipped .logo-shadow {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+  filter: none !important;
+}
+
+.splash.skipped .brand-line {
+  animation: none;
+  opacity: 1;
+}
+
+.splash.skipped .brand-line-fill {
+  animation: none;
+  width: 100%;
+}
+
+.splash.skipped .skip-hint {
+  display: none;
+}
+
+/* ---------- موبایل (عمودی): گاراژ تمام‌صفحه با کراپ روی جلوی ماشین ----------
+   چراغ اصلی در کراپِ ۷۶٪ حوالی (۶۰٫۶٪، ۵۵٫۵٪) صحنه است.
+   پس‌زمینه و گروه ماشین یک انیمیشنِ واحد دارند تا هیچ‌وقت از هم
+   جدا نشوند (قبلاً دو انیمیشن جدا با تابعِ زمانیِ متفاوت داشتند و
+   وسط حرکت از هم جلو می‌افتادند). */
+@media (max-aspect-ratio: 1 / 1) {
+  .garage-stage {
+    inset: 0;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+    transform: none;
+  }
+
+  .garage-bg,
+  .garage-car {
+    background-position: 76% 50%;
+  }
+
+  .garage-car {
+    display: none;
+  }
+
+  /* موبایل: پس‌زمینه (که خودِ ماشین است) و گروه چراغ‌ها با هم می‌لغزند */
+  .garage-bg {
+    animation: car-reveal-mobile 9.5s both;
+  }
+
+  .car-group {
+    animation: car-reveal-mobile 9.5s both;
+  }
+
+  @keyframes car-reveal-mobile {
+    0% {
+      transform: translate(0, 0) scale(1) rotate(0deg);
+      filter: brightness(0.25);
+      opacity: 1;
+      animation-timing-function: ease-out;
+    }
+    10.5% {
+      transform: translate(0, 0) scale(1) rotate(0deg);
+      filter: brightness(0.35);
+      opacity: 1;
+      animation-timing-function: ease-out;
+    }
+    26.3% {
+      transform: translate(-1.5%, 0.5%) scale(1.02) rotate(-0.6deg);
+      filter: brightness(0.6);
+      opacity: 1;
+      animation-timing-function: cubic-bezier(0.35, 0, 0.3, 1);
+    }
+    57.9% {
+      transform: translate(-2%, 1.5%) scale(1.4) rotate(-1.5deg);
+      filter: brightness(1);
+      opacity: 1;
+      animation-timing-function: cubic-bezier(0.4, 0, 0.25, 1);
+    }
+    63.2% {
+      transform: translate(-20%, 5%) scale(1.8) rotate(-2deg);
+      filter: brightness(1.05);
+      opacity: 1;
+    }
+    68.4%, 100% {
+      transform: translate(-60%, 8%) scale(2.1) rotate(-2.5deg);
+      filter: brightness(1.05);
+      opacity: 0;
+    }
+  }
+
+  .beam-main {
+    left: 60.6%;
+    top: 55.5%;
+    width: 42%;
+    height: 12%;
+  }
+
+  .hl-main {
+    left: 60.6%;
+    top: 55.5%;
+    width: 130px;
+    height: 32px;
+  }
+
+  .beam-far,
+  .hl-far {
+    display: none;
+  }
+
+  .floor-pool {
+    left: 52%;
+    top: 72%;
+    width: 55%;
+  }
+}
+
+/* ---------- حرکت کمتر (دسترس‌پذیری) ----------
+   گاراژ پنهان می‌شود و فقط لوگو مستقیم نشان داده می‌شود. */
 @media (prefers-reduced-motion: reduce) {
+  .garage-stage {
+    display: none;
+  }
+
   .splash *,
   .splash *::before,
   .splash *::after {

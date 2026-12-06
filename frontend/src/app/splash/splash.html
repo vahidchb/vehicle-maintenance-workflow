@@ -1,84 +1,57 @@
-<!-- اسپلش لودینگ آبی — قاب پایانی: تصویر لوگوی خودرو + «نت» (مدل ۶، راوند ۵۸) -->
-<!-- کلیک/تپ روی هر جای آن ردش می‌کند؛ نقش دکمه هم دارد (Enter). -->
+<!-- اسپلش گاراژ — سکانس وحید (اصلاحیه): ماشین خاموش شروع می‌کند،
+     موتور روشن می‌شود، کمی به چپ می‌رود، آرام به دوربین (به سمتِ ما)
+     نزدیک می‌شود و زنونش قوی‌تر می‌شود؛ لحظه عبور کل صفحه یک‌باره
+     کاملاً روشن می‌شود، ماشین از کادر بیرون می‌رود و برنمی‌گردد؛
+     خاک از پشت جای ماشین سریع بلند می‌شود و می‌نشیند و لوگوی «نت»
+     (مدل ۶، انتخاب وحید) تاریک شروع می‌شود و آرام روشن می‌شود —
+     به اندازه ماشین، جای ماشین — و می‌ایستد.
+     کلیک/تپ/Enter اول مستقیم می‌رود سراغ لوگو، دومین ضربه ردش می‌کند. -->
 <div
   class="splash"
   [class.leaving]="leaving()"
+  [class.skipped]="skipped()"
   (click)="skip()"
   (keydown.enter)="skip()"
   role="button"
   tabindex="0"
   aria-label="رد کردن معرفی"
 >
-  <!-- هاله‌های نور آبی پس‌زمینه — سومی ابر مرکزی است که به سمت گوی جمع می‌شود -->
-  <div class="nebula nebula-a" aria-hidden="true"></div>
-  <div class="nebula nebula-b" aria-hidden="true"></div>
-  <div class="nebula nebula-c" aria-hidden="true"></div>
+  <!-- صحنه گاراژ — ۱۶:۹ وسط صفحه؛ موبایل (عمودی) تمام‌صفحه با کراپ -->
+  <div class="garage-stage" #garageStage aria-hidden="true">
+    <!-- گاراژِ ثابت (پس‌زمینه) -->
+    <div class="garage-bg"></div>
 
-  <!-- موج نور که از چپ به راست می‌گذرد -->
-  <div class="sweep sweep-1" aria-hidden="true"></div>
-  <div class="sweep sweep-2" aria-hidden="true"></div>
+    <!-- گروه متحرک ماشین: لایه ماشین (برش‌خورده به سیلوئت خودرو) +
+         پرتوها و هاله چراغ‌ها و حوض نور کف — همه با هم می‌لغزند.
+         لرزشِ درجا روی .car-tremble است تا ماشین و چراغ‌ها با هم
+         بلرزند و هیچ‌وقت از هم جدا نشوند. -->
+    <div class="car-group">
+      <div class="car-tremble">
+        <div class="garage-car"></div>
+        <div class="beam beam-main"></div>
+        <div class="beam beam-far"></div>
+        <div class="hl-glow hl-main"></div>
+        <div class="hl-glow hl-far"></div>
+        <div class="floor-pool"></div>
+      </div>
+    </div>
 
-  <!-- پرتوهای نور از پایین به سمت مرکز -->
-  <div class="beam beam-left" aria-hidden="true"></div>
-  <div class="beam beam-right" aria-hidden="true"></div>
+    <!-- تاریکیِ سیلوئت — اول همه‌چیز تیره است، بعد کنار می‌رود -->
+    <div class="darken"></div>
 
-  <!-- ذره‌های نور که به سمت گوی مرکزی کشیده می‌شوند -->
-  <div class="particles" aria-hidden="true">
-    @for (p of particles; track p.id) {
-      <span
-        class="particle"
-        [style.left.%]="p.left"
-        [style.top.%]="p.top"
-        [style.width.px]="p.size"
-        [style.height.px]="p.size"
-        [style.animation-delay.s]="p.delay"
-        [style.animation-duration.s]="p.dur"
-        [style.--dx]="p.dx"
-        [style.--dy]="p.dy"
-      ></span>
-    }
+    <!-- نور زیاد — فلش سفید-آبی که صفحه را می‌گیرد و بعد فروکش می‌کند -->
+    <div class="flood"></div>
+
+    <!-- خاک — ذره‌های Canvas؛ از زیر چرخ‌ها بلند می‌شوند و می‌نشینند -->
+    <canvas class="dust" #dustCanvas></canvas>
   </div>
 
-  <!-- ذره‌های انفجار — لحظه روشن‌شدن گوی، شعاعی به بیرون می‌پاشند -->
-  <div class="burst" aria-hidden="true">
-    @for (p of burstParticles; track p.id) {
-      <span
-        class="burst-particle"
-        [style.width.px]="p.size"
-        [style.height.px]="p.size"
-        [style.animation-delay.s]="p.delay"
-        [style.animation-duration.s]="p.dur"
-        [style.--bx]="p.bx"
-        [style.--by]="p.by"
-      ></span>
-    }
-  </div>
-
-  <!-- صحنه مرکزی -->
+  <!-- قاب پایانی: تصویر لوگوی خودرو + «نت» (مدل ۶، انتخاب وحید) —
+       بعد از رفتن ماشین و نشستن خاک، به‌تدریج از سایه به روشن،
+       به اندازه ماشین، جای ماشین ظاهر می‌شود و می‌ایستد -->
   <div class="stage">
     <div class="logo-zone">
-      <!-- گوی سفیدِ داغ — انرژی اول اینجا جمع می‌شود، بعد حلقه و لوگو می‌آیند -->
-      <div class="core" aria-hidden="true"></div>
-      <!-- حلقه‌ای که دور لوگو کشیده می‌شود — ضخیم و فیروزه‌ای، مثل فریم پایانی ریل -->
-      <div class="ring-wrap" aria-hidden="true">
-        <svg class="ring" viewBox="0 0 200 200">
-          <defs>
-            <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#a5f3fc" />
-              <stop offset="0.5" stop-color="#22d3ee" />
-              <stop offset="1" stop-color="#0284c7" />
-            </linearGradient>
-          </defs>
-          <circle class="ring-track" cx="100" cy="100" r="88" />
-          <circle class="ring-draw" cx="100" cy="100" r="88" />
-        </svg>
-        <div class="flare"></div>
-      </div>
-
-      <!-- قاب پایانی: تصویر لوگوی خودرو + «نت» (مدل ۶، انتخاب وحید) —
-           در فاز فرود (۱٫۶۵ ثانیه) با محو و بزرگ‌شدن ظاهر می‌شود و جای
-           «نت» سه‌بعدی CSS را می‌گیرد؛ زیرنویس «سیستم نگهداری خودرو»
-           خودش داخل تصویر است، پس زیرنویس جداگانه حذف شد -->
+      <div class="logo-glow" aria-hidden="true"></div>
       <div class="logo-img-wrap">
         <img
           class="logo-img"
