@@ -131,7 +131,7 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 type FormKind =
-  | 'equipment' | 'evaluation' | 'fault' | 'repair-request' | 'approve'
+  | 'equipment' | 'evaluation' | 'fault' | 'repair-request'
   | 'work-order' | 'unit' | 'garage' | 'personnel' | null;
 
 interface Topic {
@@ -149,7 +149,6 @@ const TOPICS: Topic[] = [
   { id: 'evaluation', moduleKey: 'evaluations', title: 'ثبت ارزیابی', desc: 'بازدید خودرو و خلاصه آن — تاریخ شمسی', step: 'قدم ۲', form: 'evaluation', actionLabel: 'ثبت ارزیابی تازه' },
   { id: 'fault', moduleKey: 'faults', title: 'ثبت خرابی', desc: 'خرابی روی آخرین ارزیابی خودرو', step: 'قدم ۳', form: 'fault', actionLabel: 'ثبت خرابی تازه' },
   { id: 'repair-request', moduleKey: 'requests', title: 'درخواست تعمیراتی', desc: 'آماده‌کردن درخواست از خرابی‌های باز و تایید آن', step: 'قدم ۴', form: 'repair-request', actionLabel: 'ثبت درخواست تازه' },
-  { id: 'approve', moduleKey: 'requests', title: 'تایید / رد درخواست', desc: 'درخواست در انتظار تایید را تایید یا رد کن', step: 'قدم ۵', form: 'approve', actionLabel: 'تایید / رد درخواست' },
   { id: 'work-order', moduleKey: 'work_orders', title: 'حکم کار', desc: 'ثبت حکم کار، تعمیرکار و قطعه، بستن یا لغو آن', step: 'قدم ۶', form: 'work-order', actionLabel: 'ثبت حکم کار تازه' },
   { id: 'unit', moduleKey: 'units', title: 'ثبت یگان', desc: 'یگان تازه با نام و کد', step: '—', form: 'unit', actionLabel: 'ثبت یگان تازه' },
   { id: 'garage', moduleKey: 'garages', title: 'ثبت تعمیرگاه', desc: 'تعمیرگاه تازه + اضافه‌کردن تعمیرکار به آن', step: '—', form: 'garage', actionLabel: 'ثبت تعمیرگاه تازه' },
@@ -207,7 +206,6 @@ export class FormsComponent {
   ev = { plate: '', subsystem: '', summary: '', date: '' };
   flt = { plate: '', description: '', subsystem: '', severity: 'عملیاتی مشروط', impact: 25 };
   req = { plate: '', checked: {} as Record<string, boolean> };
-  appr = { requestId: '', reason: '', plate: '' };
   wo = { plate: '', requestId: '', garage: '', date: '' };
   woPanel = { woId: '', mechanic: '', hoursNormal: 0, hoursOvertime: 0, partName: '', partQty: 1, partPrice: 0, endDate: '', cancelReason: '' };
   woLoaded = signal<Record<string, unknown> | null>(null);
@@ -233,6 +231,16 @@ export class FormsComponent {
 
   countFor(moduleKey: string): number {
     return this.counts()[moduleKey] ?? 0;
+  }
+
+  // آیکون‌های نمای سه‌بعدی؛ فقط ظاهر هستند و به منطق فرم‌ها وابستگی ندارند.
+  topicIcon(id: string): string {
+    const icons: Record<string, string> = {
+      equipment: '🚘', evaluation: '🛠️', fault: '⚙️',
+      'repair-request': '🔧', 'work-order': '🧰',
+      unit: '🏢', garage: '🏭', personnel: '👨‍🔧', 'fault-bank': '🗂️',
+    };
+    return icons[id] ?? '◇';
   }
 
   // قالب آنگولار به String سراسری دسترسی ندارد — همین کمک‌کننده جایش است.
@@ -396,14 +404,6 @@ export class FormsComponent {
     );
   }
 
-  pendingRequests(): Record<string, unknown>[] {
-    const h = this.history();
-    if (!h) return [];
-    return [...h.requests]
-      .filter((r) => r['status'] === 'در انتظار تایید')
-      .sort((a, b) => trackNum(b['tracking']) - trackNum(a['tracking']));
-  }
-
   approvedRequests(): Record<string, unknown>[] {
     const h = this.history();
     if (!h) return [];
@@ -500,11 +500,6 @@ export class FormsComponent {
         this.formResult.set({ ok: false, tracking: null, message: 'خطا: اول API پایتون را اجرا کن.' });
       },
     });
-  }
-
-  submitApprove(confirmed: boolean): void {
-    const endpoint = confirmed ? 'approve-request' : 'reject-request';
-    this.submit(endpoint, { request_id: this.appr.requestId, reason: this.appr.reason });
   }
 
   submitWorkOrder(): void {

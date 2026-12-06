@@ -1,25 +1,62 @@
 <section class="card forms-card">
-  <header>
-    <h1>فرم‌ها</h1>
-    <p class="subtitle">اول موضوع را انتخاب کن؛ گریدش را ببین؛ از گرید «ثبت جدید» را بزن. ثبت از فرم، همان قدم چت است — با همان اعتبارسنجی و شماره رهگیری.</p>
-  </header>
+  @if (selectedTopic()) {
+    <header>
+      <h1>فرم‌ها</h1>
+      <p class="subtitle">گرید موضوع، ثبت اطلاعات و گردش کار همانند قبل در دسترس است.</p>
+    </header>
+  }
 
   @if (!selectedTopic()) {
-    <!-- لیست اسم موضوع‌ها — اول فقط همین دیده می‌شود -->
-    <div class="topic-list">
-      @for (t of topics; track t.id) {
-        <button type="button" class="topic-row" (click)="openTopic(t)">
-          <span class="topic-step">{{ t.step }}</span>
-          <span class="topic-main">
-            <span class="topic-title"><span class="topic-dot" aria-hidden="true"></span>{{ t.title }}</span>
-            <span class="topic-desc">{{ t.desc }}</span>
-          </span>
-          <span class="topic-count">{{ countFor(t.moduleKey) }} رکورد</span>
-          <span class="topic-arrow">‹</span>
-        </button>
-      }
-    </div>
+    <!-- نمای ورودی سه‌بعدی فرم‌ها؛ کارت‌ها به گرید واقعی همان موضوع متصل‌اند. -->
+    <section class="factory-scene" aria-label="محیط هوشمند نگهداری و تعمیرات">
+      <div class="factory-ceiling"></div>
+      <div class="factory-window"></div>
+      <div class="factory-rack rack-one"></div>
+      <div class="factory-rack rack-two"></div>
+      <div class="factory-floor-grid"></div>
+
+      <div class="scene-heading">
+        <span class="scene-kicker"><i></i> SMART MAINTENANCE WORKSPACE</span>
+        <h1>مرکز هوشمند نگهداری و تعمیرات</h1>
+        <p>برای ورود به هر بخش، پنل مربوطه را انتخاب کنید</p>
+      </div>
+
+      <div class="holo-car" aria-hidden="true">
+        <div class="car-glow"></div>
+        <svg viewBox="0 0 620 230" role="presentation">
+          <defs>
+            <linearGradient id="carLine" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8ffff"/><stop offset=".48" stop-color="#48dfff"/><stop offset="1" stop-color="#0878c8"/></linearGradient>
+            <linearGradient id="carFill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#8cecff" stop-opacity=".24"/><stop offset="1" stop-color="#007bbd" stop-opacity=".04"/></linearGradient>
+          </defs>
+          <path d="M64 151 L91 116 Q113 101 184 91 L238 43 Q259 25 303 25 L407 31 Q447 35 474 77 L525 103 Q550 114 558 145 L548 171 L493 180 L116 180 L71 169Z" fill="url(#carFill)" stroke="url(#carLine)" stroke-width="3"/>
+          <path d="M202 91 L253 45 Q269 34 306 34 L402 40 Q429 43 454 83 L470 99Z" fill="#6bdfff" fill-opacity=".12" stroke="#8cecff" stroke-width="2"/>
+          <path d="M309 36 L304 97 M407 41 L427 98 M91 116 L470 99 M66 151 L558 145" fill="none" stroke="#54dfff" stroke-opacity=".75" stroke-width="1.5"/>
+          <path d="M75 148 L112 139 L145 143 M495 130 L543 140" fill="none" stroke="#d8ffff" stroke-width="5" stroke-linecap="round"/>
+          <circle cx="174" cy="174" r="37" fill="#071a2b" stroke="#50dfff" stroke-width="4"/><circle cx="174" cy="174" r="21" fill="none" stroke="#b7f7ff" stroke-width="2"/><path d="M174 139V209 M139 174H209 M149 149L199 199 M199 149L149 199" stroke="#53dfff" stroke-width="2"/>
+          <circle cx="456" cy="174" r="37" fill="#071a2b" stroke="#50dfff" stroke-width="4"/><circle cx="456" cy="174" r="21" fill="none" stroke="#b7f7ff" stroke-width="2"/><path d="M456 139V209 M421 174H491 M431 149L481 199 M481 149L431 199" stroke="#53dfff" stroke-width="2"/>
+        </svg>
+        <span class="car-scan-line"></span>
+      </div>
+
+      <div class="scene-technician technician-one" aria-hidden="true"><i></i><b></b></div>
+      <div class="scene-technician technician-two" aria-hidden="true"><i></i><b></b></div>
+      <div class="scene-workbench" aria-hidden="true"><span></span><span></span><span></span></div>
+
+      <div class="holo-panels">
+        @for (t of topics; track t.id; let i = $index) {
+          <button type="button" class="holo-panel panel-{{ i }}" (click)="openTopic(t)" [attr.aria-label]="'ورود به ' + t.title">
+            <span class="panel-index">{{ t.step }}</span>
+            <span class="panel-icon" aria-hidden="true">{{ topicIcon(t.id) }}</span>
+            <span class="panel-copy"><strong>{{ t.title }}</strong><small>{{ t.desc }}</small></span>
+            <span class="panel-count">{{ countFor(t.moduleKey) }} <small>رکورد</small></span>
+            <span class="panel-arrow">‹</span>
+          </button>
+        }
+      </div>
+      <div class="scene-status"><span></span> SYSTEM ONLINE <b>AI</b><span class="status-divider"></span> {{ topics.length }} MODULES</div>
+    </section>
   } @else {
+    <div class="topic-content">
     <div class="topic-head">
       <button type="button" class="btn-ghost btn-small" (click)="backToList()">‹ همه موضوع‌ها</button>
       <div class="topic-head-text">
@@ -316,39 +353,6 @@
           }
         }
 
-        @if (selectedTopic()!.form === 'approve') {
-          <div class="form-grid">
-            <label class="field">پلاک (برای دیدن درخواست‌های در انتظار)
-              <input [(ngModel)]="appr.plate" placeholder="مثال: 11ب123 ایران 15" />
-            </label>
-          </div>
-          <button type="button" class="btn-ghost" (click)="loadHistory(appr.plate)" [disabled]="historyLoading()">بارگذاری درخواست‌ها</button>
-          @if (historyError()) {
-            <p class="error small">{{ historyError() }}</p>
-          }
-          @if (pendingRequests().length > 0) {
-            <div class="check-list">
-              @for (r of pendingRequests(); track r['tracking']) {
-                <button type="button" class="req-pick" (click)="appr.requestId = str(r['tracking'])">
-                  {{ r['tracking'] }} — ارزیابی {{ r['evaluation_id'] }} — {{ r['date'] }}
-                </button>
-              }
-            </div>
-          }
-          <div class="form-grid">
-            <label class="field">شماره رهگیری درخواست
-              <input [(ngModel)]="appr.requestId" placeholder="مثال: REQ-001" />
-            </label>
-            <label class="field">دلیل رد (فقط برای رد)
-              <input [(ngModel)]="appr.reason" placeholder="اختیاری" />
-            </label>
-          </div>
-          <div class="btn-row">
-            <button type="button" class="btn-primary" (click)="submitApprove(true)" [disabled]="formBusy()">تایید درخواست</button>
-            <button type="button" class="btn-ghost" (click)="submitApprove(false)" [disabled]="formBusy()">رد درخواست</button>
-          </div>
-        }
-
         @if (selectedTopic()!.form === 'work-order') {
           <div class="form-grid">
             <label class="field">پلاک (برای دیدن درخواست‌های تاییدشده)
@@ -479,5 +483,6 @@
         <button type="button" class="btn-ghost" (click)="closeForm()">بازگشت به گرید</button>
       </div>
     }
+    </div>
   }
 </section>
