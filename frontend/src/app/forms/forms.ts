@@ -145,7 +145,7 @@ interface Topic {
 }
 
 const TOPICS: Topic[] = [
-  { id: 'equipment', moduleKey: 'equipment', title: 'ثبت تجهیز', desc: 'خودروی تازه با پلاک، نام و یگان', step: 'قدم ۱', form: 'equipment', actionLabel: 'ثبت تجهیز تازه' },
+  { id: 'equipment', moduleKey: 'equipment', title: 'شناسنامه تجهیز', desc: 'لیست تجهیزات با جستجو — از همین‌جا برای هر خودرو ثبت ارزیابی بزن', step: 'قدم ۱', form: 'equipment', actionLabel: 'ثبت تجهیز تازه' },
   { id: 'evaluation', moduleKey: 'evaluations', title: 'ثبت ارزیابی', desc: 'بازدید خودرو و خلاصه آن — تاریخ شمسی', step: 'قدم ۲', form: 'evaluation', actionLabel: 'ثبت ارزیابی تازه' },
   { id: 'fault', moduleKey: 'faults', title: 'ثبت خرابی', desc: 'خرابی روی آخرین ارزیابی خودرو', step: 'قدم ۳', form: 'fault', actionLabel: 'ثبت خرابی تازه' },
   { id: 'repair-request', moduleKey: 'requests', title: 'درخواست تعمیراتی', desc: 'آماده‌کردن درخواست از خرابی‌های باز و تایید آن', step: 'قدم ۴', form: 'repair-request', actionLabel: 'ثبت درخواست تازه' },
@@ -193,6 +193,9 @@ export class FormsComponent {
   gridError = signal('');
   gridPage = signal(1);
   gridTotal = signal(0);
+  // جستجوی شناسنامه تجهیز — بک‌اند q را فقط برای تجهیزها می‌فهمد (نام/پلاک/یگان).
+  gridSearch = signal('');
+  searchInput = '';
   gridTotalPages = computed(() => Math.max(1, Math.ceil(this.gridTotal() / PAGE_SIZE)));
   selectedRecord = signal<Record<string, unknown> | null>(null);
 
@@ -245,12 +248,15 @@ export class FormsComponent {
   // تابلوهای عکس کارخانه — هر تابلو به موضوع‌های واقعی همین کامپوننت می‌رسد.
   // zoomScale = پر شدن عرض صفحه با تابلو (۱۰۰ / عرض تابلو٪)؛ zoomX/Y = مرکز تابلو.
   factoryPanels: FactoryPanel[] = [
-    { id: 'vehicles', title: 'مدیریت خودروها', topicIds: ['equipment'], zoomX: '23%', zoomY: '16%', zoomScale: 4.0 },
+    // عناوین و موضوع تابلوها — به‌خواست وحید (۲۰۲۶-۱۲-۰۶): هر تابلو یک موضوع.
+    // «شناسنامه تجهیز» = لیست تجهیزات با سرچ + ثبت ارزیابی از همان‌جا.
+    // ثبت خرابی / ثبت یگان / بانک خرابی تابلویی ندارند (فقط در چت) — اگر جایی می‌خواهیشان بگو.
+    { id: 'vehicles', title: 'درخواست تعمیراتی', topicIds: ['repair-request'], zoomX: '23%', zoomY: '16%', zoomScale: 4.0 },
     { id: 'evaluation', title: 'ارزیابی و بازرسی', topicIds: ['evaluation'], zoomX: '51%', zoomY: '19%', zoomScale: 4.75 },
-    { id: 'requests', title: 'درخواست تعمیرات', topicIds: ['repair-request'], zoomX: '79%', zoomY: '22%', zoomScale: 5.25 },
-    { id: 'parts', title: 'قطعات و تعمیرات', topicIds: ['fault', 'work-order'], zoomX: '22%', zoomY: '39%', zoomScale: 4.0 },
-    { id: 'reports', title: 'مدیریت اطلاعات پایه', topicIds: ['unit', 'garage', 'personnel'], zoomX: '51%', zoomY: '40%', zoomScale: 4.75 },
-    { id: 'docs', title: 'بانک خرابی', topicIds: ['fault-bank'], zoomX: '79%', zoomY: '40%', zoomScale: 5.25 },
+    { id: 'requests', title: 'شناسنامه تجهیز', topicIds: ['equipment'], zoomX: '79%', zoomY: '22%', zoomScale: 5.25 },
+    { id: 'parts', title: 'ایست پرسنل', topicIds: ['personnel'], zoomX: '22%', zoomY: '39%', zoomScale: 4.0 },
+    { id: 'reports', title: 'تعمیرگاه ها', topicIds: ['garage'], zoomX: '51%', zoomY: '40%', zoomScale: 4.75 },
+    { id: 'docs', title: 'حکم کار', topicIds: ['work-order'], zoomX: '79%', zoomY: '40%', zoomScale: 5.25 },
   ];
   selectedFactoryPanel = signal<FactoryPanel | null>(null);
   zoomedPanel = signal<string | null>(null);
@@ -353,7 +359,8 @@ export class FormsComponent {
     if (!t) return;
     this.gridLoading.set(true);
     this.gridError.set('');
-    this.api.getRecords(t.moduleKey, this.gridPage(), PAGE_SIZE).subscribe({
+    const q = t.id === 'equipment' ? (this.gridSearch() || undefined) : undefined;
+    this.api.getRecords(t.moduleKey, this.gridPage(), PAGE_SIZE, q).subscribe({
       next: (res) => {
         this.gridTotal.set(res.total);
         this.records.set(res.records);
@@ -372,6 +379,44 @@ export class FormsComponent {
     this.gridPage.set(clamped);
     this.selectedRecord.set(null);
     this.loadGridPage();
+  }
+
+  // عنوان تابلو برای برچسب روی عکس (یک منبع حقیقت: factoryPanels).
+  factoryPanelTitle(id: string): string {
+    return this.factoryPanels.find(p => p.id === id)?.title ?? '';
+  }
+
+  // جستجو در شناسنامه تجهیز (نام/پلاک/یگان) — Enter یا دکمه جستجو.
+  applyGridSearch(): void {
+    this.gridSearch.set(this.searchInput.trim());
+    this.gridPage.set(1);
+    this.selectedRecord.set(null);
+    this.loadGridPage();
+  }
+
+  clearGridSearch(): void {
+    this.searchInput = '';
+    if (!this.gridSearch()) return;
+    this.gridSearch.set('');
+    this.gridPage.set(1);
+    this.selectedRecord.set(null);
+    this.loadGridPage();
+  }
+
+  // شناسنامه تجهیز: از ردیف خودرو مستقیم ثبت ارزیابی بزن —
+  // پلاک از پیش پر می‌شود و دوربین هم به تابلوی ارزیابی می‌رود.
+  registerEvaluationFor(rec: Record<string, unknown>): void {
+    const plate = String(rec['plate'] ?? '').trim();
+    if (!plate) return;
+    const evTopic = this.topics.find(t => t.id === 'evaluation');
+    if (!evTopic) return;
+    this.ev.plate = plate;
+    this.ev.subsystem = '';
+    this.ev.summary = '';
+    this.ev.date = '';
+    this.zoomedPanel.set('evaluation');
+    this.openTopic(evTopic);
+    this.openForm();
   }
 
   gridPageNumbers(): number[] {

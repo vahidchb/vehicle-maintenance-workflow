@@ -270,7 +270,21 @@ tbody tr.selected { background: rgba(37, 99, 235, 0.10); }
   background: rgba(0, 190, 255, .07); box-shadow: 0 0 18px rgba(0, 190, 255, .35), inset 0 0 18px rgba(0, 190, 255, .12);
 }
 .factory-hotspot:active { transform: scale(.985); }
-.factory-hotspot span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+/* برچسب عنوان روی تابلو — عنوان تازه را روی عنوان چاپ‌شده در عکس می‌نشاند
+   (متن عکس قابل تغییر نیست؛ برچسب با زوم بزرگ می‌شود و روی همان عنوان می‌ماند).
+   موقعیت‌ها از خود عکس اندازه‌گیری شده‌اند (پیکسل‌های سفید عنوان). */
+.factory-hotspot span {
+  position: absolute; top: 25%; right: 4%;
+  background: rgba(3, 18, 38, .86); color: #e0f2fe;
+  border: 1px solid rgba(125, 211, 252, .55); border-radius: 8px;
+  padding: 5px 12px; font-size: 15px; font-weight: 700; line-height: 1.5;
+  white-space: nowrap; backdrop-filter: blur(3px);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .35);
+  pointer-events: none;
+  min-width: 180px; text-align: center;
+}
+.hotspot-parts span { top: 23%; }
+.hotspot-docs span { top: 15%; }
 /* ابعاد نواحی کلیک بر اساس مختصات واقعی تابلوها در عکس (درصدی — در هر اندازه درست است). */
 .hotspot-vehicles { left: 6.5%; top: 2.5%; width: 31%; height: 27%; }
 .hotspot-evaluation { left: 38.5%; top: 7%; width: 26%; height: 23%; }
@@ -335,3 +349,23 @@ tbody tr.selected { background: rgba(37, 99, 235, 0.10); }
 @media (prefers-reduced-motion: reduce) {
   .factory-scene-wrap { transition: none !important; }
 }
+
+/* --- شناسنامه تجهیز: جستجو + دکمه ثبت ارزیابی در ردیف (۲۰۲۶-۱۲-۰۶) --- */
+.grid-search { display: flex; gap: 8px; align-items: center; margin: 12px 0 4px; }
+.grid-search input[type="search"] {
+  flex: 1; min-width: 0; height: 40px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: #fff; color: var(--text); font: inherit;
+}
+.grid-search input[type="search"]:focus { outline: none; border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248, .25); }
+.btn-search {
+  height: 40px; padding: 0 18px; border: none; border-radius: 10px;
+  background: #2563eb; color: #fff; font: inherit; font-weight: 700; cursor: pointer;
+}
+.btn-search:hover { background: #1d4ed8; }
+.btn-row-eval {
+  padding: 5px 12px; border: 1px solid #2563eb; border-radius: 8px;
+  background: #eff6ff; color: #1d4ed8; font: inherit; font-size: 13px; font-weight: 700;
+  cursor: pointer; white-space: nowrap;
+}
+.btn-row-eval:hover { background: #dbeafe; }
