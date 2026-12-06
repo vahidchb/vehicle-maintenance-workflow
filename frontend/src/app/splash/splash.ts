@@ -1,7 +1,7 @@
 import { Component, EventEmitter, OnDestroy, OnInit, Output, signal } from '@angular/core';
 
-const INTRO_DURATION_MS = 7600;
-const FADE_DURATION_MS = 500;
+const INTRO_DURATION_MS = 7800;
+const FADE_DURATION_MS = 550;
 
 @Component({
   selector: 'app-splash',
@@ -14,14 +14,12 @@ export class SplashComponent implements OnInit, OnDestroy {
 
   leaving = signal(false);
   private finishTimer: ReturnType<typeof setTimeout> | null = null;
-  private removeTimer: ReturnType<typeof setTimeout> | null = null;
+  private fadeTimer: ReturnType<typeof setTimeout> | null = null;
 
   ngOnInit(): void {
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.finishTimer = setTimeout(
-      () => this.startLeaving(),
-      reducedMotion ? 1300 : INTRO_DURATION_MS,
-    );
+    // Do not collapse the animation into its final frame. Reduced-motion
+    // users can skip it with the visible button.
+    this.finishTimer = setTimeout(() => this.close(), INTRO_DURATION_MS);
   }
 
   ngOnDestroy(): void {
@@ -29,15 +27,15 @@ export class SplashComponent implements OnInit, OnDestroy {
   }
 
   skip(): void {
-    this.startLeaving();
+    this.close();
   }
 
-  private startLeaving(): void {
+  private close(): void {
     if (this.leaving()) return;
 
     this.leaving.set(true);
     this.clearTimers();
-    this.removeTimer = setTimeout(() => this.done.emit(), FADE_DURATION_MS);
+    this.fadeTimer = setTimeout(() => this.done.emit(), FADE_DURATION_MS);
   }
 
   private clearTimers(): void {
@@ -45,10 +43,9 @@ export class SplashComponent implements OnInit, OnDestroy {
       clearTimeout(this.finishTimer);
       this.finishTimer = null;
     }
-
-    if (this.removeTimer !== null) {
-      clearTimeout(this.removeTimer);
-      this.removeTimer = null;
+    if (this.fadeTimer !== null) {
+      clearTimeout(this.fadeTimer);
+      this.fadeTimer = null;
     }
   }
 }
