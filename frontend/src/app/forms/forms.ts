@@ -156,6 +156,15 @@ const TOPICS: Topic[] = [
   { id: 'fault-bank', moduleKey: 'fault_bank', title: 'بانک خرابی', desc: 'ردیف‌های بانک با ثبت خرابی ساخته می‌شوند — فقط برای دیدن', step: '—', form: null, actionLabel: '' },
 ];
 
+interface FactoryPanel {
+  id: string;
+  title: string;
+  topicIds: string[];
+  zoomX: string;
+  zoomY: string;
+  zoomScale: number;
+}
+
 const PAGE_SIZE = 12;
 
 // عدد انتهای شماره رهگیری (EV-6250366 → 6250366) — برای «آخرین» رکورد.
@@ -233,14 +242,71 @@ export class FormsComponent {
     return this.counts()[moduleKey] ?? 0;
   }
 
-  // آیکون‌های نمای سه‌بعدی؛ فقط ظاهر هستند و به منطق فرم‌ها وابستگی ندارند.
-  topicIcon(id: string): string {
-    const icons: Record<string, string> = {
-      equipment: '🚘', evaluation: '🛠️', fault: '⚙️',
-      'repair-request': '🔧', 'work-order': '🧰',
-      unit: '🏢', garage: '🏭', personnel: '👨‍🔧', 'fault-bank': '🗂️',
-    };
-    return icons[id] ?? '◇';
+  // تابلوهای عکس کارخانه — هر تابلو به موضوع‌های واقعی همین کامپوننت می‌رسد.
+  // zoomScale = پر شدن عرض صفحه با تابلو (۱۰۰ / عرض تابلو٪)؛ zoomX/Y = مرکز تابلو.
+  factoryPanels: FactoryPanel[] = [
+    { id: 'vehicles', title: 'مدیریت خودروها', topicIds: ['equipment'], zoomX: '23%', zoomY: '16%', zoomScale: 3.2 },
+    { id: 'evaluation', title: 'ارزیابی و بازرسی', topicIds: ['evaluation'], zoomX: '51%', zoomY: '19%', zoomScale: 3.8 },
+    { id: 'requests', title: 'درخواست تعمیرات', topicIds: ['repair-request'], zoomX: '79%', zoomY: '22%', zoomScale: 4.2 },
+    { id: 'parts', title: 'قطعات و تعمیرات', topicIds: ['fault', 'work-order'], zoomX: '22%', zoomY: '39%', zoomScale: 3.2 },
+    { id: 'reports', title: 'مدیریت اطلاعات پایه', topicIds: ['unit', 'garage', 'personnel'], zoomX: '51%', zoomY: '40%', zoomScale: 3.8 },
+    { id: 'docs', title: 'بانک خرابی', topicIds: ['fault-bank'], zoomX: '79%', zoomY: '40%', zoomScale: 4.2 },
+  ];
+  selectedFactoryPanel = signal<FactoryPanel | null>(null);
+  zoomedPanel = signal<string | null>(null);
+
+  // مرکز تابلوی در حال زوم — مبدا بزرگ‌نمایی دوربین.
+  zoomOriginX(): string {
+    const id = this.zoomedPanel();
+    return this.factoryPanels.find(p => p.id === id)?.zoomX ?? '50%';
+  }
+
+  zoomOriginY(): string {
+    const id = this.zoomedPanel();
+    return this.factoryPanels.find(p => p.id === id)?.zoomY ?? '50%';
+  }
+
+  zoomScale(): string {
+    const id = this.zoomedPanel();
+    const s = this.factoryPanels.find(p => p.id === id)?.zoomScale;
+    return s ? String(s) : '1';
+  }
+
+  // کلیک روی تابلو: دوربین ۱٫۲ ثانیه جلو می‌رود تا تابلو کل صفحه شود،
+  // ۲ ثانیه مکث می‌کند، بعد گرید (تک‌موضوع) یا انتخاب‌گر (چندموضوع) باز می‌شود.
+  openFactoryPanel(id: string): void {
+    if (this.zoomedPanel()) return; // یک زوم در جریان است
+    const panel = this.factoryPanels.find(p => p.id === id);
+    if (!panel) return;
+    this.zoomedPanel.set(id);
+    window.setTimeout(() => {
+      const matching = panel.topicIds
+        .map(topicId => this.topics.find(t => t.id === topicId))
+        .filter((topic): topic is Topic => !!topic);
+      if (matching.length === 1) {
+        this.openTopic(matching[0]);
+      } else {
+        this.selectedFactoryPanel.set(panel);
+      }
+    }, 3200);
+  }
+
+  factoryPanelTopics(): Topic[] {
+    const panel = this.selectedFactoryPanel();
+    if (!panel) return [];
+    return panel.topicIds
+      .map(topicId => this.topics.find(t => t.id === topicId))
+      .filter((topic): topic is Topic => !!topic);
+  }
+
+  openFactoryTopic(topic: Topic): void {
+    this.selectedFactoryPanel.set(null);
+    this.openTopic(topic);
+  }
+
+  closeFactoryChooser(): void {
+    this.selectedFactoryPanel.set(null);
+    this.zoomedPanel.set(null);
   }
 
   // قالب آنگولار به String سراسری دسترسی ندارد — همین کمک‌کننده جایش است.
@@ -255,6 +321,8 @@ export class FormsComponent {
 
   // --- لیست موضوع‌ها → گرید ---
   openTopic(t: Topic): void {
+    this.selectedFactoryPanel.set(null);
+    this.zoomedPanel.set(null);
     this.selectedTopic.set(t);
     this.showForm.set(false);
     this.formResult.set(null);
@@ -267,6 +335,8 @@ export class FormsComponent {
   }
 
   backToList(): void {
+    this.selectedFactoryPanel.set(null);
+    this.zoomedPanel.set(null);
     this.selectedTopic.set(null);
     this.showForm.set(false);
     this.formResult.set(null);
