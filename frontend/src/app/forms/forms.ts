@@ -254,11 +254,11 @@ export class FormsComponent {
     // «شناسنامه تجهیز» = لیست تجهیزات با سرچ + ثبت ارزیابی از همان‌جا.
     // ثبت خرابی / ثبت یگان / بانک خرابی تابلویی ندارند (فقط در چت) — اگر جایی می‌خواهیشان بگو.
     { id: 'vehicles', title: 'درخواست تعمیراتی', topicIds: ['repair-request'], zoomX: '20.7%', zoomY: '18.4%', zoomScale: 3.4 },
-    { id: 'evaluation', title: 'ارزیابی و بازرسی', topicIds: ['evaluation'], zoomX: '49.7%', zoomY: '20.7%', zoomScale: 3.6 },
-    { id: 'requests', title: 'شناسنامه تجهیز', topicIds: ['equipment'], zoomX: '77.3%', zoomY: '25.3%', zoomScale: 2.9 },
+    { id: 'evaluation', title: 'ارزیابی و بازرسی', topicIds: ['evaluation'], zoomX: '49.7%', zoomY: '20.7%', zoomScale: 4.0 },
+    { id: 'requests', title: 'شناسنامه تجهیز', topicIds: ['equipment'], zoomX: '77.3%', zoomY: '22.5%', zoomScale: 4.3 },
     { id: 'parts', title: 'ایست پرسنل', topicIds: ['personnel'], zoomX: '17.9%', zoomY: '42.2%', zoomScale: 3.5 },
-    { id: 'reports', title: 'تعمیرگاه ها', topicIds: ['garage'], zoomX: '49.6%', zoomY: '42.6%', zoomScale: 3.6 },
-    { id: 'docs', title: 'حکم کار', topicIds: ['work-order'], zoomX: '78.1%', zoomY: '43.0%', zoomScale: 3.7 },
+    { id: 'reports', title: 'تعمیرگاه ها', topicIds: ['garage'], zoomX: '49.6%', zoomY: '42.6%', zoomScale: 4.0 },
+    { id: 'docs', title: 'حکم کار', topicIds: ['work-order'], zoomX: '78.1%', zoomY: '40.0%', zoomScale: 4.4 },
   ];
   selectedFactoryPanel = signal<FactoryPanel | null>(null);
   zoomedPanel = signal<string | null>(null);
