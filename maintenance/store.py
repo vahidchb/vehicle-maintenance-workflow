@@ -2251,6 +2251,13 @@ def add_work_order_mechanic(work_order_id: str, personnel_code: str,
                 raise ValueError("برای حکم کار بسته‌شده یا لغوشده نمی‌توان تعمیرکار ثبت کرد.")
             if not person["active"]:
                 raise ValueError("پرسنل غیرفعال را نمی‌توان به حکم کار اضافه کرد.")
+            # زنجیره همیشه اجباری است (وحید ۲۰۲۶-۱۲-۱۴): پرسنل ←
+            # تعمیرکار تعمیرگاه ← تعمیرکار حکم کار. حکم بدون تعمیرگاه
+            # تعمیرکار نمی‌گیرد؛ اول تعمیرگاهش مشخص شود.
+            if not order["garage_id"]:
+                raise ValueError(
+                    "این حکم کار تعمیرگاه ندارد؛ اول تعمیرگاه حکم کار را "
+                    "مشخص کن، بعد تعمیرکار همان تعمیرگاه را اضافه کن.")
             if order["garage_id"]:
                 membership = conn.execute(
                     "SELECT 1 FROM garage_mechanics WHERE garage_id = ? AND personnel_code = ?",

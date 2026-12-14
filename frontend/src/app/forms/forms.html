@@ -82,9 +82,7 @@
                 @for (col of columns(); track col.key) {
                   <th>{{ col.label }}</th>
                 }
-                @if (selectedTopic()!.id === 'equipment') {
-                  <th>عملیات</th>
-                }
+                <th>عملیات</th>
               </tr>
             </thead>
             <tbody>
@@ -101,9 +99,15 @@
                       }
                     </td>
                   }
-                  @if (selectedTopic()!.id === 'equipment') {
-                    <td><button type="button" class="btn-row-eval" (click)="registerEvaluationFor(rec); $event.stopPropagation()">ثبت ارزیابی</button></td>
-                  }
+                  <td class="row-actions">
+                    @if (selectedTopic()!.id === 'equipment') {
+                      <button type="button" class="btn-row-eval" (click)="registerEvaluationFor(rec); $event.stopPropagation()">ثبت ارزیابی</button>
+                    }
+                    <button type="button" class="btn-row-delete" title="حذف رکورد" aria-label="حذف رکورد"
+                            (click)="askDelete(rec); $event.stopPropagation()">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+                    </button>
+                  </td>
                 </tr>
               }
             </tbody>
@@ -120,6 +124,50 @@
               <button type="button" (click)="setGridPage(gridPage() + 1)" [disabled]="gridPage() === gridTotalPages()">بعدی</button>
             </div>
           }
+        </div>
+      }
+
+      @if (toast()) {
+        <div class="delete-toast" role="status">{{ toast() }}</div>
+      }
+
+      <!-- حذف رکورد (راوند ۵۷): تایید، بعد یا حذف یا لیست اتصال‌ها -->
+      @if (deleteTarget()) {
+        <div class="delete-overlay" (click)="cancelDelete()">
+          <div class="delete-modal" dir="rtl" (click)="$event.stopPropagation()">
+            <h2>حذف رکورد</h2>
+            <p class="delete-modal-sub">مطمئنی؟ «{{ recordLabel(deleteTarget()!) }}» حذف شود؟ فقط رکوردی حذف می‌شود که به هیچ‌جا وصل نباشد؛ اگر وصل باشد، لیست اتصال‌هایش را می‌بینی و چیزی پاک نمی‌شود.</p>
+            <div class="delete-modal-actions">
+              <button type="button" class="btn-ghost" (click)="cancelDelete()" [disabled]="deleteBusy()">انصراف</button>
+              <button type="button" class="btn-delete-confirm" (click)="confirmDelete()" [disabled]="deleteBusy()">{{ deleteBusy() ? 'در حال حذف…' : 'حذف کن' }}</button>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (deleteBlocked()) {
+        <div class="delete-overlay" (click)="closeDeleteBlocked()">
+          <div class="delete-modal" dir="rtl" (click)="$event.stopPropagation()">
+            <h2>قابل حذف نیست</h2>
+            <p class="delete-modal-sub">{{ deleteBlocked()!.message }}</p>
+            @for (b of deleteBlocked()!.blockers; track b.label_fa) {
+              <div class="blocker-row">
+                <div class="blocker-head">
+                  <span class="blocker-label">{{ b.label_fa }}</span>
+                  <span class="blocker-count">{{ b.count }} رکورد</span>
+                </div>
+                <p class="blocker-path">{{ b.path_fa }}</p>
+                @if (b.samples.length) {
+                  <p class="blocker-samples">نمونه‌ها: {{ b.samples.join('، ') }}@if (b.count > b.samples.length) { و … }</p>
+                }
+                <p class="blocker-reason">{{ b.reason_fa }}</p>
+              </div>
+            }
+            <p class="delete-modal-hint">اول رکوردهای وصل را تعیین تکلیف کن؛ بعد این رکورد قابل حذف می‌شود. حذف آبشاری نداریم.</p>
+            <div class="delete-modal-actions">
+              <button type="button" class="btn-primary" (click)="closeDeleteBlocked()">فهمیدم</button>
+            </div>
+          </div>
         </div>
       }
 

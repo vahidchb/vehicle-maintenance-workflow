@@ -844,6 +844,12 @@ def add_mechanic_to_work_order_step(work_order_id: str, personnel: str,
         return {"ok": False, "tracking": None,
                 "message": f"پرسنلی با نام/کد «{personnel}» پیدا نشد (اگر چند نفر با این نام هست، کد پرسنلی را بده)."}
     garage_id = order.get("garage_id") or ""
+    # زنجیره همیشه اجباری است (وحید ۲۰۲۶-۱۲-۱۴): حکم بدون تعمیرگاه
+    # تعمیرکار نمی‌گیرد.
+    if not garage_id:
+        return {"ok": False, "tracking": None,
+                "message": f"حکم کار {order['tracking']} تعمیرگاه ندارد؛ اول تعمیرگاه "
+                           "حکم کار را مشخص کن، بعد تعمیرکار همان تعمیرگاه را اضافه کن."}
     garage = store.get_garage(garage_id) if garage_id else None
     if garage is not None and not store.is_garage_mechanic(garage["tracking"], person["code"]):
         return {"ok": False, "tracking": None,

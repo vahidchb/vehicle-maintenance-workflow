@@ -463,6 +463,24 @@ def select_tools(messages: list[dict], active_plate: str | None = None,
     if plate is not None:
         names.update(stage_tools(plate))
 
+    # شماره رهگیری در پیام یعنی کاربر روی همان رکورد کار می‌کند؛
+    # ابزارهای قدمش را بیاور حتی اگر پلاک بحث خودروی دیگری باشد
+    # (وحید ۲۰۲۶-۱۲-۱۴: «محسن را به WO-… اضافه کن» ابزار نداشت و
+    # ثبت قطعه هم به کارکرد افراد گره خورد؛ قطعه مستقل است).
+    for code in _TRACKING_RE.findall(user_text):
+        prefix = code.split("-")[0].upper()
+        if prefix == "WO":
+            names.update(_STAGE_TOOLS["work_order"])
+        elif prefix == "REQ":
+            names.update(_STAGE_TOOLS["approval"])
+            names.update(_STAGE_TOOLS["work_order"])
+        elif prefix == "EV":
+            names.update(_STAGE_TOOLS["fault"])
+    if ("قطعه" in hinted or "تعمیرکار" in hinted) and \
+            any(verb in hinted for verb in _SETUP_VERBS):
+        names.update(("add_part_to_work_order", "add_mechanic_to_work_order",
+                      "register_personnel", "add_mechanic_to_garage"))
+
     # ترتیب نهایی همان ترتیب TOOLS است تا خروجی پایدار باشد.
     return [tool for tool in TOOLS if tool["function"]["name"] in names]
 

@@ -326,7 +326,8 @@ tbody tr.selected { background: rgba(37, 99, 235, 0.10); }
 .factory-topic-option b { color: #5bdfff; font-size: 20px; }
 @keyframes factoryChooserIn { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
 /* ورود گرید بعد از زوم — همان camera-push قبلی. */
-.topic-content { animation: camera-push .55s cubic-bezier(.2,.8,.2,1) both; transform-origin: 50% 20%; }
+/* backwards نه both: transform ماندگار، position:fixed مودال حذف را به این باکس می‌چسباند (راوند ۵۷) */
+.topic-content { animation: camera-push .55s cubic-bezier(.2,.8,.2,1) backwards; transform-origin: 50% 20%; }
 @keyframes camera-push { from { opacity: 0; transform: perspective(900px) translateZ(-180px) scale(.86); filter: blur(5px); } to { opacity: 1; transform: perspective(900px) translateZ(0) scale(1); filter: blur(0); } }
 @media (max-width: 760px) {
   .forms-card { padding: 10px; }
@@ -374,3 +375,67 @@ tbody tr.selected { background: rgba(37, 99, 235, 0.10); }
   cursor: pointer; white-space: nowrap;
 }
 .btn-row-eval:hover { background: #dbeafe; }
+
+/* --- حذف رکورد از گرید (راوند ۵۷) --- */
+/* دکمه سطل زباله هر ردیف: شیشه‌ای، قرمز فقط برای حذف. */
+.row-actions { white-space: nowrap; }
+.btn-row-delete {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; margin-right: 6px; padding: 0;
+  border: 1px solid rgba(220, 38, 38, 0.4); border-radius: 9px;
+  background: rgba(220, 38, 38, 0.06); color: #b91c1c; cursor: pointer;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.btn-row-delete svg { width: 16px; height: 16px; }
+.btn-row-delete:hover { background: rgba(220, 38, 38, 0.14); transform: translateY(-1px); }
+.delete-toast {
+  margin-top: 14px; padding: 12px 16px; border-radius: 12px; font-size: 13.5px;
+  background: rgba(4, 163, 111, 0.1); border: 1px solid rgba(4, 163, 111, 0.45); color: #065f46;
+}
+/* مودال‌های حذف — شیشه‌ای سرمه‌ای هم‌تم مودال‌های چت و انتخاب‌گر تابلو */
+.delete-overlay {
+  position: fixed; inset: 0; z-index: 60; display: grid; place-items: center;
+  background: rgba(3, 20, 38, 0.55); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+  animation: chooserOverlayIn .25s ease-out both;
+}
+.delete-modal {
+  width: min(520px, calc(100% - 28px)); max-height: 86vh; overflow: auto;
+  padding: 24px; border-radius: 18px; color: #f8fbff; text-align: right;
+  background: linear-gradient(145deg, rgba(5, 34, 57, .96), rgba(3, 16, 32, .97));
+  border: 1px solid rgba(72, 220, 255, .55);
+  box-shadow: 0 0 35px rgba(0, 190, 255, .22), 0 22px 70px rgba(0,0,0,.55);
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  animation: factoryChooserIn .24s ease-out both;
+}
+.delete-modal h2 { margin: 0 0 8px; color: #fff; font-size: 18px; }
+.delete-modal-sub { margin: 0 0 14px; color: #c7e6f5; font-size: 13.5px; line-height: 1.9; }
+.delete-modal-hint { margin: 12px 0 0; color: #9fd9f1; font-size: 12.5px; line-height: 1.8; }
+.delete-modal-actions { display: flex; gap: 10px; margin-top: 18px; }
+.delete-modal-actions .btn-ghost { color: #e0f2fe; background: rgba(255,255,255,.07); border-color: rgba(140,220,255,.35); }
+.btn-delete-confirm {
+  padding: 13px 26px; border: 1px solid rgba(248, 113, 113, .6); border-radius: 99px; cursor: pointer;
+  font-family: inherit; font-size: 15px; font-weight: bold; color: #fff;
+  background: linear-gradient(135deg, #ef4444, #b91c1c);
+  box-shadow: 0 8px 24px rgba(220, 38, 38, 0.35);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.btn-delete-confirm:hover:not(:disabled) { transform: translateY(-1px); }
+.btn-delete-confirm:disabled { opacity: 0.45; cursor: default; }
+.blocker-row {
+  margin-top: 10px; padding: 12px 14px; border-radius: 12px;
+  background: rgba(30, 135, 185, .13); border: 1px solid rgba(108, 211, 245, .28);
+}
+.blocker-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.blocker-label { font-weight: bold; font-size: 14px; color: #fff; }
+.blocker-count {
+  flex-shrink: 0; font-size: 12px; font-weight: bold; color: #fecaca;
+  background: rgba(220, 38, 38, .18); border: 1px solid rgba(248, 113, 113, .5);
+  padding: 3px 10px; border-radius: 99px;
+}
+.blocker-path { margin: 6px 0 0; font-size: 12.5px; color: #7dd3fc; }
+.blocker-samples { margin: 4px 0 0; font-size: 12.5px; color: #c7e6f5; font-family: monospace; }
+.blocker-reason { margin: 4px 0 0; font-size: 12.5px; color: #a8d9ef; line-height: 1.8; }
+@media (prefers-reduced-motion: reduce) {
+  .delete-overlay, .delete-modal { animation: none !important; }
+}

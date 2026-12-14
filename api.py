@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from maintenance import (config, last_report, pdf_report, query_log,
+from maintenance import (config, deletion, last_report, pdf_report, query_log,
                          report_builder, report_jobs, session_memory, store,
                          tool_select, vehicle_context)
 from maintenance.chat import SYSTEM_PROMPT, chat_one_turn
@@ -498,6 +498,22 @@ def record_detail(module_key: str, tracking_id: str):
     if record is None:
         raise HTTPException(status_code=404, detail=f"رکوردی با شماره {tracking_id} پیدا نشد.")
     return {"module": module["key"], "name": module["name"], "record": record}
+
+
+@app.delete("/api/records/{module_key}/{tracking_id}")
+def delete_record(module_key: str, tracking_id: str):
+    """رکورد را فقط اگر به هیچ‌جا وصل نیست حذف کن (راوند ۵۷).
+
+    قانون وحید: حذف فقط برای رکورد بی‌اتصال؛ حذف آبشاری نداریم. اگر
+    وصل بود، جواب ok=false با لیست اتصال‌ها می‌آید (برچسب، تعداد،
+    نمونه شماره رهگیری، مسیر و دلیل) تا مودال «قابل حذف نیست» نشان
+    بدهد به کجاها وصل است و چرا حذف نمی‌شود.
+    """
+    _find_module(module_key)
+    result = deletion.delete_record(module_key, tracking_id)
+    if result["not_found"]:
+        raise HTTPException(status_code=404, detail=result["message_fa"])
+    return result
 
 
 # --- تب «فرم‌ها» (راوند ۵۹) ---

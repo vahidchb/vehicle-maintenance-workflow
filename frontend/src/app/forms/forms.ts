@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
-  ApiService, FormResult, PendingConfirmation, VehicleHistory,
+  ApiService, DeleteBlocker, FormResult, PendingConfirmation, VehicleHistory,
 } from '../api.service';
 
 // تب «فرم‌ها» (راوند ۵۹) — جریان: اسم موضوع‌ها → گرید همان موضوع →
@@ -199,6 +199,14 @@ export class FormsComponent {
   gridTotalPages = computed(() => Math.max(1, Math.ceil(this.gridTotal() / PAGE_SIZE)));
   selectedRecord = signal<Record<string, unknown> | null>(null);
 
+  // حذف رکورد از گرید (راوند ۵۷): اول مودال تایید «مطمئنی؟»؛ اگر
+  // رکورد به جایی وصل بود حذف نمی‌شود و مودال «قابل حذف نیست» لیست
+  // اتصال‌ها را با تعداد، نمونه، مسیر و دلیل نشان می‌دهد.
+  deleteTarget = signal<Record<string, unknown> | null>(null);
+  deleteBusy = signal(false);
+  deleteBlocked = signal<{ message: string; blockers: DeleteBlocker[] } | null>(null);
+  toast = signal('');
+
   showForm = signal(false);
   formBusy = signal(false);
   formResult = signal<FormResult | null>(null);
@@ -338,6 +346,9 @@ export class FormsComponent {
     this.formResult.set(null);
     this.pending.set(null);
     this.selectedRecord.set(null);
+    this.deleteTarget.set(null);
+    this.deleteBlocked.set(null);
+    this.toast.set('');
     this.history.set(null);
     this.historyError.set('');
     this.gridPage.set(1);
@@ -352,6 +363,9 @@ export class FormsComponent {
     this.formResult.set(null);
     this.pending.set(null);
     this.selectedRecord.set(null);
+    this.deleteTarget.set(null);
+    this.deleteBlocked.set(null);
+    this.toast.set('');
     this.history.set(null);
     this.woLoaded.set(null);
     this.woCost.set('');
@@ -451,6 +465,76 @@ export class FormsComponent {
 
   closeDetail(): void {
     this.selectedRecord.set(null);
+  }
+
+  // شناسه رکورد گرید: tracking، و برای یگان/پرسنل code.
+  recordId(rec: Record<string, unknown>): string {
+    return String(rec['tracking'] ?? rec['code'] ?? '');
+  }
+
+  // برچسب خوانای رکورد برای مودال تایید حذف.
+  recordLabel(rec: Record<string, unknown>): string {
+    const id = this.recordId(rec);
+    const name = [rec['name'], rec['title'], rec['description'],
+      rec['plate'],
+      [rec['first_name'], rec['last_name']].filter(Boolean).join(' ') || null,
+    ].find((v) => v !== undefined && v !== null && String(v).trim() !== '');
+    return name ? `${id} — ${name}` : id;
+  }
+
+  askDelete(rec: Record<string, unknown>): void {
+    this.deleteBlocked.set(null);
+    this.deleteTarget.set(rec);
+  }
+
+  cancelDelete(): void {
+    if (!this.deleteBusy()) this.deleteTarget.set(null);
+  }
+
+  closeDeleteBlocked(): void {
+    this.deleteBlocked.set(null);
+  }
+
+  confirmDelete(): void {
+    const t = this.selectedTopic();
+    const rec = this.deleteTarget();
+    if (!t || !rec || this.deleteBusy()) return;
+    const id = this.recordId(rec);
+    this.deleteBusy.set(true);
+    this.api.deleteRecord(t.moduleKey, id).subscribe({
+      next: (res) => {
+        this.deleteBusy.set(false);
+        this.deleteTarget.set(null);
+        if (res.ok && res.deleted) {
+          // ردیف همان‌جا از گرید می‌رود؛ صفحه خالی شد یعنی صفحه قبل.
+          const remaining = this.records().filter((r) => this.recordId(r) !== id);
+          this.records.set(remaining);
+          this.gridTotal.set(Math.max(0, this.gridTotal() - 1));
+          const c = this.counts();
+          if (c[t.moduleKey] !== undefined) {
+            this.counts.set({ ...c, [t.moduleKey]: Math.max(0, c[t.moduleKey] - 1) });
+          }
+          if (this.selectedRecord() && this.recordId(this.selectedRecord()!) === id) {
+            this.selectedRecord.set(null);
+          }
+          this.toast.set(res.message_fa);
+          window.setTimeout(() => this.toast.set(''), 4000);
+          if (remaining.length === 0 && this.gridPage() > 1) {
+            this.setGridPage(this.gridPage() - 1);
+          }
+        } else {
+          // وصل است: حذف نشد؛ مسیر و دلیل اتصال‌ها را نشان بده.
+          this.deleteBlocked.set({ message: res.message_fa, blockers: res.blockers });
+        }
+      },
+      error: () => {
+        this.deleteBusy.set(false);
+        this.deleteTarget.set(null);
+        this.deleteBlocked.set({
+          message: 'خطا: اول API پایتون را اجرا کن.', blockers: [],
+        });
+      },
+    });
   }
 
   detailEntries(): { label: string; value: string }[] {

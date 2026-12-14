@@ -116,6 +116,27 @@ export interface FormResult {
   summary?: Record<string, unknown> | null;
 }
 
+// حذف رکورد از گرید فرم‌ها (راوند ۵۷): فقط رکورد بی‌اتصال حذف
+// می‌شود؛ اگر وصل بود، blockers لیست اتصال‌هاست (برچسب، تعداد،
+// نمونه شماره رهگیری، مسیر و دلیل) برای مودال «قابل حذف نیست».
+export interface DeleteBlocker {
+  label_fa: string;
+  count: number;
+  samples: string[];
+  path_fa: string;
+  reason_fa: string;
+}
+
+export interface DeleteResult {
+  ok: boolean;
+  deleted: boolean;
+  not_found: boolean;
+  entity: string;
+  tracking: string;
+  blockers: DeleteBlocker[];
+  message_fa: string;
+}
+
 export interface ModuleInfo {
   key: string;
   name: string;
@@ -254,6 +275,14 @@ export class ApiService {
   // جزئیات یک رکورد با شماره رهگیری (راوند ۲۸)
   getRecord(moduleKey: string, trackingId: string): Observable<{ module: string; name: string; record: Record<string, unknown> }> {
     return this.http.get<{ module: string; name: string; record: Record<string, unknown> }>(
+      `${this.base}/records/${moduleKey}/${encodeURIComponent(trackingId)}`,
+    );
+  }
+
+  // حذف رکورد گرید (راوند ۵۷) — فقط بی‌اتصال؛ وصل یعنی ok=false
+  // همراه لیست اتصال‌ها، بدون حذف آبشاری.
+  deleteRecord(moduleKey: string, trackingId: string): Observable<DeleteResult> {
+    return this.http.delete<DeleteResult>(
       `${this.base}/records/${moduleKey}/${encodeURIComponent(trackingId)}`,
     );
   }
