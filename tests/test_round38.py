@@ -107,8 +107,8 @@ def _seed_evaluations_mixed(conn) -> None:
     ]
     for tracking, date, readiness, status in rows:
         conn.execute(
-            "INSERT INTO evaluations (tracking, plate, date, readiness, status, summary)"
-            " VALUES (?, '123', ?, ?, ?, '')",
+            "INSERT INTO evaluations (tracking, equipment_id, date, readiness, status, summary)"
+            " VALUES (?, (SELECT tracking FROM equipment WHERE plate='123'), ?, ?, ?, '')",
             (tracking, date, readiness, status))
 
 

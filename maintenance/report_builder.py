@@ -93,11 +93,15 @@ VIEWS = {
                    ev.readiness AS readiness, ev.status AS status,
                    ev.date AS eval_date,
                    (SELECT COUNT(*) FROM faults f
-                     WHERE f.plate = e.plate AND f.status = 'باز') AS open_faults
+                     JOIN evaluations fev
+                       ON fev.tracking = f.evaluation_id
+                     WHERE fev.equipment_id = e.tracking
+                       AND f.status = 'باز') AS open_faults
             FROM equipment e
             LEFT JOIN units u ON u.code = e.unit_code
             LEFT JOIN evaluations ev ON ev.rowid = (
-                SELECT MAX(rowid) FROM evaluations WHERE plate = e.plate)
+                SELECT MAX(rowid) FROM evaluations
+                 WHERE equipment_id = e.tracking)
         """,
         "columns": [
             _col("plate", "پلاک"),
@@ -112,14 +116,18 @@ VIEWS = {
     "evaluations": {
         "title": "ارزیابی‌ها",
         "sql": """
-            SELECT ev.tracking AS tracking, ev.plate AS plate, e.name AS vehicle,
+            SELECT ev.tracking AS tracking,
+                   COALESCE(e.plate, o.plate, '') AS plate,
+                   e.name AS vehicle,
                    ev.date AS date, ev.subsystem AS subsystem,
                    ev.readiness AS readiness, ev.status AS status,
                    ev.created_by AS created_by,
                    (SELECT COUNT(*) FROM faults f
                      WHERE f.evaluation_id = ev.tracking) AS faults
             FROM evaluations ev
-            LEFT JOIN equipment e ON e.plate = ev.plate
+            LEFT JOIN equipment e ON e.tracking = ev.equipment_id
+            LEFT JOIN legacy_plate_orphans o
+              ON o.table_name = 'evaluations' AND o.tracking = ev.tracking
         """,
         "columns": [
             _col("tracking", "شماره"),
@@ -136,13 +144,20 @@ VIEWS = {
     "faults": {
         "title": "خرابی‌ها",
         "sql": """
-            SELECT f.tracking AS tracking, f.plate AS plate, e.name AS vehicle,
+            SELECT f.tracking AS tracking,
+                   COALESCE(e.plate, o.plate, oe.plate, '') AS plate,
+                   e.name AS vehicle,
                    f.description AS description, f.subsystem AS subsystem,
                    f.severity AS severity, f.impact AS impact, f.status AS status,
                    ev.date AS eval_date
             FROM faults f
-            LEFT JOIN equipment e ON e.plate = f.plate
             LEFT JOIN evaluations ev ON ev.tracking = f.evaluation_id
+            LEFT JOIN equipment e ON e.tracking = ev.equipment_id
+            LEFT JOIN legacy_plate_orphans o
+              ON o.table_name = 'faults' AND o.tracking = f.tracking
+            LEFT JOIN legacy_plate_orphans oe
+              ON oe.table_name = 'evaluations'
+             AND oe.tracking = f.evaluation_id
         """,
         "columns": [
             _col("tracking", "شماره"),
@@ -159,7 +174,9 @@ VIEWS = {
     "requests": {
         "title": "درخواست‌های تعمیراتی",
         "sql": """
-            SELECT r.tracking AS tracking, r.plate AS plate, e.name AS vehicle,
+            SELECT r.tracking AS tracking,
+                   COALESCE(e.plate, o.plate, oe.plate, '') AS plate,
+                   e.name AS vehicle,
                    r.date AS date, r.created_by AS created_by, r.status AS status,
                    (SELECT GROUP_CONCAT(f.description, '؛ ')
                       FROM request_faults rf
@@ -167,7 +184,14 @@ VIEWS = {
                      WHERE rf.request_id = r.tracking) AS faults,
                    r.evaluation_id AS evaluation_id
             FROM repair_requests r
-            LEFT JOIN equipment e ON e.plate = r.plate
+            LEFT JOIN evaluations ev ON ev.tracking = r.evaluation_id
+            LEFT JOIN equipment e ON e.tracking = ev.equipment_id
+            LEFT JOIN legacy_plate_orphans o
+              ON o.table_name = 'repair_requests'
+             AND o.tracking = r.tracking
+            LEFT JOIN legacy_plate_orphans oe
+              ON oe.table_name = 'evaluations'
+             AND oe.tracking = r.evaluation_id
         """,
         "columns": [
             _col("tracking", "شماره درخواست"),
@@ -184,7 +208,8 @@ VIEWS = {
         "title": "حکم کارها",
         "sql": """
             SELECT wo.tracking AS tracking, wo.request_id AS request_id,
-                   wo.plate AS plate, e.name AS vehicle, g.name AS garage,
+                   COALESCE(e.plate, o.plate, oe.plate, '') AS plate,
+                   e.name AS vehicle, g.name AS garage,
                    wo.date AS date, wo.end_date AS end_date, wo.status AS status,
                    COALESCE((SELECT SUM(quantity * unit_price)
                                FROM work_order_parts
@@ -196,7 +221,14 @@ VIEWS = {
                                 WHERE wom.work_order_id = wo.tracking), 0)
                      AS total_cost
             FROM work_orders wo
-            LEFT JOIN equipment e ON e.plate = wo.plate
+            LEFT JOIN repair_requests r ON r.tracking = wo.request_id
+            LEFT JOIN evaluations ev ON ev.tracking = r.evaluation_id
+            LEFT JOIN equipment e ON e.tracking = ev.equipment_id
+            LEFT JOIN legacy_plate_orphans o
+              ON o.table_name = 'work_orders' AND o.tracking = wo.tracking
+            LEFT JOIN legacy_plate_orphans oe
+              ON oe.table_name = 'evaluations'
+             AND oe.tracking = r.evaluation_id
             LEFT JOIN garages g ON g.tracking = wo.garage_id
         """,
         "columns": [

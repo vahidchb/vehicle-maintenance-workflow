@@ -167,7 +167,7 @@ class Round16Test(unittest.TestCase):
                                        hourly_rate=180000, overtime_rate=270000)
         pending = workflow.register_repair_request_step(ev, [flt1])
         req = workflow.confirm_repair_request_step(pending["confirmation_id"], True)["tracking"]
-        workflow.approve_request_step(req)
+        # تایید مودال درخواست را ثبت و تایید کرده است (راوند ۵۲)
         wo = workflow.register_work_order_step(req, "شهید همت")["tracking"]
         rejected = workflow.add_mechanic_to_work_order_step(wo, outsider["code"], 2, 0)
         self.assertFalse(rejected["ok"])
@@ -182,7 +182,7 @@ class Round16Test(unittest.TestCase):
         _, person = self._setup_garage_and_mechanic()
         pending = workflow.register_repair_request_step(ev, [flt1])
         req = workflow.confirm_repair_request_step(pending["confirmation_id"], True)["tracking"]
-        workflow.approve_request_step(req)
+        # تایید مودال درخواست را ثبت و تایید کرده است (راوند ۵۲)
         wo = workflow.register_work_order_step(req, "شهید همت")["tracking"]
         workflow.add_mechanic_to_work_order_step(wo, person["code"], 2, 1)
         workflow.add_part_to_work_order_step(wo, "واشر سرسیلندر", 2, 500000)
@@ -199,7 +199,7 @@ class Round16Test(unittest.TestCase):
         ev, flt1, _ = self._make_two_faults()
         pending = workflow.register_repair_request_step(ev, [flt1])
         req = workflow.confirm_repair_request_step(pending["confirmation_id"], True)["tracking"]
-        workflow.approve_request_step(req)
+        # تایید مودال درخواست را ثبت و تایید کرده است (راوند ۵۲)
         result = run_tool("register_work_order", json.dumps(
             {"request_id": req, "garage": "شهید همت"}))
         self.assertIn("WO-001", result)
@@ -212,7 +212,7 @@ class Round16Test(unittest.TestCase):
         self._setup_garage_and_mechanic()
         pending = workflow.register_repair_request_step(ev, [flt1, flt2])
         req = workflow.confirm_repair_request_step(pending["confirmation_id"], True)["tracking"]
-        workflow.approve_request_step(req)
+        # تایید مودال درخواست را ثبت و تایید کرده است (راوند ۵۲)
         wo = workflow.register_work_order_step(req, "شهید همت")["tracking"]
         return ev, flt1, flt2, wo
 
@@ -226,7 +226,7 @@ class Round16Test(unittest.TestCase):
         # درخواست فقط برای خرابی اول است؛ دومی باید به ارزیابی جدید برود.
         pending = workflow.register_repair_request_step(ev, [flt1])
         req = workflow.confirm_repair_request_step(pending["confirmation_id"], True)["tracking"]
-        workflow.approve_request_step(req)
+        # تایید مودال درخواست را ثبت و تایید کرده است (راوند ۵۲)
         wo = workflow.register_work_order_step(req, "شهید همت")["tracking"]
         result = workflow.complete_work_order_step(wo)
         self.assertTrue(result["ok"])
@@ -300,20 +300,21 @@ class Round16Test(unittest.TestCase):
         system_evals = [e for e in store.list_evaluations() if e["created_by"] == "سیستم"]
         self.assertEqual(len(system_evals), 1)
         self.assertEqual(store.faults_for_evaluation(system_evals[0]["tracking"]), [])
-        # سمند: درخواست در انتظار تایید
+        # سمند: درخواست ثبت و تایید شده (تایید مودال = ثبت + تایید)
         samand_requests = [r for r in store.list_requests() if r["plate"] == "123"]
         self.assertEqual(len(samand_requests), 1)
-        self.assertEqual(samand_requests[0]["status"], "در انتظار تایید")
-        self.assertEqual(workflow.current_stage("123")["stage_key"], "repair_request")
+        self.assertEqual(samand_requests[0]["status"], "تایید شده")
+        self.assertEqual(workflow.current_stage("123")["stage_key"], "approval")
         self.assertEqual(workflow.current_stage("456")["stage_key"], "evaluation")
 
     def test_tool_selection_stages(self):
-        """انتخاب پویای ابزار: مرحله درخواست → approve؛ بدون پلاک → راه‌اندازی."""
+        """انتخاب پویای ابزار: درخواست تاییدشده → حکم کار؛ بدون پلاک → راه‌اندازی."""
         seed_demo_data()
         messages = [{"role": "user", "content": "درخواست سمند 123 را تایید کن"}]
         names = tool_select.tool_names(tool_select.select_tools(messages))
-        self.assertIn("approve_request", names)
-        self.assertNotIn("register_work_order", names)
+        # درخواست سمند با تایید مودال تایید شده؛ قدم بعدی حکم کار است
+        self.assertIn("register_work_order", names)
+        self.assertNotIn("approve_request", names)
         self.assertIn("search_fault_bank", names)  # همیشه‌روشن
         # بدون پلاک: ثبت تعمیرگاه و پرسنل در دسترس است
         names_no_plate = tool_select.tool_names(

@@ -47,14 +47,14 @@ class ModulesCountsTest(unittest.TestCase):
                 "INSERT INTO equipment (tracking, plate, name, kind)"
                 " VALUES ('EQ-900', '11ب111-11', 'سمند', 'سواری')")
             conn.execute(
-                "INSERT INTO evaluations (tracking, plate, subsystem, summary)"
-                " VALUES ('EV-900', '11ب111-11', 'موتور', 'تست')")
+                "INSERT INTO evaluations (tracking, equipment_id, subsystem, summary)"
+                " VALUES ('EV-900', (SELECT tracking FROM equipment WHERE plate='11ب111-11'), 'موتور', 'تست')")
             conn.execute(
-                "INSERT INTO repair_requests (tracking, evaluation_id, plate, description, status)"
-                " VALUES ('REQ-900', 'EV-900', '11ب111-11', 'تست', 'در انتظار تایید')")
+                "INSERT INTO repair_requests (tracking, evaluation_id, description, status)"
+                " VALUES ('REQ-900', 'EV-900', 'تست', 'در انتظار تایید')")
             conn.execute(
-                "INSERT INTO work_orders (tracking, request_id, plate, shop, parts, status)"
-                " VALUES ('WO-900', 'REQ-900', '11ب111-11', 'تعمیرگاه تست', '[]', 'باز')")
+                "INSERT INTO work_orders (tracking, request_id, shop, parts, status)"
+                " VALUES ('WO-900', 'REQ-900', 'تعمیرگاه تست', '[]', 'باز')")
             conn.commit()
         after = self._counts()
         self.assertEqual(after["equipment"], before["equipment"] + 1)

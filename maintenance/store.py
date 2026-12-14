@@ -110,10 +110,11 @@ def max_rowid(table: str) -> int:
 
 def rows_after(table: str, rowid: int) -> list[dict]:
     """ردیف‌های ساخته‌شده بعد از rowid داده‌شده، به ترتیب ثبت."""
-    name = _ROWID_TABLES[table]  # KeyError برای جدول نامعتبر
+    _ROWID_TABLES[table]  # KeyError برای جدول نامعتبر
+    select, alias = _CHILD_SELECTS[table]
     with db.connect() as conn:
         rows = conn.execute(
-            f"SELECT * FROM {name} WHERE rowid > ? ORDER BY rowid",
+            f"{select} WHERE {alias}.rowid > ? ORDER BY {alias}.rowid",
             (rowid,)).fetchall()
     return [_record(r) for r in rows]
 
@@ -129,6 +130,7 @@ def reset() -> None:
             for table in (
                 "session_memory",
                 "vehicle_context",
+                "legacy_plate_orphans",
                 "pending_confirmations",
                 "work_order_parts",
                 "work_order_mechanics",
@@ -199,6 +201,75 @@ def _pending_record(row) -> dict:
         record["fault_ids"] = []
     record["extra"] = _load_extra(record.pop("extra_data", None))
     return record
+
+
+# --- راوند ۵۱ (فارن‌کی): پلاک فقط در equipment است ---
+# هر رکورد فرزند موقع خواندن پلاکش را با JOIN می‌گیرد تا شکل DTO
+# (کلید "plate") دقیقاً مثل قبل بماند و فرانت‌اند عوض نشود. ردیف
+# قدیمی بی‌تجهیز (equipment_id=NULL) پلاک آرشیوشده‌اش را از
+# legacy_plate_orphans می‌گیرد؛ زنجیره خرابی/درخواست/حکم کار از
+# ارزیابی به تجهیز می‌رسد.
+_EV_FROM = ("FROM evaluations ev"
+            " LEFT JOIN equipment e ON e.tracking = ev.equipment_id"
+            " LEFT JOIN legacy_plate_orphans o"
+            "  ON o.table_name = 'evaluations' AND o.tracking = ev.tracking")
+_EV_SELECT = "SELECT ev.*, COALESCE(e.plate, o.plate, '') AS plate " + _EV_FROM
+_INSP_FROM = ("FROM inspections i"
+              " LEFT JOIN equipment e ON e.tracking = i.equipment_id"
+              " LEFT JOIN legacy_plate_orphans o"
+              "  ON o.table_name = 'inspections' AND o.tracking = i.tracking")
+_INSP_SELECT = "SELECT i.*, COALESCE(e.plate, o.plate, '') AS plate " + _INSP_FROM
+_FAULT_FROM = ("FROM faults f"
+               " LEFT JOIN evaluations ev ON ev.tracking = f.evaluation_id"
+               " LEFT JOIN equipment e ON e.tracking = ev.equipment_id"
+               " LEFT JOIN legacy_plate_orphans o"
+               "  ON o.table_name = 'faults' AND o.tracking = f.tracking"
+               " LEFT JOIN legacy_plate_orphans oe"
+               "  ON oe.table_name = 'evaluations'"
+               " AND oe.tracking = f.evaluation_id")
+_FAULT_SELECT = ("SELECT f.*, COALESCE(e.plate, o.plate, oe.plate, '')"
+                 " AS plate " + _FAULT_FROM)
+_REQ_FROM = ("FROM repair_requests r"
+             " LEFT JOIN evaluations ev ON ev.tracking = r.evaluation_id"
+             " LEFT JOIN equipment e ON e.tracking = ev.equipment_id"
+             " LEFT JOIN legacy_plate_orphans o"
+             "  ON o.table_name = 'repair_requests'"
+             " AND o.tracking = r.tracking"
+             " LEFT JOIN legacy_plate_orphans oe"
+             "  ON oe.table_name = 'evaluations'"
+             " AND oe.tracking = r.evaluation_id")
+_REQ_SELECT = ("SELECT r.*, COALESCE(e.plate, o.plate, oe.plate, '')"
+               " AS plate " + _REQ_FROM)
+_WO_FROM = ("FROM work_orders w"
+            " LEFT JOIN repair_requests r ON r.tracking = w.request_id"
+            " LEFT JOIN evaluations ev ON ev.tracking = r.evaluation_id"
+            " LEFT JOIN equipment e ON e.tracking = ev.equipment_id"
+            " LEFT JOIN legacy_plate_orphans o"
+            "  ON o.table_name = 'work_orders' AND o.tracking = w.tracking"
+            " LEFT JOIN legacy_plate_orphans oe"
+            "  ON oe.table_name = 'evaluations'"
+            " AND oe.tracking = r.evaluation_id")
+_WO_SELECT = ("SELECT w.*, COALESCE(e.plate, o.plate, oe.plate, '')"
+              " AS plate " + _WO_FROM)
+_PENDING_SELECT = (
+    "SELECT p.*, COALESCE(e.plate, o.plate, oe.plate, '') AS plate"
+    " FROM pending_confirmations p"
+    " LEFT JOIN equipment e ON e.tracking = p.equipment_id"
+    " LEFT JOIN legacy_plate_orphans o"
+    "  ON o.table_name = 'pending_confirmations'"
+    " AND o.tracking = p.confirmation_id"
+    " LEFT JOIN legacy_plate_orphans oe"
+    "  ON oe.table_name = 'evaluations'"
+    " AND oe.tracking = p.evaluation_id")
+# انتخاب هر جدول فرزند برای لیست/جزئیات عمومی (list_records_page و
+# get_record)؛ alias جدول برای WHERE/ORDER BY هم همین‌جاست.
+_CHILD_SELECTS = {
+    "inspections": (_INSP_SELECT, "i"),
+    "evaluations": (_EV_SELECT, "ev"),
+    "faults": (_FAULT_SELECT, "f"),
+    "requests": (_REQ_SELECT, "r"),
+    "work_orders": (_WO_SELECT, "w"),
+}
 
 
 def _normalize_name(text: str) -> str:
@@ -276,28 +347,29 @@ def set_vehicle_unit(plate: str, unit: str) -> dict | None:
     clean_unit = (unit or "").strip()
     if not plate or not clean_unit:
         return None
-    if get_vehicle(plate) is None:
+    vehicle = get_vehicle(plate)
+    if vehicle is None:
         return None
     unit_code = get_or_create_unit(clean_unit)["code"]
     with db.lock:
         with db.connect() as conn:
             conn.execute(
-                "UPDATE equipment SET unit_code = ? WHERE plate = ?",
-                (unit_code, plate),
+                "UPDATE equipment SET unit_code = ? WHERE tracking = ?",
+                (unit_code, vehicle["tracking"]),
             )
-    return get_vehicle(plate)
+    return get_vehicle(vehicle["plate"])
 
 
 def update_equipment_plate(old_plate: str, new_plate: str) -> dict:
-    """پلاک یک تجهیز را در همه جدول‌ها عوض کن (راوند ۲۷).
+    """پلاک یک تجهیز را عوض کن (راوند ۲۷؛ تک‌ردیفی از راوند ۵۱).
 
     پلاک واقعی بدفرم («123») را فقط کاربر می‌داند؛ این تابع پلاک
-    تازه‌ای را که کاربر در چت می‌گوید، در یک تراکنش جای پلاک قدیمی
-    می‌گذارد: equipment، evaluations، faults، repair_requests،
-    work_orders، inspections، pending_confirmations، vehicle_context
-    (پلاک آنجا کلید اصلی است) و active_plate در session_memory.
-    بعد کانتکس خودرو برای پلاک تازه refresh می‌شود تا تاریخچه چت هم
-    با پلاک تازه کار کند.
+    تازه‌ای را که کاربر در چت می‌گوید جای پلاک قدیمی می‌گذارد. از
+    راوند ۵۱ پلاک فقط در equipment است و فرزندها با equipment_id
+    وصل‌اند، پس تغییر پلاک یک UPDATE روی همان یک ردیف است — تاریخچه
+    (ارزیابی/خرابی/درخواست/حکم کار/کانتکس) خودکار با پلاک تازه
+    دیده می‌شود و cascadeای در کار نیست. فقط active_plate سشن‌ها
+    (حالت مرزی چت، نه رابطه داده) هم به‌روز می‌شود.
     """
     old = normalize_plate(old_plate)
     new = normalize_plate(new_plate)
@@ -329,12 +401,9 @@ def update_equipment_plate(old_plate: str, new_plate: str) -> dict:
             return {"ok": False, "tracking": None,
                     "message": f"پلاک «{new}» قبلاً برای خودروی دیگری ثبت شده است."}
         with db.connect() as conn:
-            for table in ("equipment", "evaluations", "faults",
-                          "repair_requests", "work_orders", "inspections",
-                          "pending_confirmations", "vehicle_context"):
-                conn.execute(
-                    f"UPDATE {table} SET plate = ? WHERE plate = ?",
-                    (new, stored_old))
+            conn.execute(
+                "UPDATE equipment SET plate = ? WHERE tracking = ?",
+                (new, existing["tracking"]))
             conn.execute(
                 "UPDATE session_memory SET active_plate = ?"
                 " WHERE active_plate = ?",
@@ -430,14 +499,15 @@ def get_vehicle(plate: str) -> dict | None:
     if row is None:
         return None
     record = _record(row)
-    # آمادگی/وضعیت از آخرین ارزیابی همین پلاک — یک کوئری با ایندکس پلاک.
-    # قبلاً latest_readiness_by_plate() صدا زده می‌شد که کل جدول ارزیابی
-    # (۶ میلیون ردیف) را می‌خواند؛ برای یک پلاک لازم نیست (راوند ۲۴).
+    # آمادگی/وضعیت از آخرین ارزیابی همین تجهیز — یک کوئری با ایندکس
+    # equipment_id. قبلاً latest_readiness_by_plate() صدا زده می‌شد که
+    # کل جدول ارزیابی (۶ میلیون ردیف) را می‌خواند؛ برای یک تجهیز لازم
+    # نیست (راوند ۲۴).
     with db.connect() as conn:
         latest = conn.execute(
-            "SELECT readiness, status FROM evaluations WHERE plate = ? "
-            "ORDER BY rowid DESC LIMIT 1",
-            (record["plate"],),
+            "SELECT readiness, status FROM evaluations"
+            " WHERE equipment_id = ? ORDER BY rowid DESC LIMIT 1",
+            (record["tracking"],),
         ).fetchone()
     record["readiness"] = latest["readiness"] if latest else None
     record["status"] = latest["status"] if latest else None
@@ -603,52 +673,86 @@ def search_vehicles_like(query: str, limit: int = 10) -> list[dict]:
 def search_requests_like(query: str, limit: int = 10) -> list[dict]:
     """درخواست‌ها با تطابق زیررشته روی رهگیری/پلاک/شرح/وضعیت — حداکثر limit+1 ردیف."""
     where, params = _like_where(
-        ["tracking", "plate", "description", "status"], query)
+        ["r.tracking", "COALESCE(e.plate, o.plate, oe.plate, '')",
+         "r.description", "r.status"], query)
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM repair_requests " + where
-            + " ORDER BY rowid LIMIT ?", params + [limit + 1]).fetchall()
+            _REQ_SELECT + " " + where
+            + " ORDER BY r.rowid LIMIT ?", params + [limit + 1]).fetchall()
     return [_record(r) for r in rows]
 
 
 def search_evaluations_like(query: str, limit: int = 10) -> list[dict]:
     """ارزیابی‌ها با تطابق زیررشته روی رهگیری/پلاک/خلاصه/زیرمجموعه/تاریخ."""
     where, params = _like_where(
-        ["tracking", "plate", "summary", "subsystem", "date"], query)
+        ["ev.tracking", "COALESCE(e.plate, o.plate, '')",
+         "ev.summary", "ev.subsystem", "ev.date"], query)
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM evaluations " + where
-            + " ORDER BY rowid LIMIT ?", params + [limit + 1]).fetchall()
+            _EV_SELECT + " " + where
+            + " ORDER BY ev.rowid LIMIT ?", params + [limit + 1]).fetchall()
     return [_record(r) for r in rows]
 
 
 def search_work_orders_like(query: str, limit: int = 10) -> list[dict]:
     """حکم کارها با تطابق زیررشته روی رهگیری/پلاک/تعمیرگاه/قطعات/درخواست."""
     where, params = _like_where(
-        ["tracking", "plate", "shop", "parts", "request_id"], query)
+        ["w.tracking", "COALESCE(e.plate, o.plate, oe.plate, '')",
+         "w.shop", "w.parts", "w.request_id"], query)
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM work_orders " + where
-            + " ORDER BY rowid LIMIT ?", params + [limit + 1]).fetchall()
+            _WO_SELECT + " " + where
+            + " ORDER BY w.rowid LIMIT ?", params + [limit + 1]).fetchall()
     return [_record(r) for r in rows]
 
 
-# جدول‌هایی که جستجوی دقیق پلاک (WHERE plate = ?) روی آن‌ها معتبر است.
+# جدول‌هایی که جستجوی دقیق پلاک روی آن‌ها معتبر است. پلاک اول به
+# تجهیز resolve می‌شود (تطابق دقیق شکل ذخیره‌شده — جستجوی دقیق پلاک
+# «10» نباید «100» را بیاورد) و ردیف‌ها با equipment_id/زنجیره
+# خوانده می‌شوند؛ اگر تجهیزی با آن پلاک نبود، ردیف‌های یتیم قدیمی با
+# پلاک آرشیوشده‌شان پیدا می‌شوند (راوند ۵۱).
 _PLATE_TABLES = {"evaluations": "evaluations", "faults": "faults",
                  "requests": "repair_requests", "work_orders": "work_orders"}
+_RECORDS_BY_EQUIPMENT = {
+    "evaluations": _EV_SELECT + " WHERE ev.equipment_id = ?"
+                   " ORDER BY ev.rowid",
+    "faults": _FAULT_SELECT + " WHERE ev.equipment_id = ? ORDER BY f.rowid",
+    "requests": _REQ_SELECT + " WHERE ev.equipment_id = ? ORDER BY r.rowid",
+    "work_orders": _WO_SELECT + " WHERE ev.equipment_id = ? ORDER BY w.rowid",
+}
+_RECORDS_BY_ORPHAN_PLATE = {
+    "evaluations": _EV_SELECT + " WHERE o.plate = ? ORDER BY ev.rowid",
+    "faults": _FAULT_SELECT
+              + " WHERE o.plate = ? OR oe.plate = ? ORDER BY f.rowid",
+    "requests": _REQ_SELECT
+                + " WHERE o.plate = ? OR oe.plate = ? ORDER BY r.rowid",
+    "work_orders": _WO_SELECT
+                   + " WHERE o.plate = ? OR oe.plate = ? ORDER BY w.rowid",
+}
 
 
 def records_by_plate(table: str, plate: str) -> list[dict]:
-    """ردیف‌های یک پلاک در یک جدول — با ایندکس پلاک (راوند ۲۹).
+    """ردیف‌های یک پلاک دقیق در یک جدول (راوند ۲۹؛ فارن‌کی راوند ۵۱).
 
     برای جستجوی دقیق پلاک در ابزارهای جستجو؛ تجهیزها از get_vehicle
     می‌گذرند (جوین یگان + آمادگی را هم دارد).
     """
-    name = _PLATE_TABLES[table]  # KeyError برای جدول نامعتبر
+    _PLATE_TABLES[table]  # KeyError برای جدول نامعتبر
+    plate = plate.strip()
     with db.connect() as conn:
-        rows = conn.execute(
-            f"SELECT * FROM {name} WHERE plate = ? ORDER BY rowid",
-            (plate.strip(),)).fetchall()
+        vehicle = conn.execute(
+            "SELECT tracking FROM equipment WHERE plate = ?",
+            (plate,)).fetchone()
+        if vehicle is not None:
+            rows = conn.execute(
+                _RECORDS_BY_EQUIPMENT[table],
+                (vehicle["tracking"],)).fetchall()
+        elif table == "evaluations":
+            rows = conn.execute(
+                _RECORDS_BY_ORPHAN_PLATE[table], (plate,)).fetchall()
+        else:
+            rows = conn.execute(
+                _RECORDS_BY_ORPHAN_PLATE[table], (plate, plate)).fetchall()
     return [_record(r) for r in rows]
 
 
@@ -665,33 +769,54 @@ def _clamp_page(page, page_size) -> tuple[int, int]:
     return max(1, page), min(max(1, page_size), _PAGE_SIZE_MAX)
 
 
+def _equipment_ids_for_plates(conn, plates: list[str]) -> dict[str, str]:
+    """پلاک‌های ذخیره‌شده صفحه ← tracking تجهیز (یک کوئری)."""
+    if not plates:
+        return {}
+    placeholders = ",".join("?" for _ in plates)
+    return {r["plate"]: r["tracking"] for r in conn.execute(
+        f"SELECT plate, tracking FROM equipment"
+        f" WHERE plate IN ({placeholders})", plates)}
+
+
 def _open_counts_for_plates(conn, plates: list[str]) -> dict[str, dict[str, int]]:
     """تعداد درخواست باز و حکم کار باز چند پلاک — دو کوئری دسته‌ای.
 
     «باز» برای درخواست یعنی وضعیت «در انتظار تایید» (تایید شده و رد
     شده باز نیستند) و برای حکم کار یعنی وضعیت «باز» (بسته شده و لغو
-    شده باز نیستند). پلاک بدون مورد باز → صفر.
+    شده باز نیستند). پلاک بدون مورد باز → صفر. شمارش با
+    equipment_id/زنجیره است (راوند ۵۱)، خروجی با کلید پلاک مثل قبل.
     """
     if not plates:
         return {}
-    placeholders = ",".join("?" for _ in plates)
-    req = {r["plate"]: r["n"] for r in conn.execute(
-        f"SELECT plate, COUNT(*) AS n FROM repair_requests"
-        f" WHERE plate IN ({placeholders})"
-        " AND status = 'در انتظار تایید' GROUP BY plate",
-        plates)}
-    wo = {r["plate"]: r["n"] for r in conn.execute(
-        f"SELECT plate, COUNT(*) AS n FROM work_orders"
-        f" WHERE plate IN ({placeholders})"
-        " AND status = 'باز' GROUP BY plate",
-        plates)}
-    return {plate: {"open_requests": req.get(plate, 0),
-                    "open_work_orders": wo.get(plate, 0)}
+    id_by_plate = _equipment_ids_for_plates(conn, plates)
+    ids = list(id_by_plate.values())
+    req: dict[str, int] = {}
+    wo: dict[str, int] = {}
+    if ids:
+        placeholders = ",".join("?" for _ in ids)
+        req = {r["equipment_id"]: r["n"] for r in conn.execute(
+            "SELECT ev.equipment_id AS equipment_id, COUNT(*) AS n"
+            " FROM repair_requests r"
+            " JOIN evaluations ev ON ev.tracking = r.evaluation_id"
+            f" WHERE ev.equipment_id IN ({placeholders})"
+            " AND r.status = 'در انتظار تایید' GROUP BY ev.equipment_id",
+            ids)}
+        wo = {r["equipment_id"]: r["n"] for r in conn.execute(
+            "SELECT ev.equipment_id AS equipment_id, COUNT(*) AS n"
+            " FROM work_orders w"
+            " JOIN repair_requests r ON r.tracking = w.request_id"
+            " JOIN evaluations ev ON ev.tracking = r.evaluation_id"
+            f" WHERE ev.equipment_id IN ({placeholders})"
+            " AND w.status = 'باز' GROUP BY ev.equipment_id",
+            ids)}
+    return {plate: {"open_requests": req.get(id_by_plate.get(plate), 0),
+                    "open_work_orders": wo.get(id_by_plate.get(plate), 0)}
             for plate in plates}
 
 
 def _stage_map_for_plates(conn, plates: list[str]) -> dict[str, str]:
-    """مرحله فعلی چند پلاک — با چهار کوئری دسته‌ای (همه با ایندکس پلاک).
+    """مرحله فعلی چند پلاک — با چهار کوئری دسته‌ای (ایندکس equipment_id).
 
     همان منطق ساده stageForPlate سمت فرانت‌اند: بدون ارزیابی → ثبت
     ارزیابی؛ خرابی بدون درخواست → ثبت خرابی؛ آخرین درخواست تاییدنشده →
@@ -700,36 +825,59 @@ def _stage_map_for_plates(conn, plates: list[str]) -> dict[str, str]:
     """
     if not plates:
         return {}
-    placeholders = ",".join("?" for _ in plates)
-    has_eval = {r["plate"] for r in conn.execute(
-        f"SELECT plate FROM evaluations WHERE plate IN ({placeholders}) GROUP BY plate",
-        plates)}
-    has_fault = {r["plate"] for r in conn.execute(
-        f"SELECT plate FROM faults WHERE plate IN ({placeholders}) GROUP BY plate",
-        plates)}
-    latest_req = {r["plate"]: r["status"] for r in conn.execute(
-        f"SELECT plate, status FROM repair_requests WHERE plate IN ({placeholders})"
-        f" AND rowid IN (SELECT MAX(rowid) FROM repair_requests"
-        f" WHERE plate IN ({placeholders}) GROUP BY plate)",
-        plates + plates)}
-    latest_wo = {r["plate"]: r["status"] for r in conn.execute(
-        f"SELECT plate, status FROM work_orders WHERE plate IN ({placeholders})"
-        f" AND rowid IN (SELECT MAX(rowid) FROM work_orders"
-        f" WHERE plate IN ({placeholders}) GROUP BY plate)",
-        plates + plates)}
+    id_by_plate = _equipment_ids_for_plates(conn, plates)
+    ids = list(id_by_plate.values())
+    has_eval: set = set()
+    has_fault: set = set()
+    latest_req: dict = {}
+    latest_wo: dict = {}
+    if ids:
+        placeholders = ",".join("?" for _ in ids)
+        has_eval = {r["equipment_id"] for r in conn.execute(
+            "SELECT equipment_id FROM evaluations"
+            f" WHERE equipment_id IN ({placeholders})"
+            " GROUP BY equipment_id", ids)}
+        has_fault = {r["equipment_id"] for r in conn.execute(
+            "SELECT ev.equipment_id AS equipment_id FROM faults f"
+            " JOIN evaluations ev ON ev.tracking = f.evaluation_id"
+            f" WHERE ev.equipment_id IN ({placeholders})"
+            " GROUP BY ev.equipment_id", ids)}
+        latest_req = {r["equipment_id"]: r["status"] for r in conn.execute(
+            "SELECT ev.equipment_id AS equipment_id, r.status AS status"
+            " FROM repair_requests r"
+            " JOIN evaluations ev ON ev.tracking = r.evaluation_id"
+            f" WHERE ev.equipment_id IN ({placeholders})"
+            " AND r.rowid IN (SELECT MAX(r2.rowid) FROM repair_requests r2"
+            "  JOIN evaluations ev2 ON ev2.tracking = r2.evaluation_id"
+            f"  WHERE ev2.equipment_id IN ({placeholders})"
+            "  GROUP BY ev2.equipment_id)",
+            ids + ids)}
+        latest_wo = {r["equipment_id"]: r["status"] for r in conn.execute(
+            "SELECT ev.equipment_id AS equipment_id, w.status AS status"
+            " FROM work_orders w"
+            " JOIN repair_requests r ON r.tracking = w.request_id"
+            " JOIN evaluations ev ON ev.tracking = r.evaluation_id"
+            f" WHERE ev.equipment_id IN ({placeholders})"
+            " AND w.rowid IN (SELECT MAX(w2.rowid) FROM work_orders w2"
+            "  JOIN repair_requests r2 ON r2.tracking = w2.request_id"
+            "  JOIN evaluations ev2 ON ev2.tracking = r2.evaluation_id"
+            f"  WHERE ev2.equipment_id IN ({placeholders})"
+            "  GROUP BY ev2.equipment_id)",
+            ids + ids)}
     out: dict[str, str] = {}
     for plate in plates:
-        if plate not in has_eval:
+        equipment_id = id_by_plate.get(plate)
+        if equipment_id not in has_eval:
             key = "evaluation"
-        elif plate not in has_fault and plate not in latest_req:
+        elif equipment_id not in has_fault and equipment_id not in latest_req:
             key = "evaluation"
-        elif plate in has_fault and plate not in latest_req:
+        elif equipment_id in has_fault and equipment_id not in latest_req:
             key = "fault"
-        elif latest_req.get(plate) != "تایید شده":
+        elif latest_req.get(equipment_id) != "تایید شده":
             key = "repair_request"
-        elif plate not in latest_wo:
+        elif equipment_id not in latest_wo:
             key = "approval"
-        elif latest_wo.get(plate) == "بسته شده":
+        elif latest_wo.get(equipment_id) == "بسته شده":
             key = "evaluation"
         else:
             key = "work_order"
@@ -752,9 +900,11 @@ def _list_vehicles_page(page: int, page_size: int, q: str | None):
             params).fetchone()[0]
         rows = conn.execute(
             "SELECT e.*, u.name AS unit_name, "
-            "(SELECT ev.readiness FROM evaluations ev WHERE ev.plate = e.plate "
+            "(SELECT ev.readiness FROM evaluations ev"
+            "  WHERE ev.equipment_id = e.tracking"
             "  ORDER BY ev.rowid DESC LIMIT 1) AS readiness, "
-            "(SELECT ev.status FROM evaluations ev WHERE ev.plate = e.plate "
+            "(SELECT ev.status FROM evaluations ev"
+            "  WHERE ev.equipment_id = e.tracking"
             "  ORDER BY ev.rowid DESC LIMIT 1) AS status "
             "FROM equipment e LEFT JOIN units u ON u.code = e.unit_code "
             # راوند ۲۷: پلاک رسمی اول، بدفرم آخر — GLOB روی شکل ذخیره‌شده
@@ -791,9 +941,15 @@ def list_records_page(key: str, page: int = 1, page_size: int = 12,
         return _list_vehicles_page(page, page_size, q)
     with db.connect() as conn:
         total = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-        rows = conn.execute(
-            f"SELECT * FROM {table} ORDER BY rowid LIMIT ? OFFSET ?",
-            (page_size, (page - 1) * page_size)).fetchall()
+        if key in _CHILD_SELECTS:
+            select, alias = _CHILD_SELECTS[key]
+            rows = conn.execute(
+                f"{select} ORDER BY {alias}.rowid LIMIT ? OFFSET ?",
+                (page_size, (page - 1) * page_size)).fetchall()
+        else:
+            rows = conn.execute(
+                f"SELECT * FROM {table} ORDER BY rowid LIMIT ? OFFSET ?",
+                (page_size, (page - 1) * page_size)).fetchall()
     return page, page_size, total, [_record(r) for r in rows]
 
 
@@ -839,16 +995,22 @@ def get_record(key: str, tracking_id: str) -> dict | None:
                 return None
             record = _record(row)
             latest = conn.execute(
-                "SELECT readiness, status FROM evaluations WHERE plate = ? "
-                "ORDER BY rowid DESC LIMIT 1",
-                (record["plate"],)).fetchone()
+                "SELECT readiness, status FROM evaluations"
+                " WHERE equipment_id = ? ORDER BY rowid DESC LIMIT 1",
+                (record["tracking"],)).fetchone()
             record["readiness"] = latest["readiness"] if latest else None
             record["status"] = latest["status"] if latest else None
             return record
         # نام جدول و ستون فقط از دیکشنری سفید می‌آیند، نه از ورودی کاربر.
-        row = conn.execute(
-            f"SELECT * FROM {table} WHERE UPPER({id_col}) = UPPER(?)",
-            (tid,)).fetchone()
+        if key in _CHILD_SELECTS:
+            select, alias = _CHILD_SELECTS[key]
+            row = conn.execute(
+                f"{select} WHERE UPPER({alias}.{id_col}) = UPPER(?)",
+                (tid,)).fetchone()
+        else:
+            row = conn.execute(
+                f"SELECT * FROM {table} WHERE UPPER({id_col}) = UPPER(?)",
+                (tid,)).fetchone()
     return _record(row) if row is not None else None
 
 
@@ -872,58 +1034,74 @@ def vehicle_history(plate: str) -> dict | None:
             return None
         vehicle = _record(row)
         latest = conn.execute(
-            "SELECT readiness, status FROM evaluations WHERE plate = ? "
-            "ORDER BY rowid DESC LIMIT 1", (plate,)).fetchone()
+            "SELECT readiness, status FROM evaluations"
+            " WHERE equipment_id = ? ORDER BY rowid DESC LIMIT 1",
+            (vehicle["tracking"],)).fetchone()
         vehicle["readiness"] = latest["readiness"] if latest else None
         vehicle["status"] = latest["status"] if latest else None
         stage_key = _stage_map_for_plates(conn, [plate]).get(plate, "evaluation")
         vehicle["stage_key"] = stage_key
         vehicle["stage_name"] = _STAGE_NAMES[stage_key]
         out: dict = {"vehicle": vehicle}
-        for key, table in [("inspections", "inspections"),
-                           ("evaluations", "evaluations"),
-                           ("faults", "faults"),
-                           ("requests", "repair_requests"),
-                           ("work_orders", "work_orders")]:
+        for key in ("inspections", "evaluations", "faults",
+                    "requests", "work_orders"):
             rows = conn.execute(
-                f"SELECT * FROM {table} WHERE plate = ? ORDER BY rowid",
-                (plate,)).fetchall()
+                _RECORDS_BY_EQUIPMENT.get(key)
+                or (_INSP_SELECT + " WHERE i.equipment_id = ?"
+                    " ORDER BY i.rowid"),
+                (vehicle["tracking"],)).fetchall()
             out[key] = [_record(r) for r in rows]
     return out
 
 
+def _archive_orphan_plate(conn, table: str, tracking: str,
+                          plate: str) -> None:
+    """پلاک ردیف بی‌تجهیز را آرشیو کن تا با همان پلاک پیدا شود."""
+    conn.execute(
+        "INSERT OR IGNORE INTO legacy_plate_orphans"
+        " (table_name, tracking, plate) VALUES (?, ?, ?)",
+        (table, tracking, plate))
+
+
 # --- بازدید ---
 def add_inspection(plate: str, subsystem: str, note: str = "", extra: dict | None = None) -> dict:
-    """یک بازدید برای یک خودرو ثبت کن."""
+    """یک بازدید برای یک خودرو ثبت کن (با equipment_id؛ راوند ۵۱)."""
+    vehicle = get_vehicle(plate)
     with db.lock:
         record = {
             "tracking": next_tracking("INSP"),
-            "plate": plate.strip(),
+            "equipment_id": vehicle["tracking"] if vehicle else None,
+            "plate": vehicle["plate"] if vehicle else normalize_plate(plate),
             "subsystem": subsystem,
             "note": note,
             "extra": _load_extra(_dump_extra(extra)),
         }
         with db.connect() as conn:
             conn.execute(
-                "INSERT INTO inspections (tracking, plate, subsystem, note, extra_data)"
+                "INSERT INTO inspections"
+                " (tracking, equipment_id, subsystem, note, extra_data)"
                 " VALUES (?, ?, ?, ?, ?)",
-                (record["tracking"], record["plate"], record["subsystem"], record["note"],
-                 _dump_extra(extra)),
+                (record["tracking"], record["equipment_id"],
+                 record["subsystem"], record["note"], _dump_extra(extra)),
             )
+            if vehicle is None:
+                _archive_orphan_plate(conn, "inspections",
+                                      record["tracking"], record["plate"])
         return record
 
 
 def get_inspection(tracking: str) -> dict | None:
     with db.connect() as conn:
         row = conn.execute(
-            "SELECT * FROM inspections WHERE tracking = ?", (tracking.strip().upper(),)
-        ).fetchone()
+            _INSP_SELECT + " WHERE i.tracking = ?",
+            (tracking.strip().upper(),)).fetchone()
     return _record(row) if row is not None else None
 
 
 def list_inspections() -> list[dict]:
     with db.connect() as conn:
-        rows = conn.execute("SELECT * FROM inspections ORDER BY rowid").fetchall()
+        rows = conn.execute(
+            _INSP_SELECT + " ORDER BY i.rowid").fetchall()
     return [_record(r) for r in rows]
 
 
@@ -936,16 +1114,18 @@ def add_evaluation(plate: str, subsystem: str, summary: str, note: str = "",
                    inspection_id: str = "", extra: dict | None = None) -> dict:
     """یک ارزیابی برای یک خودرو ثبت کن (قدم اول روال نت).
 
-    پلاک همیشه به شکل ذخیره‌شده خود خودرو نوشته می‌شود (راوند ۵۰)؛
-    مدل پلاک را با ارقام فارسی یا شکل «ایران ۴۱» می‌فرستاد و ارزیابی
-    با همان شکل خام ذخیره می‌شد، بعد مرحله آن را پیدا نمی‌کرد و
-    ثبت خرابی با «قدم ثبت خرابی الان نوبت نیست» رد می‌شد.
+    از راوند ۵۱ ارزیابی با equipment_id به تجهیز وصل است، نه با متن
+    پلاک؛ پلاک با هر شکلی که مدل بفرستد (ارقام فارسی، «ایران ۴۱»)
+    اول به تجهیز resolve می‌شود و رابطه دیگر به شکل پلاک حساس نیست
+    (ریشه باگ راوند ۵۰ همین کپی متنی بود). خودروی ناشناس: ارزیابی
+    با equipment_id=NULL ثبت و پلاکش آرشیو می‌شود (مثل قبل گم نمی‌شود).
     """
     vehicle = get_vehicle(plate)
     canonical_plate = vehicle["plate"] if vehicle else normalize_plate(plate)
     with db.lock:
         record = {
             "tracking": next_tracking("EV"),
+            "equipment_id": vehicle["tracking"] if vehicle else None,
             "plate": canonical_plate,
             "inspection_id": inspection_id.strip().upper() if inspection_id else "",
             "subsystem": subsystem,
@@ -960,28 +1140,32 @@ def add_evaluation(plate: str, subsystem: str, summary: str, note: str = "",
         with db.connect() as conn:
             conn.execute(
                 "INSERT INTO evaluations"
-                " (tracking, plate, inspection_id, subsystem, note, date,"
-                "  created_by, readiness, status, summary, extra_data)"
+                " (tracking, equipment_id, inspection_id, subsystem, note,"
+                "  date, created_by, readiness, status, summary, extra_data)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (record["tracking"], record["plate"], record["inspection_id"] or None,
+                (record["tracking"], record["equipment_id"],
+                 record["inspection_id"] or None,
                  record["subsystem"], record["note"], record["date"],
                  record["created_by"], record["readiness"], record["status"],
                  record["summary"], _dump_extra(extra)),
             )
+            if vehicle is None:
+                _archive_orphan_plate(conn, "evaluations",
+                                      record["tracking"], record["plate"])
         return record
 
 
 def get_evaluation(tracking: str) -> dict | None:
     with db.connect() as conn:
         row = conn.execute(
-            "SELECT * FROM evaluations WHERE tracking = ?", (tracking.strip().upper(),)
-        ).fetchone()
+            _EV_SELECT + " WHERE ev.tracking = ?",
+            (tracking.strip().upper(),)).fetchone()
     return _record(row) if row is not None else None
 
 
 def list_evaluations() -> list[dict]:
     with db.connect() as conn:
-        rows = conn.execute("SELECT * FROM evaluations ORDER BY rowid").fetchall()
+        rows = conn.execute(_EV_SELECT + " ORDER BY ev.rowid").fetchall()
     return [_record(r) for r in rows]
 
 
@@ -1018,18 +1202,25 @@ def _plate_in_clause(plate: str) -> tuple[str, list[str]]:
     return ",".join("?" * len(variants)), variants
 
 def evaluations_for_plate(plate: str) -> list[dict]:
-    """ارزیابی‌های یک پلاک، به ترتیب ثبت — با ایندکس پلاک (راوند ۲۹).
+    """ارزیابی‌های یک پلاک، به ترتیب ثبت — با ایندکس equipment_id.
 
-    قبلاً workflow.current_stage همه ارزیابی‌ها (۶ میلیون ردیف) را
-    می‌خواند و در پایتون فیلتر می‌کرد؛ حالا فقط همین پلاک خوانده می‌شود.
+    پلاک یک بار دم در به تجهیز resolve می‌شود (هر شکلی از پلاک:
+    ارقام فارسی، «ایران NN»، بی‌خط) و بعد فقط ارزیابی‌های همان
+    تجهیز خوانده می‌شوند؛ قبلاً workflow.current_stage همه ارزیابی‌ها
+    (۶ میلیون ردیف) را می‌خواند (راوند ۲۹). پلاک بی‌تجهیز: ارزیابی‌های
+    یتیم قدیمی با پلاک آرشیوشده (همه شکل‌هایش) پیدا می‌شوند.
     """
-    clause, variants = _plate_in_clause(plate)
+    vehicle = get_vehicle(plate)
     with db.connect() as conn:
-        rows = conn.execute(
-            f"SELECT * FROM evaluations WHERE plate IN ({clause})"
-            " ORDER BY rowid",
-            variants,
-        ).fetchall()
+        if vehicle is not None:
+            rows = conn.execute(
+                _EV_SELECT + " WHERE ev.equipment_id = ? ORDER BY ev.rowid",
+                (vehicle["tracking"],)).fetchall()
+        else:
+            clause, variants = _plate_in_clause(plate)
+            rows = conn.execute(
+                _EV_SELECT + f" WHERE o.plate IN ({clause})"
+                " ORDER BY ev.rowid", variants).fetchall()
     return [_record(r) for r in rows]
 
 
@@ -1068,13 +1259,18 @@ def _clean_impact(impact) -> int | None:
 
 def latest_evaluation_for_plate(plate: str) -> dict | None:
     """آخرین ارزیابی یک پلاک (بیشترین rowid)؛ اگر نداشت None."""
-    clause, variants = _plate_in_clause(plate)
+    vehicle = get_vehicle(plate)
     with db.connect() as conn:
-        row = conn.execute(
-            f"SELECT * FROM evaluations WHERE plate IN ({clause})"
-            " ORDER BY rowid DESC LIMIT 1",
-            variants,
-        ).fetchone()
+        if vehicle is not None:
+            row = conn.execute(
+                _EV_SELECT + " WHERE ev.equipment_id = ?"
+                " ORDER BY ev.rowid DESC LIMIT 1",
+                (vehicle["tracking"],)).fetchone()
+        else:
+            clause, variants = _plate_in_clause(plate)
+            row = conn.execute(
+                _EV_SELECT + f" WHERE o.plate IN ({clause})"
+                " ORDER BY ev.rowid DESC LIMIT 1", variants).fetchone()
     return _record(row) if row is not None else None
 
 
@@ -1086,8 +1282,11 @@ def latest_readiness_by_plate() -> dict[str, dict]:
     """
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT plate, readiness, status FROM evaluations WHERE rowid IN"
-            " (SELECT MAX(rowid) FROM evaluations GROUP BY plate)"
+            "SELECT e.plate AS plate, ev.readiness AS readiness,"
+            " ev.status AS status FROM evaluations ev"
+            " JOIN equipment e ON e.tracking = ev.equipment_id"
+            " WHERE ev.rowid IN (SELECT MAX(rowid) FROM evaluations"
+            "  WHERE equipment_id IS NOT NULL GROUP BY equipment_id)"
         ).fetchall()
     return {r["plate"]: {"readiness": r["readiness"], "status": r["status"]}
             for r in rows}
@@ -1099,38 +1298,109 @@ def latest_readiness_for_plate(plate: str) -> dict:
     همان کوئری ایندکس‌دار get_vehicle است، بدون خواندن رکورد خودرو —
     برای خلاصه وضعیت کانتکس که فقط همین دو عدد را می‌خواهد.
     """
+    vehicle = get_vehicle(plate)
+    if vehicle is None:
+        return {}
     with db.connect() as conn:
         row = conn.execute(
-            "SELECT readiness, status FROM evaluations WHERE plate = ? "
-            "ORDER BY rowid DESC LIMIT 1",
-            (plate.strip(),),
+            "SELECT readiness, status FROM evaluations"
+            " WHERE equipment_id = ? ORDER BY rowid DESC LIMIT 1",
+            (vehicle["tracking"],),
         ).fetchone()
     return {"readiness": row["readiness"], "status": row["status"]} if row is not None else {}
 
 
 def plate_counts(plate: str) -> dict:
-    """تعداد رکوردهای یک پلاک در هر جدول + درخواست‌های در انتظار تایید (راوند ۲۹).
+    """تعداد رکوردهای یک پلاک در هر جدول + درخواست‌های در انتظار تایید.
 
-    پنج COUNT(*) ایندکس‌دار روی همان پلاک؛ قبلاً خلاصه وضعیت کانتکس
-    چهار جدول کامل (میلیون‌ها ردیف) را می‌خواند و در پایتون می‌شمرد.
+    پنج COUNT(*) ایندکس‌دار روی equipment_id/زنجیره همان تجهیز؛ قبلاً
+    خلاصه وضعیت کانتکس چهار جدول کامل (میلیون‌ها ردیف) را می‌خواند و
+    در پایتون می‌شمرد (راوند ۲۹). پلاک بی‌تجهیز: ردیف‌های یتیم قدیمی
+    با پلاک آرشیوشده شمرده می‌شوند.
     """
     plate = (plate or "").strip()
     counts = {"evaluations": 0, "faults": 0, "requests": 0,
               "work_orders": 0, "pending_requests": 0}
     if not plate:
         return counts
+    vehicle = get_vehicle(plate)
     with db.connect() as conn:
-        for key, table in (("evaluations", "evaluations"),
-                           ("faults", "faults"),
-                           ("requests", "repair_requests"),
-                           ("work_orders", "work_orders")):
-            counts[key] = conn.execute(
-                f"SELECT COUNT(*) FROM {table} WHERE plate = ?",
-                (plate,)).fetchone()[0]
-        counts["pending_requests"] = conn.execute(
-            "SELECT COUNT(*) FROM repair_requests WHERE plate = ? "
-            "AND status = 'در انتظار تایید'",
-            (plate,)).fetchone()[0]
+        if vehicle is not None:
+            equipment_id = vehicle["tracking"]
+            counts["evaluations"] = conn.execute(
+                "SELECT COUNT(*) FROM evaluations WHERE equipment_id = ?",
+                (equipment_id,)).fetchone()[0]
+            counts["faults"] = conn.execute(
+                "SELECT COUNT(*) FROM faults f"
+                " JOIN evaluations ev ON ev.tracking = f.evaluation_id"
+                " WHERE ev.equipment_id = ?",
+                (equipment_id,)).fetchone()[0]
+            counts["requests"] = conn.execute(
+                "SELECT COUNT(*) FROM repair_requests r"
+                " JOIN evaluations ev ON ev.tracking = r.evaluation_id"
+                " WHERE ev.equipment_id = ?",
+                (equipment_id,)).fetchone()[0]
+            counts["work_orders"] = conn.execute(
+                "SELECT COUNT(*) FROM work_orders w"
+                " JOIN repair_requests r ON r.tracking = w.request_id"
+                " JOIN evaluations ev ON ev.tracking = r.evaluation_id"
+                " WHERE ev.equipment_id = ?",
+                (equipment_id,)).fetchone()[0]
+            counts["pending_requests"] = conn.execute(
+                "SELECT COUNT(*) FROM repair_requests r"
+                " JOIN evaluations ev ON ev.tracking = r.evaluation_id"
+                " WHERE ev.equipment_id = ?"
+                " AND r.status = 'در انتظار تایید'",
+                (equipment_id,)).fetchone()[0]
+        else:
+            clause, variants = _plate_in_clause(plate)
+            counts["evaluations"] = conn.execute(
+                "SELECT COUNT(*) FROM evaluations ev"
+                " JOIN legacy_plate_orphans o"
+                "  ON o.table_name = 'evaluations'"
+                " AND o.tracking = ev.tracking"
+                f" WHERE o.plate IN ({clause})", variants).fetchone()[0]
+            counts["faults"] = conn.execute(
+                "SELECT COUNT(*) FROM faults f"
+                " LEFT JOIN legacy_plate_orphans o"
+                "  ON o.table_name = 'faults' AND o.tracking = f.tracking"
+                " LEFT JOIN legacy_plate_orphans oe"
+                "  ON oe.table_name = 'evaluations'"
+                " AND oe.tracking = f.evaluation_id"
+                f" WHERE o.plate IN ({clause}) OR oe.plate IN ({clause})",
+                variants + variants).fetchone()[0]
+            counts["requests"] = conn.execute(
+                "SELECT COUNT(*) FROM repair_requests r"
+                " LEFT JOIN legacy_plate_orphans o"
+                "  ON o.table_name = 'repair_requests'"
+                " AND o.tracking = r.tracking"
+                " LEFT JOIN legacy_plate_orphans oe"
+                "  ON oe.table_name = 'evaluations'"
+                " AND oe.tracking = r.evaluation_id"
+                f" WHERE o.plate IN ({clause}) OR oe.plate IN ({clause})",
+                variants + variants).fetchone()[0]
+            counts["work_orders"] = conn.execute(
+                "SELECT COUNT(*) FROM work_orders w"
+                " LEFT JOIN repair_requests r ON r.tracking = w.request_id"
+                " LEFT JOIN legacy_plate_orphans o"
+                "  ON o.table_name = 'work_orders'"
+                " AND o.tracking = w.tracking"
+                " LEFT JOIN legacy_plate_orphans oe"
+                "  ON oe.table_name = 'evaluations'"
+                " AND oe.tracking = r.evaluation_id"
+                f" WHERE o.plate IN ({clause}) OR oe.plate IN ({clause})",
+                variants + variants).fetchone()[0]
+            counts["pending_requests"] = conn.execute(
+                "SELECT COUNT(*) FROM repair_requests r"
+                " LEFT JOIN legacy_plate_orphans o"
+                "  ON o.table_name = 'repair_requests'"
+                " AND o.tracking = r.tracking"
+                " LEFT JOIN legacy_plate_orphans oe"
+                "  ON oe.table_name = 'evaluations'"
+                " AND oe.tracking = r.evaluation_id"
+                f" WHERE (o.plate IN ({clause}) OR oe.plate IN ({clause}))"
+                " AND r.status = 'در انتظار تایید'",
+                variants + variants).fetchone()[0]
     return counts
 
 
@@ -1234,10 +1504,10 @@ def add_fault(evaluation_id: str, description: str, subsystem: str = "",
         with db.connect() as conn:
             conn.execute(
                 "INSERT INTO faults"
-                " (tracking, evaluation_id, plate, description, subsystem,"
+                " (tracking, evaluation_id, description, subsystem,"
                 "  status, severity, impact, bank_id, extra_data)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (record["tracking"], record["evaluation_id"], record["plate"],
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (record["tracking"], record["evaluation_id"],
                  record["description"], record["subsystem"], record["status"],
                  record["severity"], record["impact"], record["bank_id"],
                  _dump_extra(extra)),
@@ -1275,14 +1545,14 @@ def open_faults_for_evaluation(evaluation_id: str) -> list[dict]:
 def get_fault(tracking: str) -> dict | None:
     with db.connect() as conn:
         row = conn.execute(
-            "SELECT * FROM faults WHERE tracking = ?", (tracking.strip().upper(),)
-        ).fetchone()
+            _FAULT_SELECT + " WHERE f.tracking = ?",
+            (tracking.strip().upper(),)).fetchone()
     return _record(row) if row is not None else None
 
 
 def list_faults() -> list[dict]:
     with db.connect() as conn:
-        rows = conn.execute("SELECT * FROM faults ORDER BY rowid").fetchall()
+        rows = conn.execute(_FAULT_SELECT + " ORDER BY f.rowid").fetchall()
     return [_record(r) for r in rows]
 
 
@@ -1290,21 +1560,29 @@ def faults_for_evaluation(evaluation_id: str) -> list[dict]:
     """خرابی‌های یک ارزیابی را برگردان."""
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM faults WHERE evaluation_id = ? ORDER BY rowid",
+            _FAULT_SELECT + " WHERE f.evaluation_id = ? ORDER BY f.rowid",
             (evaluation_id.strip().upper(),),
         ).fetchall()
     return [_record(r) for r in rows]
 
 
 def open_faults_for_plate(plate: str) -> list[dict]:
-    """خرابی‌های «باز» یک پلاک، به ترتیب ثبت — با ایندکس پلاک (راوند ۲۹)."""
-    clause, variants = _plate_in_clause(plate)
+    """خرابی‌های «باز» یک پلاک، به ترتیب ثبت — از زنجیره equipment_id."""
+    vehicle = get_vehicle(plate)
     with db.connect() as conn:
-        rows = conn.execute(
-            f"SELECT * FROM faults WHERE plate IN ({clause})"
-            " AND status = 'باز' ORDER BY rowid",
-            variants,
-        ).fetchall()
+        if vehicle is not None:
+            rows = conn.execute(
+                _FAULT_SELECT + " WHERE ev.equipment_id = ?"
+                " AND f.status = 'باز' ORDER BY f.rowid",
+                (vehicle["tracking"],)).fetchall()
+        else:
+            clause, variants = _plate_in_clause(plate)
+            rows = conn.execute(
+                _FAULT_SELECT
+                + f" WHERE (o.plate IN ({clause})"
+                f" OR oe.plate IN ({clause}))"
+                " AND f.status = 'باز' ORDER BY f.rowid",
+                variants + variants).fetchall()
     return [_record(r) for r in rows]
 
 
@@ -1336,11 +1614,11 @@ def add_repair_request(evaluation_id: str, fault_id: str = "", description: str 
         with db.connect() as conn:
             conn.execute(
                 "INSERT INTO repair_requests"
-                " (tracking, evaluation_id, fault_id, plate, description,"
+                " (tracking, evaluation_id, fault_id, description,"
                 "  status, date, created_by, extra_data)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (record["tracking"], record["evaluation_id"], record["fault_id"],
-                 record["plate"], record["description"], record["status"],
+                 record["description"], record["status"],
                  record["date"], record["created_by"], _dump_extra(extra)),
             )
         return record
@@ -1427,26 +1705,32 @@ def is_fault_requested(fault_id: str) -> bool:
 def get_request(tracking: str) -> dict | None:
     with db.connect() as conn:
         row = conn.execute(
-            "SELECT * FROM repair_requests WHERE tracking = ?", (tracking.strip().upper(),)
-        ).fetchone()
+            _REQ_SELECT + " WHERE r.tracking = ?",
+            (tracking.strip().upper(),)).fetchone()
     return _record(row) if row is not None else None
 
 
 def list_requests() -> list[dict]:
     with db.connect() as conn:
-        rows = conn.execute("SELECT * FROM repair_requests ORDER BY rowid").fetchall()
+        rows = conn.execute(_REQ_SELECT + " ORDER BY r.rowid").fetchall()
     return [_record(r) for r in rows]
 
 
 def requests_for_plate(plate: str) -> list[dict]:
-    """درخواست‌های یک پلاک، به ترتیب ثبت — با ایندکس پلاک (راوند ۲۹)."""
-    clause, variants = _plate_in_clause(plate)
+    """درخواست‌های یک پلاک، به ترتیب ثبت — از زنجیره equipment_id."""
+    vehicle = get_vehicle(plate)
     with db.connect() as conn:
-        rows = conn.execute(
-            f"SELECT * FROM repair_requests WHERE plate IN ({clause})"
-            " ORDER BY rowid",
-            variants,
-        ).fetchall()
+        if vehicle is not None:
+            rows = conn.execute(
+                _REQ_SELECT + " WHERE ev.equipment_id = ? ORDER BY r.rowid",
+                (vehicle["tracking"],)).fetchall()
+        else:
+            clause, variants = _plate_in_clause(plate)
+            rows = conn.execute(
+                _REQ_SELECT
+                + f" WHERE o.plate IN ({clause})"
+                f" OR oe.plate IN ({clause}) ORDER BY r.rowid",
+                variants + variants).fetchall()
     return [_record(r) for r in rows]
 
 
@@ -1457,7 +1741,7 @@ def requests_for_evaluation(evaluation_id: str) -> list[dict]:
     """
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM repair_requests WHERE evaluation_id = ? ORDER BY rowid",
+            _REQ_SELECT + " WHERE r.evaluation_id = ? ORDER BY r.rowid",
             (evaluation_id.strip().upper(),),
         ).fetchall()
     return [_record(r) for r in rows]
@@ -1491,10 +1775,13 @@ def confirm_pending_confirmation(confirmation_id: str, confirmed: bool) -> dict 
                         raise ValueError(f"خرابی {fault_id} دیگر متعلق به این ارزیابی نیست؛ تاییدیه حفظ شد.")
                 conn.execute(
                     "INSERT INTO repair_requests"
-                    " (tracking, evaluation_id, fault_id, plate, description, status, date, created_by, extra_data)"
-                    " VALUES (?, ?, ?, ?, ?, 'در انتظار تایید', ?, ?, ?)",
+                    " (tracking, evaluation_id, fault_id, description, status, date, created_by, extra_data)"
+                    # تایید در مودال یعنی هم ثبت درخواست هم تایید آن
+                    # (قانون وحید ۲۰۲۶-۱۲-۱۴)؛ تایید دوباره لازم نیست و
+                    # قدم بعدی مستقیم حکم کار است.
+                    " VALUES (?, ?, ?, ?, 'تایید شده', ?, ?, ?)",
                     (request_id, pending["evaluation_id"], pending.get("fault_id") or "",
-                     pending["plate"], pending.get("description") or "", request_date,
+                     pending.get("description") or "", request_date,
                      created_by, _dump_extra(extra)),
                 )
                 for fault_id in fault_ids:
@@ -1507,7 +1794,7 @@ def confirm_pending_confirmation(confirmation_id: str, confirmed: bool) -> dict 
             request_record = {
                 "tracking": request_id, "evaluation_id": pending["evaluation_id"],
                 "fault_id": pending.get("fault_id") or "", "plate": pending["plate"],
-                "description": pending.get("description") or "", "status": "در انتظار تایید",
+                "description": pending.get("description") or "", "status": "تایید شده",
                 "date": request_date, "created_by": created_by, "extra": extra,
             }
         else:
@@ -1576,17 +1863,18 @@ def complete_work_order_and_rollover(tracking: str, end_date: str | None = None)
                 (end, order["tracking"]),
             )
             conn.execute(
-                "INSERT INTO evaluations (tracking, plate, inspection_id, subsystem, note, date, created_by, readiness, status, summary, extra_data)"
+                "INSERT INTO evaluations (tracking, equipment_id, inspection_id, subsystem, note, date, created_by, readiness, status, summary, extra_data)"
                 " VALUES (?, ?, NULL, ?, '', ?, 'سیستم', ?, ?, ?, '{}')",
-                (new_evaluation_id, order["plate"], evaluation.get("subsystem") or "", end,
+                (new_evaluation_id, evaluation.get("equipment_id"),
+                 evaluation.get("subsystem") or "", end,
                  readiness, status,
                  f"ارزیابی سیستمی پس از بسته شدن حکم کار {order['tracking']} (تاریخ {end})"),
             )
             for fault, new_fault_id in zip(remaining, new_fault_ids):
                 conn.execute(
-                    "INSERT INTO faults (tracking, evaluation_id, plate, description, subsystem, status, severity, impact, bank_id, extra_data)"
-                    " VALUES (?, ?, ?, ?, ?, 'باز', ?, ?, ?, ?)",
-                    (new_fault_id, new_evaluation_id, order["plate"], fault["description"],
+                    "INSERT INTO faults (tracking, evaluation_id, description, subsystem, status, severity, impact, bank_id, extra_data)"
+                    " VALUES (?, ?, ?, ?, 'باز', ?, ?, ?, ?)",
+                    (new_fault_id, new_evaluation_id, fault["description"],
                      fault.get("subsystem") or "", fault.get("severity") or "عملیاتی",
                      (_clean_impact(fault.get("impact")) if _clean_impact(fault.get("impact")) is not None else 5), fault.get("bank_id") or "",
                      fault.get("extra_data") or "{}"),
@@ -1594,7 +1882,9 @@ def complete_work_order_and_rollover(tracking: str, end_date: str | None = None)
                 conn.execute("UPDATE faults SET status = 'منتقل شده' WHERE tracking = ?",
                              (fault["tracking"],))
         return {"order": {**order, "status": "بسته شده", "end_date": end},
-                "evaluation": {"tracking": new_evaluation_id, "plate": order["plate"],
+                "evaluation": {"tracking": new_evaluation_id,
+                               "equipment_id": evaluation.get("equipment_id"),
+                               "plate": order["plate"],
                                "readiness": readiness, "status": status,
                                "subsystem": evaluation.get("subsystem") or ""},
                 "fixed_ids": fault_ids, "remaining_count": len(remaining)}
@@ -1655,13 +1945,17 @@ def add_pending_confirmation(plate: str, equipment_name: str, evaluation_id: str
     fault_ids: لیست کامل خرابی‌های درخواست (fault_id تکی، اولین آن‌هاست).
     extra: دیتای اضافی درخواست؛ موقع تایید، همراه درخواست ثبت می‌شود.
     """
+    evaluation = get_evaluation(evaluation_id)
     with db.lock:
         clean_ids = [f.strip().upper() for f in (fault_ids or []) if (f or "").strip()]
         if not clean_ids and fault_id:
             clean_ids = [fault_id.strip().upper()]
         record = {
             "confirmation_id": next_tracking("CONF"),
-            "plate": plate.strip(),
+            # تجهیز از ارزیابی می‌آید (راوند ۵۱)؛ پلاک DTO از همان زنجیره.
+            "equipment_id": evaluation.get("equipment_id") if evaluation else None,
+            "plate": (evaluation["plate"] if evaluation and evaluation.get("plate")
+                      else plate.strip()),
             "equipment": equipment_name,
             "evaluation_id": evaluation_id.strip().upper(),
             "fault_id": fault_id.strip().upper() if fault_id else "",
@@ -1674,10 +1968,11 @@ def add_pending_confirmation(plate: str, equipment_name: str, evaluation_id: str
         with db.connect() as conn:
             conn.execute(
                 "INSERT INTO pending_confirmations"
-                " (confirmation_id, plate, equipment, evaluation_id, fault_id,"
-                " fault, description, inspection_json, fault_ids, extra_data)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (record["confirmation_id"], record["plate"], record["equipment"],
+                " (confirmation_id, equipment_id, equipment, evaluation_id,"
+                " fault_id, fault, description, inspection_json, fault_ids,"
+                " extra_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (record["confirmation_id"], record["equipment_id"],
+                 record["equipment"],
                  record["evaluation_id"], record["fault_id"], record["fault"],
                  record["description"],
                  json.dumps(inspection, ensure_ascii=False) if inspection else None,
@@ -1691,7 +1986,7 @@ def get_pending_confirmation(confirmation_id: str) -> dict | None:
     """تاییدیه در انتظار را با شماره‌اش پیدا کن."""
     with db.connect() as conn:
         row = conn.execute(
-            "SELECT * FROM pending_confirmations WHERE confirmation_id = ?",
+            _PENDING_SELECT + " WHERE p.confirmation_id = ?",
             (confirmation_id.strip().upper(),),
         ).fetchone()
     return _pending_record(row) if row is not None else None
@@ -1701,7 +1996,7 @@ def list_pending_confirmations() -> list[dict]:
     """همه تاییدیه‌های در انتظار را برگردان."""
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM pending_confirmations ORDER BY rowid"
+            _PENDING_SELECT + " ORDER BY p.rowid"
         ).fetchall()
     return [_pending_record(r) for r in rows]
 
@@ -1754,10 +2049,10 @@ def add_work_order(request_id: str, shop: str = "", parts: str = "",
         with db.connect() as conn:
             conn.execute(
                 "INSERT INTO work_orders"
-                " (tracking, request_id, plate, shop, parts, status,"
+                " (tracking, request_id, shop, parts, status,"
                 "  garage_id, date, end_date, created_by, extra_data)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (record["tracking"], record["request_id"], record["plate"],
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (record["tracking"], record["request_id"],
                  record["shop"], record["parts"], record["status"],
                  record["garage_id"], record["date"], record["end_date"],
                  record["created_by"], _dump_extra(extra)),
@@ -1956,14 +2251,14 @@ def work_order_cost(work_order_id: str) -> dict:
 def get_work_order(tracking: str) -> dict | None:
     with db.connect() as conn:
         row = conn.execute(
-            "SELECT * FROM work_orders WHERE tracking = ?", (tracking.strip().upper(),)
-        ).fetchone()
+            _WO_SELECT + " WHERE w.tracking = ?",
+            (tracking.strip().upper(),)).fetchone()
     return _record(row) if row is not None else None
 
 
 def list_work_orders() -> list[dict]:
     with db.connect() as conn:
-        rows = conn.execute("SELECT * FROM work_orders ORDER BY rowid").fetchall()
+        rows = conn.execute(_WO_SELECT + " ORDER BY w.rowid").fetchall()
     return [_record(r) for r in rows]
 
 
@@ -1974,7 +2269,7 @@ def work_orders_for_request(request_id: str) -> list[dict]:
     """
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM work_orders WHERE request_id = ? ORDER BY rowid",
+            _WO_SELECT + " WHERE w.request_id = ? ORDER BY w.rowid",
             (request_id.strip().upper(),),
         ).fetchall()
     return [_record(r) for r in rows]

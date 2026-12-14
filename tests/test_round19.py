@@ -229,7 +229,7 @@ class Round19Test(unittest.TestCase):
         pending = workflow.register_repair_request_step(ev, [flt1])
         req = workflow.confirm_repair_request_step(
             pending["confirmation_id"], True)["tracking"]
-        workflow.approve_request_step(req)
+        # تایید مودال درخواست را ثبت و تایید کرده است (راوند ۵۲)
         wo = workflow.register_work_order_step(req, "شهید همت")["tracking"]
         result = workflow.complete_work_order_step(wo)
         self.assertTrue(result["ok"])
@@ -256,7 +256,7 @@ class Round19Test(unittest.TestCase):
         pending = workflow.register_repair_request_step(ev, [flt1])
         req = workflow.confirm_repair_request_step(
             pending["confirmation_id"], True)["tracking"]
-        workflow.approve_request_step(req)
+        # تایید مودال درخواست را ثبت و تایید کرده است (راوند ۵۲)
         wo = workflow.register_work_order_step(req, "شهید همت")["tracking"]
         result = workflow.complete_work_order_step(wo)
         self.assertTrue(result["ok"])

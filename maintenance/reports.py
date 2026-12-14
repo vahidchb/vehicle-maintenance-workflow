@@ -77,14 +77,21 @@ def _cap(rows: list[dict], total: int) -> tuple[list[dict], bool]:
 def _pending_approvals(conn, params: dict) -> dict:
     """درخواست‌های در انتظار تایید، با خرابی‌های هر کدام (چندخرابی)."""
     rows = _rows(conn, """
-        SELECT r.tracking AS tracking, r.plate AS plate,
+        SELECT r.tracking AS tracking,
+               COALESCE(e.plate, o.plate, oe.plate, '') AS plate,
                r.description AS description,
                GROUP_CONCAT(f.description, '؛ ') AS fault
         FROM repair_requests r
+        LEFT JOIN evaluations ev ON ev.tracking = r.evaluation_id
+        LEFT JOIN equipment e ON e.tracking = ev.equipment_id
+        LEFT JOIN legacy_plate_orphans o
+          ON o.table_name = 'repair_requests' AND o.tracking = r.tracking
+        LEFT JOIN legacy_plate_orphans oe
+          ON oe.table_name = 'evaluations' AND oe.tracking = r.evaluation_id
         LEFT JOIN request_faults rf ON rf.request_id = r.tracking
         LEFT JOIN faults f ON f.tracking = rf.fault_id
         WHERE r.status = 'در انتظار تایید'
-        GROUP BY r.tracking, r.plate, r.description
+        GROUP BY r.tracking, COALESCE(e.plate, o.plate, oe.plate, ''), r.description
         ORDER BY r.rowid
         LIMIT 51
     """)
@@ -102,25 +109,49 @@ def _faults_by_vehicle(conn, params: dict) -> dict:
     (جدید، چندخرابی) یا ستون fault_id تکی درخواست (داده‌های قدیمی).
     """
     plate = (params.get("plate") or "").strip()
-    where = "WHERE f.plate = ?" if plate else ""
-    args = (plate,) if plate else ()
+    # پلاک دم در به تجهیز resolve می‌شود (راوند ۵۱)؛ پلاک بی‌تجهیز
+    # ردیف‌های یتیم قدیمی را با پلاک آرشیوشده می‌گیرد.
+    vehicle = conn.execute(
+        "SELECT tracking FROM equipment WHERE plate = ?",
+        (plate,)).fetchone() if plate else None
+    if vehicle is not None:
+        where = "WHERE ev.equipment_id = ?"
+        args = (vehicle["tracking"],)
+    elif plate:
+        where = "WHERE o.plate = ? OR oe.plate = ?"
+        args = (plate, plate)
+    else:
+        where, args = "", ()
     rows = _rows(conn, f"""
-        SELECT f.tracking AS tracking, f.plate AS plate,
+        SELECT f.tracking AS tracking,
+               COALESCE(e.plate, o.plate, oe.plate, '') AS plate,
                f.description AS description, f.subsystem AS subsystem,
                f.status AS fault_status,
                r.tracking AS request_id, r.status AS request_status,
                w.tracking AS work_order_id
         FROM faults f
+        LEFT JOIN evaluations ev ON ev.tracking = f.evaluation_id
+        LEFT JOIN equipment e ON e.tracking = ev.equipment_id
+        LEFT JOIN legacy_plate_orphans o
+          ON o.table_name = 'faults' AND o.tracking = f.tracking
+        LEFT JOIN legacy_plate_orphans oe
+          ON oe.table_name = 'evaluations' AND oe.tracking = f.evaluation_id
         LEFT JOIN request_faults rf ON rf.fault_id = f.tracking
         LEFT JOIN repair_requests r
           ON r.tracking = rf.request_id OR r.fault_id = f.tracking
         LEFT JOIN work_orders w ON w.request_id = r.tracking
         {where}
-        ORDER BY f.plate, f.rowid
+        ORDER BY COALESCE(e.plate, o.plate, oe.plate, ''), f.rowid
         LIMIT 51
     """, args)
     total = conn.execute(
-        f"SELECT COUNT(*) FROM faults f {where}", args
+        "SELECT COUNT(*) FROM faults f"
+        " LEFT JOIN evaluations ev ON ev.tracking = f.evaluation_id"
+        " LEFT JOIN legacy_plate_orphans o"
+        "  ON o.table_name = 'faults' AND o.tracking = f.tracking"
+        " LEFT JOIN legacy_plate_orphans oe"
+        "  ON oe.table_name = 'evaluations'"
+        f" AND oe.tracking = f.evaluation_id {where}", args
     ).fetchone()[0]
     rows, truncated = _cap(rows, total)
     title = "خرابی‌ها با وضعیت درخواست و حکم کار"
@@ -163,7 +194,7 @@ def _work_orders_by_shop(conn, params: dict) -> dict:
 
 def _vehicle_history(conn, params: dict) -> dict:
     """سابقه کامل یک خودرو: تجهیز، بازدیدها، ارزیابی‌ها، خرابی‌ها،
-    درخواست‌ها و حکم کارها — هر کدام یک کوئری کوچک روی ایندکس plate."""
+    درخواست‌ها و حکم کارها — هر کدام یک کوئری کوچک روی equipment_id."""
     plate = (params.get("plate") or "").strip()
     if not plate:
         return _error("برای گزارش سابقه خودرو، پلاک لازم است.")
@@ -184,25 +215,33 @@ def _vehicle_history(conn, params: dict) -> dict:
     truncated = False
     sections = [
         ("بازدید", "SELECT tracking, subsystem, note FROM inspections "
-         "WHERE plate = ? ORDER BY rowid LIMIT 51",
+         "WHERE equipment_id = ? ORDER BY rowid LIMIT 51",
          lambda r: f"{r['tracking']} | {r['subsystem']} | {r['note'] or '—'}"),
         ("ارزیابی", "SELECT tracking, subsystem, note, date, summary, readiness, status FROM evaluations "
-         "WHERE plate = ? ORDER BY rowid LIMIT 51",
+         "WHERE equipment_id = ? ORDER BY rowid LIMIT 51",
          lambda r: f"{r['tracking']} | {r['subsystem'] or '—'} | {r['date'] or '—'} | {r['summary']} | آمادگی {r['readiness']}٪ · {r['status']}"),
-        ("خرابی", "SELECT tracking, description, subsystem, status, severity, impact FROM faults "
-         "WHERE plate = ? ORDER BY rowid LIMIT 51",
+        ("خرابی", "SELECT f.tracking AS tracking, f.description AS description,"
+         " f.subsystem AS subsystem, f.status AS status,"
+         " f.severity AS severity, f.impact AS impact FROM faults f"
+         " JOIN evaluations ev ON ev.tracking = f.evaluation_id"
+         " WHERE ev.equipment_id = ? ORDER BY f.rowid LIMIT 51",
          lambda r: f"{r['tracking']} | {r['description']} ({r['subsystem'] or '—'}) | {r['status']} | {r['severity']} (−{r['impact']}٪)"),
-        ("درخواست", "SELECT tracking, description, status, date FROM repair_requests "
-         "WHERE plate = ? ORDER BY rowid LIMIT 51",
+        ("درخواست", "SELECT r.tracking AS tracking,"
+         " r.description AS description, r.status AS status,"
+         " r.date AS date FROM repair_requests r"
+         " JOIN evaluations ev ON ev.tracking = r.evaluation_id"
+         " WHERE ev.equipment_id = ? ORDER BY r.rowid LIMIT 51",
          lambda r: f"{r['tracking']} | {r['description']} | {r['status']} | {r['date'] or '—'}"),
         ("حکم کار", "SELECT w.tracking AS tracking, COALESCE(g.name, w.shop) AS shop, "
          "w.date AS date, w.status AS status FROM work_orders w "
          "LEFT JOIN garages g ON g.tracking = w.garage_id "
-         "WHERE w.plate = ? ORDER BY w.rowid LIMIT 51",
+         "JOIN repair_requests r ON r.tracking = w.request_id "
+         "JOIN evaluations ev ON ev.tracking = r.evaluation_id "
+         "WHERE ev.equipment_id = ? ORDER BY w.rowid LIMIT 51",
          lambda r: f"{r['tracking']} | {r['shop']} | {r['date'] or '—'} | {r['status']}"),
     ]
     for section, sql, fmt in sections:
-        items = _rows(conn, sql, (plate,))
+        items = _rows(conn, sql, (vehicle["tracking"],))
         total += len(items)
         if len(items) > MAX_ROWS:
             items = items[:MAX_ROWS]
@@ -225,12 +264,14 @@ def _equipment_readiness(conn, params: dict) -> dict:
     rows = _rows(conn,
         "SELECT e.plate AS plate, e.name AS name, u.name AS unit_name,"
         " ev.readiness AS readiness, ev.status AS status,"
-        " (SELECT COUNT(*) FROM faults f WHERE f.plate = e.plate"
+        " (SELECT COUNT(*) FROM faults f"
+        "  JOIN evaluations fev ON fev.tracking = f.evaluation_id"
+        "  WHERE fev.equipment_id = e.tracking"
         "  AND f.status = 'باز') AS open_faults"
         " FROM equipment e"
         " LEFT JOIN units u ON u.code = e.unit_code"
         " LEFT JOIN evaluations ev ON ev.rowid = (SELECT MAX(rowid)"
-        "  FROM evaluations WHERE plate = e.plate)"
+        "  FROM evaluations WHERE equipment_id = e.tracking)"
         " ORDER BY e.rowid LIMIT 51")
     total = conn.execute("SELECT COUNT(*) FROM equipment").fetchone()[0]
     rows, truncated = _cap(rows, total)

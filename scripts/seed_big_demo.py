@@ -490,7 +490,7 @@ def generate_vehicle(rnd: random.Random, counters: Counters, units: dict,
         summary = (f"ارزیابی {date}؛ {len(chosen)} خرابی"
                    if chosen else "ارزیابی بدون خرابی")
         out["evaluations"].append(
-            (ev, plate, None, subsystem, "", date, "شما",
+            (ev, eq, None, subsystem, "", date, "شما",
              readiness, status, summary, "{}"))
 
         # وضعیت نهایی خرابی‌ها را از همین‌جا معلوم می‌کنیم: اگر حکم کار
@@ -500,7 +500,7 @@ def generate_vehicle(rnd: random.Random, counters: Counters, units: dict,
         for (sub, title, sev, _lo, _hi), imp in zip(chosen, impacts):
             fid = counters.take("FLT")
             fault_ids.append(fid)
-            fault_rows.append([fid, ev, plate, title, sub, "باز", sev, imp,
+            fault_rows.append([fid, ev, title, sub, "باز", sev, imp,
                                bank[(model, sub, title)], "{}"])
         request_fault_idx = []
         closed_wo = None
@@ -513,7 +513,7 @@ def generate_vehicle(rnd: random.Random, counters: Counters, units: dict,
             if len(request_fault_idx) > 2:
                 titles += " و…"
             out["requests"].append(
-                (req, ev, fault_ids[request_fault_idx[0]], plate,
+                (req, ev, fault_ids[request_fault_idx[0]],
                  f"درخواست تعمیر {titles} (ارزیابی {ev})",
                  "تایید شده", req_date, "شما", "{}"))
             for i in request_fault_idx:
@@ -535,7 +535,7 @@ def generate_vehicle(rnd: random.Random, counters: Counters, units: dict,
                         (wo, code, rnd.choice([1, 2, 2, 3, 4, 5, 6, 8]),
                          rnd.choice([0, 0, 0, 1, 2, 3, 4])))
                 out["work_orders"].append(
-                    (wo, req, plate, garage_name, parts_text,
+                    (wo, req, garage_name, parts_text,
                      "بسته شده" if closed else "باز", garage_id,
                      wo_date, end_date, "شما", "{}"))
                 if closed:
@@ -546,19 +546,19 @@ def generate_vehicle(rnd: random.Random, counters: Counters, units: dict,
             fixed = set(request_fault_idx)
             remaining = [i for i in range(len(chosen)) if i not in fixed]
             for i, row in enumerate(fault_rows):
-                row[5] = "رفع شده" if i in fixed else "منتقل شده"
+                row[4] = "رفع شده" if i in fixed else "منتقل شده"
             new_ev = counters.take("EV")
             rem_pairs = [(chosen[i][2], impacts[i]) for i in remaining]
             new_readiness, new_status = readiness_and_status(rem_pairs)
             out["evaluations"].append(
-                (new_ev, plate, None, ev_subsystem, "", end_date, "سیستم",
+                (new_ev, eq, None, ev_subsystem, "", end_date, "سیستم",
                  new_readiness, new_status,
                  f"ارزیابی سیستمی پس از بسته شدن حکم کار {wo} (تاریخ {end_date})",
                  "{}"))
             for i in remaining:
                 sub, title, sev, _lo, _hi = chosen[i]
                 out["faults"].append(
-                    (counters.take("FLT"), new_ev, plate, title, sub,
+                    (counters.take("FLT"), new_ev, title, sub,
                      "باز", sev, impacts[i], bank[(model, sub, title)], "{}"))
         out["faults"].extend(tuple(r) for r in fault_rows)
     return out
@@ -583,20 +583,20 @@ def _wo_parts(rnd: random.Random, subsystems: list) -> tuple:
 INSERT_SQL = {
     "equipment": ("INSERT INTO equipment (tracking, plate, name, kind,"
                   " unit_code, date, extra_data) VALUES (?,?,?,?,?,?,?)"),
-    "evaluations": ("INSERT INTO evaluations (tracking, plate, inspection_id,"
+    "evaluations": ("INSERT INTO evaluations (tracking, equipment_id, inspection_id,"
                     " subsystem, note, date, created_by, readiness, status,"
                     " summary, extra_data) VALUES (?,?,?,?,?,?,?,?,?,?,?)"),
-    "faults": ("INSERT INTO faults (tracking, evaluation_id, plate,"
+    "faults": ("INSERT INTO faults (tracking, evaluation_id,"
                " description, subsystem, status, severity, impact, bank_id,"
-               " extra_data) VALUES (?,?,?,?,?,?,?,?,?,?)"),
+               " extra_data) VALUES (?,?,?,?,?,?,?,?,?)"),
     "requests": ("INSERT INTO repair_requests (tracking, evaluation_id,"
-                 " fault_id, plate, description, status, date, created_by,"
-                 " extra_data) VALUES (?,?,?,?,?,?,?,?,?)"),
+                 " fault_id, description, status, date, created_by,"
+                 " extra_data) VALUES (?,?,?,?,?,?,?,?)"),
     "request_faults": ("INSERT INTO request_faults (request_id, fault_id)"
                        " VALUES (?, ?)"),
-    "work_orders": ("INSERT INTO work_orders (tracking, request_id, plate,"
+    "work_orders": ("INSERT INTO work_orders (tracking, request_id,"
                     " shop, parts, status, garage_id, date, end_date,"
-                    " created_by, extra_data) VALUES (?,?,?,?,?,?,?,?,?,?,?)"),
+                    " created_by, extra_data) VALUES (?,?,?,?,?,?,?,?,?,?)"),
     "wo_mechanics": ("INSERT INTO work_order_mechanics (work_order_id,"
                      " personnel_code, hours_normal, hours_overtime)"
                      " VALUES (?,?,?,?)"),

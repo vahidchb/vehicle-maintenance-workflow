@@ -116,6 +116,36 @@ def current_stage(plate: str) -> dict:
                          "وگرنه روال همین‌جا کامل است."}
 
 
+# نام فارسی مرحله‌های چرخه برای نمایش وضعیت + ویزارد فرانت‌اند
+CYCLE_STAGE_NAMES = ["ثبت تجهیز", "ثبت ارزیابی", "ثبت خرابی",
+                     "درخواست تعمیراتی", "حکم کار"]
+
+
+def last_completed_stage(plate: str) -> int:
+    """آخرین مرحله کامل‌شده چرخه فعلی خودرو (۰ تا ۴)؛ ۱- یعنی تجهیز نیست.
+
+    چرخه فعلی یعنی از آخرین ارزیابی به بعد: ارزیابی تازه‌تر از درخواست
+    قبلی یعنی چرخه تازه و مرحله به ارزیابی برمی‌گردد (راوند ۴۹).
+    """
+    vehicle = store.get_vehicle(plate)
+    if vehicle is None:
+        return -1
+    evaluations = store.evaluations_for_plate(plate)
+    if not evaluations:
+        return 0
+    latest = evaluations[-1]
+    requests = [r for r in store.requests_for_plate(plate)
+                if r.get("status") != "رد شده"
+                and r.get("evaluation_id") == latest["tracking"]]
+    if requests:
+        orders = [w for w in store.work_orders_for_request(requests[-1]["tracking"])
+                  if w.get("status") != "لغو شده"]
+        return 4 if orders else 3
+    if store.open_faults_for_evaluation(latest["tracking"]):
+        return 2
+    return 1
+
+
 def has_open_work_order(plate: str) -> bool:
     """آیا این پلاک حکم کار باز (نه بسته، نه لغوشده) دارد؟
 
@@ -452,9 +482,9 @@ def confirm_repair_request_step(confirmation_id: str, confirmed: bool) -> dict:
     record = result["request"]
     fault_ids = result["pending"].get("fault_ids") or ([record["fault_id"]] if record["fault_id"] else [])
     return {"ok": True, "tracking": record["tracking"],
-            "message": f"درخواست تعمیراتی ثبت شد. شماره رهگیری: {record['tracking']} | "
-                       f"خرابی‌ها: {len(fault_ids)} | تاریخ: {record['date']} | ثبت‌کننده: {record['created_by']}\n"
-                       "مرحله بعدی: تایید درخواست"}
+            "message": f"درخواست تعمیراتی ثبت و تایید شد. شماره رهگیری: {record['tracking']} | "
+                       f"خرابی‌ها: {len(fault_ids)} | تاریخ: {record['date']} | ثبت‌کننده: {record['created_by']} | وضعیت: تایید شده\n"
+                       "مرحله بعدی: ثبت حکم کار"}
 
 
 def approve_request_step(request_id: str) -> dict:

@@ -116,8 +116,8 @@ class Round37Test(unittest.TestCase):
             "INSERT INTO equipment (tracking, plate, name, kind, unit_code)"
             " VALUES ('EQ-00001', '12ب00001-11', 'سمند LX', 'سواری', '99')")
         conn.execute(
-            "INSERT INTO evaluations (tracking, plate, date, readiness,"
-            " status, summary) VALUES ('EV-1', '12ب00001-11', '1405/09/01',"
+            "INSERT INTO evaluations (tracking, equipment_id, date, readiness,"
+            " status, summary) VALUES ('EV-1', (SELECT tracking FROM equipment WHERE plate='12ب00001-11'), '1405/09/01',"
             " 80, 'عملیاتی مشروط', '')")
 
     def _seed_evaluations_mixed(self, conn) -> None:
@@ -136,8 +136,8 @@ class Round37Test(unittest.TestCase):
         ]
         for tracking, date, readiness, status in rows:
             conn.execute(
-                "INSERT INTO evaluations (tracking, plate, date, readiness,"
-                " status, summary) VALUES (?, '123', ?, ?, ?, '')",
+                "INSERT INTO evaluations (tracking, equipment_id, date, readiness,"
+                " status, summary) VALUES (?, (SELECT tracking FROM equipment WHERE plate='123'), ?, ?, ?, '')",
                 (tracking, date, readiness, status))
 
     def _poll_until(self, client, job_id, wanted, timeout=90):

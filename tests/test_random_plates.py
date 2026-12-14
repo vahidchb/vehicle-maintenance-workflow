@@ -34,26 +34,26 @@ def _seed_mixed():
     store.add_vehicle("123", "سمند LX", "سواری")
     with db.connect() as conn:
         conn.execute(
-            "INSERT INTO evaluations (tracking, plate, subsystem, summary)"
-            " VALUES ('EV-900', '123', 'موتور', 'تست')")
+            "INSERT INTO evaluations (tracking, equipment_id, subsystem, summary)"
+            " VALUES ('EV-900', (SELECT tracking FROM equipment WHERE plate='123'), 'موتور', 'تست')")
         conn.execute(
-            "INSERT INTO faults (tracking, evaluation_id, plate, description,"
-            " subsystem, status) VALUES ('FLT-900', 'EV-900', '123',"
+            "INSERT INTO faults (tracking, evaluation_id, description,"
+            " subsystem, status) VALUES ('FLT-900', 'EV-900',"
             " 'خرابی تست', 'موتور', 'باز')")
         conn.execute(
-            "INSERT INTO repair_requests (tracking, evaluation_id, plate,"
-            " description, status) VALUES ('REQ-900', 'EV-900', '123',"
+            "INSERT INTO repair_requests (tracking, evaluation_id,"
+            " description, status) VALUES ('REQ-900', 'EV-900',"
             " 'تست', 'در انتظار تایید')")
         conn.execute(
-            "INSERT INTO work_orders (tracking, request_id, plate, shop,"
-            " parts, status) VALUES ('WO-900', 'REQ-900', '123',"
+            "INSERT INTO work_orders (tracking, request_id, shop,"
+            " parts, status) VALUES ('WO-900', 'REQ-900',"
             " 'تعمیرگاه تست', '[]', 'باز')")
         conn.execute(
-            "INSERT INTO inspections (tracking, plate, subsystem, note)"
-            " VALUES ('INSP-900', '123', 'موتور', 'تست')")
+            "INSERT INTO inspections (tracking, equipment_id, subsystem, note)"
+            " VALUES ('INSP-900', (SELECT tracking FROM equipment WHERE plate='123'), 'موتور', 'تست')")
         conn.execute(
-            "INSERT INTO pending_confirmations (confirmation_id, plate,"
-            " equipment, evaluation_id, fault_id) VALUES ('CONF-900', '123',"
+            "INSERT INTO pending_confirmations (confirmation_id, equipment_id,"
+            " equipment, evaluation_id, fault_id) VALUES ('CONF-900', (SELECT tracking FROM equipment WHERE plate='123'),"
             " 'سمند LX', 'EV-900', 'FLT-900')")
         conn.execute(
             "INSERT INTO equipment (tracking, plate, name, kind)"
@@ -67,10 +67,27 @@ def _seed_mixed():
 
 
 def _plate_count(table: str, plate: str) -> int:
-    with db.connect() as conn:
-        return conn.execute(
-            f"SELECT COUNT(*) FROM {table} WHERE plate = ?",
-            (plate,)).fetchone()[0]
+    """تعداد ردیف‌های یک پلاک در جدول — راوند ۵۱ پلاک فقط در
+    equipment است؛ بقیه از DTO (JOIN) شمرده می‌شوند."""
+    if table == "equipment":
+        with db.connect() as conn:
+            return conn.execute(
+                "SELECT COUNT(*) FROM equipment WHERE plate = ?",
+                (plate,)).fetchone()[0]
+    if table == "vehicle_context":
+        ctx = vehicle_context.load_vehicle_context(plate)
+        return 1 if ctx is not None else 0
+    if table == "pending_confirmations":
+        rows = store.list_pending_confirmations()
+    else:
+        rows = {
+            "evaluations": store.list_evaluations,
+            "faults": store.list_faults,
+            "repair_requests": store.list_requests,
+            "work_orders": store.list_work_orders,
+            "inspections": store.list_inspections,
+        }[table]()
+    return sum(1 for r in rows if r.get("plate") == plate)
 
 
 def _stored_plate(tracking: str) -> str:
@@ -159,8 +176,8 @@ class RandomPlatesTest(unittest.TestCase):
                 "INSERT INTO equipment (tracking, plate, name, kind)"
                 " VALUES ('EQ-903', '12ب34511', 'تارا', 'سواری')")
             conn.execute(
-                "INSERT INTO evaluations (tracking, plate, subsystem, summary)"
-                " VALUES ('EV-903', '12ب34511', 'موتور', 'تست')")
+                "INSERT INTO evaluations (tracking, equipment_id, subsystem, summary)"
+                " VALUES ('EV-903', (SELECT tracking FROM equipment WHERE plate='12ب34511'), 'موتور', 'تست')")
             conn.commit()
         result = store.update_equipment_plate("12ب34511", "12ب345-11")
         self.assertTrue(result["ok"])

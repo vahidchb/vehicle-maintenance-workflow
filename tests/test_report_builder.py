@@ -29,29 +29,29 @@ def _seed(conn):
                  " VALUES ('EQ-2', '789', 'پراید', 'سواری', '01')")
     conn.execute("INSERT INTO equipment (tracking, plate, name, kind, unit_code)"
                  " VALUES ('EQ-3', '456', 'پژو', 'سواری', '02')")
-    conn.execute("INSERT INTO evaluations (tracking, plate, date, readiness, status, summary)"
-                 " VALUES ('EV-1', '123', '1405/09/01', 80, 'عملیاتی مشروط', '')")
-    conn.execute("INSERT INTO evaluations (tracking, plate, date, readiness, status, summary)"
-                 " VALUES ('EV-2', '789', '1405/09/02', 29, 'غیر عملیاتی', '')")
-    conn.execute("INSERT INTO evaluations (tracking, plate, date, readiness, status, summary)"
-                 " VALUES ('EV-3', '123', '1405/09/05', 100, 'عملیاتی', '')")
-    conn.execute("INSERT INTO faults (tracking, evaluation_id, plate, description, subsystem, status, severity, impact)"
-                 " VALUES ('FLT-1', 'EV-1', '123', 'ترمز نمی‌گیرد', 'ترمز', 'باز', 'غیر عملیاتی', 70)")
-    conn.execute("INSERT INTO faults (tracking, evaluation_id, plate, description, subsystem, status, severity, impact)"
-                 " VALUES ('FLT-2', 'EV-1', '123', 'لاستیک ساییده', 'چرخ', 'باز', 'عملیاتی مشروط', 20)")
-    conn.execute("INSERT INTO faults (tracking, evaluation_id, plate, description, subsystem, status, severity, impact)"
-                 " VALUES ('FLT-3', 'EV-2', '789', 'موتور روشن نمی‌شود', 'موتور', 'باز', 'غیر عملیاتی', 71)")
+    conn.execute("INSERT INTO evaluations (tracking, equipment_id, date, readiness, status, summary)"
+                 " VALUES ('EV-1', (SELECT tracking FROM equipment WHERE plate='123'), '1405/09/01', 80, 'عملیاتی مشروط', '')")
+    conn.execute("INSERT INTO evaluations (tracking, equipment_id, date, readiness, status, summary)"
+                 " VALUES ('EV-2', (SELECT tracking FROM equipment WHERE plate='789'), '1405/09/02', 29, 'غیر عملیاتی', '')")
+    conn.execute("INSERT INTO evaluations (tracking, equipment_id, date, readiness, status, summary)"
+                 " VALUES ('EV-3', (SELECT tracking FROM equipment WHERE plate='123'), '1405/09/05', 100, 'عملیاتی', '')")
+    conn.execute("INSERT INTO faults (tracking, evaluation_id, description, subsystem, status, severity, impact)"
+                 " VALUES ('FLT-1', 'EV-1', 'ترمز نمی‌گیرد', 'ترمز', 'باز', 'غیر عملیاتی', 70)")
+    conn.execute("INSERT INTO faults (tracking, evaluation_id, description, subsystem, status, severity, impact)"
+                 " VALUES ('FLT-2', 'EV-1', 'لاستیک ساییده', 'چرخ', 'باز', 'عملیاتی مشروط', 20)")
+    conn.execute("INSERT INTO faults (tracking, evaluation_id, description, subsystem, status, severity, impact)"
+                 " VALUES ('FLT-3', 'EV-2', 'موتور روشن نمی‌شود', 'موتور', 'باز', 'غیر عملیاتی', 71)")
     conn.execute("INSERT INTO garages (tracking, name, city, province, unit_code)"
                  " VALUES ('GRG-1', 'شهید همت', 'مشهد', 'خراسان رضوی', '01')")
     conn.execute("INSERT INTO personnel (code, first_name, last_name, hourly_rate, overtime_rate, active)"
                  " VALUES ('PER-1', 'علی', 'رضایی', 200000, 300000, 1)")
     conn.execute("INSERT INTO personnel (code, first_name, last_name, hourly_rate, overtime_rate, active)"
                  " VALUES ('PER-2', 'حسن', 'محمدی', 180000, 270000, 1)")
-    conn.execute("INSERT INTO repair_requests (tracking, evaluation_id, plate, description, status, date)"
-                 " VALUES ('REQ-1', 'EV-2', '789', '', 'تایید شده', '1405/09/03')")
+    conn.execute("INSERT INTO repair_requests (tracking, evaluation_id, description, status, date)"
+                 " VALUES ('REQ-1', 'EV-2', '', 'تایید شده', '1405/09/03')")
     conn.execute("INSERT INTO request_faults (request_id, fault_id) VALUES ('REQ-1', 'FLT-3')")
-    conn.execute("INSERT INTO work_orders (tracking, request_id, plate, shop, parts, status, garage_id, date, end_date)"
-                 " VALUES ('WO-1', 'REQ-1', '789', '', '', 'بسته شده', 'GRG-1', '1405/09/04', '1405/09/06')")
+    conn.execute("INSERT INTO work_orders (tracking, request_id, shop, parts, status, garage_id, date, end_date)"
+                 " VALUES ('WO-1', 'REQ-1', '', '', 'بسته شده', 'GRG-1', '1405/09/04', '1405/09/06')")
     conn.execute("INSERT INTO work_order_parts (work_order_id, part_name, quantity, unit_price)"
                  " VALUES ('WO-1', 'لاستیک بارز', 1, 1500000)")
     conn.execute("INSERT INTO work_order_mechanics (work_order_id, personnel_code, hours_normal, hours_overtime)"

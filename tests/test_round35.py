@@ -106,13 +106,13 @@ def _seed_many_faults(conn, count: int) -> None:
         "INSERT INTO equipment (tracking, plate, name, kind, unit_code)"
         " VALUES ('EQ-1', '123', 'سمند LX', 'سواری', '01')")
     conn.execute(
-        "INSERT INTO evaluations (tracking, plate, date, readiness, status, summary)"
-        " VALUES ('EV-1', '123', '1405/09/01', 29, 'غیر عملیاتی', '')")
+        "INSERT INTO evaluations (tracking, equipment_id, date, readiness, status, summary)"
+        " VALUES ('EV-1', (SELECT tracking FROM equipment WHERE plate='123'), '1405/09/01', 29, 'غیر عملیاتی', '')")
     for i in range(1, count + 1):
         conn.execute(
-            "INSERT INTO faults (tracking, evaluation_id, plate, description,"
+            "INSERT INTO faults (tracking, evaluation_id, description,"
             " subsystem, status, severity, impact)"
-            " VALUES (?, 'EV-1', '123', ?, 'موتور', 'باز', 'غیر عملیاتی', 10)",
+            " VALUES (?, 'EV-1', ?, 'موتور', 'باز', 'غیر عملیاتی', 10)",
             (f"FLT-{i:03d}", f"خرابی {i}"))
 
 
@@ -134,8 +134,8 @@ def _seed_evaluations_mixed(conn) -> None:
     ]
     for tracking, date, readiness, status in rows:
         conn.execute(
-            "INSERT INTO evaluations (tracking, plate, date, readiness, status, summary)"
-            " VALUES (?, '123', ?, ?, ?, '')",
+            "INSERT INTO evaluations (tracking, equipment_id, date, readiness, status, summary)"
+            " VALUES (?, (SELECT tracking FROM equipment WHERE plate='123'), ?, ?, ?, '')",
             (tracking, date, readiness, status))
 
 

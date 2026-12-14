@@ -151,8 +151,9 @@ def _seed_rich(conn):
     ]
     for tracking, plate, date, readiness, status in evals:
         conn.execute(
-            "INSERT INTO evaluations (tracking, plate, date, readiness,"
-            " status, summary) VALUES (?, ?, ?, ?, ?, '')",
+            "INSERT INTO evaluations (tracking, equipment_id, date, readiness,"
+            " status, summary) VALUES (?,"
+            " (SELECT tracking FROM equipment WHERE plate=?), ?, ?, ?, '')",
             (tracking, plate, date, readiness, status))
     faults = [
         ("FLT-01", "EV-01B", "P-01", "لنت ترمز", "ترمز", "باز",
@@ -170,10 +171,10 @@ def _seed_rich(conn):
     ]
     for (tracking, ev, plate, desc, sub, status, sev, impact) in faults:
         conn.execute(
-            "INSERT INTO faults (tracking, evaluation_id, plate,"
+            "INSERT INTO faults (tracking, evaluation_id,"
             " description, subsystem, status, severity, impact)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (tracking, ev, plate, desc, sub, status, sev, impact))
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (tracking, ev, desc, sub, status, sev, impact))
     conn.execute("INSERT INTO garages (tracking, name, city, province,"
                  " unit_code) VALUES ('GRG-1', 'شهید همت', 'مشهد',"
                  " 'خراسان رضوی', '01')")
@@ -190,9 +191,9 @@ def _seed_rich(conn):
     ]
     for tracking, ev, plate, status, date in requests:
         conn.execute(
-            "INSERT INTO repair_requests (tracking, evaluation_id, plate,"
-            " description, status, date) VALUES (?, ?, ?, '', ?, ?)",
-            (tracking, ev, plate, status, date))
+            "INSERT INTO repair_requests (tracking, evaluation_id,"
+            " description, status, date) VALUES (?, ?, '', ?, ?)",
+            (tracking, ev, status, date))
     # REQ-1 دو خرابی دارد (ترتیب GROUP_CONCAT تضمین‌شده نیست)؛
     # REQ-3 هیچ خرابی ندارد (GROUP_CONCAT NULL).
     conn.execute("INSERT INTO request_faults (request_id, fault_id)"
@@ -209,10 +210,10 @@ def _seed_rich(conn):
     ]
     for tracking, req, plate, status, garage, date, end in work_orders:
         conn.execute(
-            "INSERT INTO work_orders (tracking, request_id, plate, shop,"
+            "INSERT INTO work_orders (tracking, request_id, shop,"
             " parts, status, garage_id, date, end_date)"
-            " VALUES (?, ?, ?, '', '', ?, ?, ?, ?)",
-            (tracking, req, plate, status, garage, date, end))
+            " VALUES (?, ?, '', '', ?, ?, ?, ?)",
+            (tracking, req, status, garage, date, end))
     conn.execute("INSERT INTO work_order_parts (work_order_id, part_name,"
                  " quantity, unit_price) VALUES ('WO-1', 'لاستیک بارز',"
                  " 1, 1500000)")
@@ -413,9 +414,10 @@ class Round42Test(unittest.TestCase):
                     " unit_code) VALUES (?, ?, ?, 'سواری', '01')",
                     (f"EQ-X{i}", f"9{i:03d}", f"سمند {i}"))
                 conn.execute(
-                    "INSERT INTO evaluations (tracking, plate, date,"
+                    "INSERT INTO evaluations (tracking, equipment_id, date,"
                     " readiness, status, summary)"
-                    " VALUES (?, ?, '1405/09/09', 100, 'عملیاتی', '')",
+                    " VALUES (?, (SELECT tracking FROM equipment"
+                    " WHERE plate=?), '1405/09/09', 100, 'عملیاتی', '')",
                     (f"EV-X{i}", f"9{i:03d}"))
         spec = {"entity": "equipment"}
         total = report_builder.count_report_rows(spec)

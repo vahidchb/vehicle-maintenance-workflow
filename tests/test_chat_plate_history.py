@@ -84,8 +84,8 @@ class PlateHistoryBlockTest(unittest.TestCase):
         with db.connect() as conn:
             for i in range(3):
                 conn.execute(
-                    "INSERT INTO evaluations (tracking, plate, subsystem, summary)"
-                    " VALUES (?, '123', 'موتور', 'ارزیابی تازه')",
+                    "INSERT INTO evaluations (tracking, equipment_id, subsystem, summary)"
+                    " VALUES (?, (SELECT tracking FROM equipment WHERE plate='123'), 'موتور', 'ارزیابی تازه')",
                     (f"EV-T{i}",))
             conn.commit()
         block = vehicle_context.build_plate_history_block("123", max_rows=5)
@@ -153,5 +153,5 @@ class PlateHistoryChatTest(unittest.TestCase):
 
     def test_08_chat_without_plate_has_no_history(self):
         """پیام بدون پلاک: system prompt هیچ بلاک تاریخچه‌ای ندارد."""
-        system = self._chat_with_fake_ask("سلام")
+        system = self._chat_with_fake_ask("یک سوال دارم")
         self.assertNotIn("[تاریخچه کامل خودروی فعال]", system)

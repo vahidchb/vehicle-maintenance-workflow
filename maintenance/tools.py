@@ -874,8 +874,21 @@ def search_vehicle(query: str) -> str:
     for v in found:
         stage = workflow.current_stage(v["plate"])
         unit_name = v.get("unit_name") or "ثبت نشده"
+        # وضعیت آخرین ارزیابی + آخرین مرحله چرخه تا کاربر هم وضعیت
+        # عملیاتی/آمادگی را ببیند هم ویزارد چرخه زیر پیام بیاید
+        # (فرانت‌اند از «آخرین مرحله چرخه» مرحله ویزارد را می‌خواند).
+        latest_eval = store.latest_evaluation_for_plate(v["plate"])
+        if latest_eval is not None:
+            status_line = (f"  وضعیت ارزیابی {latest_eval['tracking']}: "
+                           f"{latest_eval['status']} · آمادگی: {latest_eval['readiness']}٪\n")
+        else:
+            status_line = "  وضعیت ارزیابی: هنوز ارزیابی ثبت نشده است\n"
+        cycle = workflow.last_completed_stage(v["plate"])
+        cycle_name = workflow.CYCLE_STAGE_NAMES[cycle] if cycle >= 0 else "ثبت تجهیز"
         lines.append(
             f"- {v['tracking']} | پلاک: {v['plate']} | {v['name']} | یگان: {unit_name}\n"
+            f"{status_line}"
+            f"  آخرین مرحله چرخه: {cycle_name}\n"
             f"  مرحله فعلی: {stage['stage_name']} — {stage['next_step']}"
         )
     if truncated:

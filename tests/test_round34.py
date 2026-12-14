@@ -44,11 +44,12 @@ SLOW_SPEC = {
 # تکه همبسته‌ای که بازنویسی R2 حذفش می‌کند — با \s+ تا جای خط/فاصله فرقی نکند.
 _CORRELATED = re.compile(
     r"LEFT JOIN evaluations ev ON ev\.rowid = \(\s*"
-    r"SELECT MAX\(rowid\) FROM evaluations WHERE plate = e\.plate\)",
+    r"SELECT MAX\(rowid\) FROM evaluations\s*"
+    r"WHERE equipment_id = e\.tracking\)",
     re.DOTALL)
 _R2_JOINS = (
-    "LEFT JOIN (SELECT plate, MAX(rowid) AS rid FROM evaluations "
-    "GROUP BY plate) latest ON latest.plate = e.plate\n"
+    "LEFT JOIN (SELECT equipment_id, MAX(rowid) AS rid FROM evaluations "
+    "GROUP BY equipment_id) latest ON latest.equipment_id = e.tracking\n"
     "            LEFT JOIN evaluations ev ON ev.rowid = latest.rid")
 
 
@@ -73,22 +74,22 @@ def _seed_slow_case(conn):
             " VALUES (?, ?, ?, 'سواری', '01')",
             (f"EQ-{i:03d}", plate, f"خودرو {i}"))
         conn.execute(
-            "INSERT INTO evaluations (tracking, plate, date, readiness,"
-            " status, summary) VALUES (?, ?, '1405/09/01', 40,"
+            "INSERT INTO evaluations (tracking, equipment_id, date, readiness,"
+            " status, summary) VALUES (?, (SELECT tracking FROM equipment WHERE plate=?), '1405/09/01', 40,"
             " 'غیر عملیاتی', '')",
             (f"EV-{i:03d}A", plate))
         readiness = 95 if i % 2 == 1 else 60
         status = "عملیاتی مشروط" if i % 2 == 1 else "عملیاتی"
         conn.execute(
-            "INSERT INTO evaluations (tracking, plate, date, readiness,"
-            " status, summary) VALUES (?, ?, '1405/09/02', ?, ?, '')",
+            "INSERT INTO evaluations (tracking, equipment_id, date, readiness,"
+            " status, summary) VALUES (?, (SELECT tracking FROM equipment WHERE plate=?), '1405/09/02', ?, ?, '')",
             (f"EV-{i:03d}B", plate, readiness, status))
         conn.execute(
-            "INSERT INTO faults (tracking, evaluation_id, plate, description,"
+            "INSERT INTO faults (tracking, evaluation_id, description,"
             " subsystem, status, severity, impact)"
-            " VALUES (?, ?, ?, 'خرابی تست', 'موتور', 'باز',"
+            " VALUES (?, ?, 'خرابی تست', 'موتور', 'باز',"
             " 'عملیاتی مشروط', 5)",
-            (f"FLT-{i:03d}", f"EV-{i:03d}B", plate))
+            (f"FLT-{i:03d}", f"EV-{i:03d}B"))
 
 
 def _all_rows(spec):

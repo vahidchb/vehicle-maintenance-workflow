@@ -114,12 +114,12 @@ class RecordsPagingTest(unittest.TestCase):
         """ماژول‌های غیر تجهیز هم صفحه‌ای برمی‌گردند (۱۲ خرابی، صفحه ۵تایی)."""
         with db.connect() as conn:
             conn.execute(
-                "INSERT INTO evaluations (tracking, plate, subsystem, summary)"
-                " VALUES ('EV-T1', '11ب001-11', 'موتور', 'تست')")
+                "INSERT INTO evaluations (tracking, equipment_id, subsystem, summary)"
+                " VALUES ('EV-T1', (SELECT tracking FROM equipment WHERE plate='11ب001-11'), 'موتور', 'تست')")
             for i in range(1, 13):
                 conn.execute(
-                    "INSERT INTO faults (tracking, evaluation_id, plate, description)"
-                    " VALUES (?, 'EV-T1', '11ب001-11', ?)",
+                    "INSERT INTO faults (tracking, evaluation_id, description)"
+                    " VALUES (?, 'EV-T1', ?)",
                     (f"FLT-T{i:02d}", f"خرابی {i}"))
             conn.commit()
         p1 = self._get("/api/records/faults?page=1&page_size=5").json()
@@ -135,23 +135,23 @@ class RecordsPagingTest(unittest.TestCase):
         برای پلاک B فقط یک ارزیابی — برای تست history."""
         with db.connect() as conn:
             conn.execute(
-                "INSERT INTO evaluations (tracking, plate, subsystem, summary, readiness, status)"
-                " VALUES ('EV-A1', '11ب001-11', 'موتور', 'اول', 80, 'عملیاتی مشروط')")
+                "INSERT INTO evaluations (tracking, equipment_id, subsystem, summary, readiness, status)"
+                " VALUES ('EV-A1', (SELECT tracking FROM equipment WHERE plate='11ب001-11'), 'موتور', 'اول', 80, 'عملیاتی مشروط')")
             conn.execute(
-                "INSERT INTO evaluations (tracking, plate, subsystem, summary, readiness, status)"
-                " VALUES ('EV-A2', '11ب001-11', 'موتور', 'دوم', 55, 'عملیاتی مشروط')")
+                "INSERT INTO evaluations (tracking, equipment_id, subsystem, summary, readiness, status)"
+                " VALUES ('EV-A2', (SELECT tracking FROM equipment WHERE plate='11ب001-11'), 'موتور', 'دوم', 55, 'عملیاتی مشروط')")
             conn.execute(
-                "INSERT INTO faults (tracking, evaluation_id, plate, description)"
-                " VALUES ('FLT-A1', 'EV-A2', '11ب001-11', 'خرابی موتور')")
+                "INSERT INTO faults (tracking, evaluation_id, description)"
+                " VALUES ('FLT-A1', 'EV-A2', 'خرابی موتور')")
             conn.execute(
-                "INSERT INTO repair_requests (tracking, evaluation_id, plate, description, status)"
-                " VALUES ('REQ-A1', 'EV-A2', '11ب001-11', 'تعمیر موتور', 'تایید شده')")
+                "INSERT INTO repair_requests (tracking, evaluation_id, description, status)"
+                " VALUES ('REQ-A1', 'EV-A2', 'تعمیر موتور', 'تایید شده')")
             conn.execute(
-                "INSERT INTO work_orders (tracking, request_id, plate, shop, parts, status)"
-                " VALUES ('WO-A1', 'REQ-A1', '11ب001-11', 'تعمیرگاه تست', '[]', 'باز')")
+                "INSERT INTO work_orders (tracking, request_id, shop, parts, status)"
+                " VALUES ('WO-A1', 'REQ-A1', 'تعمیرگاه تست', '[]', 'باز')")
             conn.execute(
-                "INSERT INTO evaluations (tracking, plate, subsystem, summary)"
-                " VALUES ('EV-B1', '11ب002-11', 'چرخ', 'فقط ارزیابی')")
+                "INSERT INTO evaluations (tracking, equipment_id, subsystem, summary)"
+                " VALUES ('EV-B1', (SELECT tracking FROM equipment WHERE plate='11ب002-11'), 'چرخ', 'فقط ارزیابی')")
             conn.commit()
 
     def test_06_history_only_that_plate(self):
@@ -209,17 +209,17 @@ class RecordsPagingTest(unittest.TestCase):
         self._seed_history()
         with db.connect() as conn:
             conn.execute(
-                "INSERT INTO repair_requests (tracking, evaluation_id, plate, description, status)"
-                " VALUES ('REQ-A2', 'EV-A2', '11ب001-11', 'در انتظار تایید', 'در انتظار تایید')")
+                "INSERT INTO repair_requests (tracking, evaluation_id, description, status)"
+                " VALUES ('REQ-A2', 'EV-A2', 'در انتظار تایید', 'در انتظار تایید')")
             conn.execute(
-                "INSERT INTO repair_requests (tracking, evaluation_id, plate, description, status)"
-                " VALUES ('REQ-A3', 'EV-A2', '11ب001-11', 'رد شده', 'رد شده')")
+                "INSERT INTO repair_requests (tracking, evaluation_id, description, status)"
+                " VALUES ('REQ-A3', 'EV-A2', 'رد شده', 'رد شده')")
             conn.execute(
-                "INSERT INTO work_orders (tracking, request_id, plate, shop, parts, status)"
-                " VALUES ('WO-A2', 'REQ-A1', '11ب001-11', 'تعمیرگاه تست', '[]', 'بسته شده')")
+                "INSERT INTO work_orders (tracking, request_id, shop, parts, status)"
+                " VALUES ('WO-A2', 'REQ-A1', 'تعمیرگاه تست', '[]', 'بسته شده')")
             conn.execute(
-                "INSERT INTO work_orders (tracking, request_id, plate, shop, parts, status)"
-                " VALUES ('WO-A3', 'REQ-A1', '11ب001-11', 'تعمیرگاه تست', '[]', 'لغو شده')")
+                "INSERT INTO work_orders (tracking, request_id, shop, parts, status)"
+                " VALUES ('WO-A3', 'REQ-A1', 'تعمیرگاه تست', '[]', 'لغو شده')")
             conn.commit()
         body = self._get("/api/records/equipment?page=1").json()
         by_plate = {r["plate"]: r for r in body["records"]}

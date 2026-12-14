@@ -92,9 +92,9 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 فیلد دارند (پلاک، زیرمجموعه و...) را در extra نگذار.
 
 گزارش‌گیری و لیست: هر وقت کاربر لیست/فهرست/گرید چیزی را خواست — «لیست بده»، «لیست کن»، «بده»، «بیار» (مثلا لیست تجهیزات، خرابی‌ها را بیاور) — build_report را صدا بزن (نما و فیلدها و عملگرها در توضیح ابزار است). build_report فقط یک خط می‌دهد (نام لیست + تعداد واقعی ردیف)؛ لیست کامل فقط در PDF است و دکمه «دانلود PDF گزارش» زیر پیام می‌آید. هیچ ردیفی در چت نشان نده — حتی «لیست را نشان بده» هم یعنی PDF، نه چت. «گزارشش کن» / «دانلود کن» / «پی‌دی‌افش کن» یعنی دوباره build_report (یا run_report) را صدا بزن تا دکمه زیر همین پیام هم بیاید؛ فقط به پیام قبلی ارجاع نده. دکمه دانلود را فقط وقتی در متن نام ببر که همین دور ابزار گزارش را صدا زده‌ای؛ اگر نزدی، دکمه‌ای نیست — از کاربر بخواه گزارش را دوباره بخواهد («گزارشش کن») تا دکمه زیر همان پیام بیاید. برای لیست از ابزارهای جستجو استفاده نکن؛ جستجو فقط برای پیدا کردن یک خودرو/درخواست/ارزیابی مشخص است. «بگو» یعنی جواب در چت: «سوابق پلاک ۱۲۳ را بگو» را با run_report یا جستجو جواب بده و ردیف‌ها در چت می‌مانند. یک خودرو، یک حکم کار، یک عدد، یا آمار و تجمیع (تعداد، میانگین، آمادگی ٪) هم در چت جواب داده می‌شوند؛ فقط لیست چندردیفه PDF است. وقتی گزارش یا آمار کلی خواست (بدون فیلتر خاص)، run_report را صدا بزن؛ اول گزارش آماده را امتحان کن (نام‌ها در توضیح ابزار است). فقط وقتی هیچ‌کدام جواب نداد، با sql یک کوئری SELECT بنویس (فقط خواندنی؛ INSERT و UPDATE و DELETE ممنوع است). جدول‌ها:
-equipment(plate, name, kind, unit_code, date) | evaluations(plate, subsystem, note, date, created_by, summary, readiness, status) | faults(evaluation_id, plate, description, subsystem, status, severity, impact, bank_id)
-repair_requests(evaluation_id, fault_id, plate, status, date) | request_faults(request_id, fault_id)
-work_orders(request_id, plate, shop, garage_id, status, date, end_date) | work_order_mechanics(work_order_id, personnel_code, hours_normal, hours_overtime) | work_order_parts(work_order_id, part_name, quantity, unit_price)
+equipment(tracking, plate, name, kind, unit_code, date) | evaluations(equipment_id, subsystem, note, date, created_by, summary, readiness, status) | faults(evaluation_id, description, subsystem, status, severity, impact, bank_id)
+repair_requests(evaluation_id, fault_id, status, date) | request_faults(request_id, fault_id)
+work_orders(request_id, shop, garage_id, status, date, end_date) — پلاک فقط در equipment است؛ با JOIN از equipment_id/زنجیره به آن برس. work_order_mechanics(work_order_id, personnel_code, hours_normal, hours_overtime) | work_order_parts(work_order_id, part_name, quantity, unit_price)
 fault_bank(vehicle_name, subsystem, title) | units(code, name) | garages(name, city, province, unit_code, manager_name, manager_phone) | personnel(code, national_id, first_name, last_name, phone, unit_code, role, specialty, hourly_rate, overtime_rate, start_date, active)
 هر جدول extra_data (JSON) دارد؛ با json_extract(extra_data, '$.کلید') خوانده می‌شود.
 """
@@ -550,7 +550,12 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
         store.rows_after("evaluations", max_evaluation_rowid))
     _refresh_active_plate(active_plate)
 
-    parts = [result for result in all_results if result]
+    # نتیجه جستجوی داخلی بانک خرابی برای مدل است، نه کاربر: ردیف‌های
+    # خودروهای دیگر نباید در جواب چت دیده شوند (وحید ۲۰۲۶-۱۲-۱۴).
+    # مدل در متن نهایی خودش خلاصه می‌کند؛ پیام ردشدن ابزار می‌ماند.
+    parts = [result for call, result, is_blocked in all_calls
+             if result and (is_blocked
+                            or call.function.name != "search_fault_bank")]
     if final_text:
         parts.append(final_text)
     if llm_error_note:

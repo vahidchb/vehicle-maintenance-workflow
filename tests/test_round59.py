@@ -137,15 +137,11 @@ class Round59Test(unittest.TestCase):
         with TestClient(api_module.app) as client:
             req_id = self.test_repair_request_confirmation_flow()
 
-            # حکم کار روی درخواستِ تاییدنشده رد می‌شود و قدم بعدی گفته می‌شود
-            res = self._post(client, "work-order", {
-                "request_id": req_id, "garage": "تعمیرگاه مرکزی",
-            })
-            self.assertFalse(res.json()["ok"])
-            self.assertIn("تایید نشده است", res.json()["message"])
-
+            # تایید مودال درخواست را ثبت و تایید کرده؛ تایید دوباره لازم
+            # نیست و حکم کار مستقیم ثبت می‌شود (راوند ۵۲)
             res = self._post(client, "approve-request", {"request_id": req_id})
-            self.assertTrue(res.json()["ok"], res.text)
+            self.assertFalse(res.json()["ok"])
+            self.assertIn("قبلاً تایید شده", res.json()["message"])
 
             res = self._post(client, "work-order", {
                 "request_id": req_id, "garage": "تعمیرگاه مرکزی",

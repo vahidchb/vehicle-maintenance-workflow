@@ -57,19 +57,30 @@ def _load_open_items(raw) -> list[dict]:
 
 
 def load_vehicle_context(plate: str) -> dict | None:
-    """ردیف کانتکس یک پلاک را بخوان؛ اگر نبود None برگردان."""
-    plate = (plate or "").strip()
-    if not plate:
+    """ردیف کانتکس یک پلاک را بخوان؛ اگر نبود None برگردان.
+
+    راوند ۵۱: ردیف با equipment_id کلید خورده؛ پلاک دم در به تجهیز
+    resolve و موقع خواندن با JOIN برگردانده می‌شود (DTO مثل قبل).
+    """
+    vehicle = store.get_vehicle(plate)
+    if vehicle is None:
         return None
     with db.connect() as conn:
         row = conn.execute(
-            "SELECT plate, stage, summary, open_items, prompt_override, updated_at"
-            " FROM vehicle_context WHERE plate = ?",
-            (plate,),
+            "SELECT vc.equipment_id AS equipment_id, e.plate AS plate,"
+            " vc.stage AS stage, vc.summary AS summary,"
+            " vc.open_items AS open_items,"
+            " vc.prompt_override AS prompt_override,"
+            " vc.updated_at AS updated_at"
+            " FROM vehicle_context vc"
+            " JOIN equipment e ON e.tracking = vc.equipment_id"
+            " WHERE vc.equipment_id = ?",
+            (vehicle["tracking"],),
         ).fetchone()
     if row is None:
         return None
     return {
+        "equipment_id": row["equipment_id"],
         "plate": row["plate"],
         "stage": row["stage"] or "",
         "summary": row["summary"] or "",
@@ -83,7 +94,8 @@ def _open_items_for_plate(plate: str) -> list[dict]:
     """چیزهای «باز» یک خودرو را از روی رکوردهای زنده حساب کن.
 
     - خرابی بدون درخواست و بدون تاییدیه در انتظار → باز است.
-    - درخواست با وضعیت «در انتظار تایید» → باز است.
+    - درخواست «در انتظار تایید» (قدیمی) یا «تایید شده» بدون حکم کار
+      → باز است (تایید مودال درخواست را تایید می‌کند؛ قدم بعدی حکم کار).
     - تاییدیه در انتظار (مودال تایید باز است) → باز است.
     ترتیب: اول خرابی‌ها، بعد درخواست‌ها، بعد تاییدیه‌ها.
 
@@ -117,6 +129,15 @@ def _open_items_for_plate(plate: str) -> list[dict]:
                 "tracking": request["tracking"],
                 "text": "در انتظار تایید است",
             })
+        elif request["status"] == "تایید شده":
+            orders = [w for w in store.work_orders_for_request(request["tracking"])
+                      if w.get("status") != "لغو شده"]
+            if not orders:
+                items.append({
+                    "kind": "request",
+                    "tracking": request["tracking"],
+                    "text": "تایید شده؛ در انتظار حکم کار است",
+                })
     for confirmation in pending:
         label = confirmation["fault"] or confirmation["description"] or "خرابی"
         items.append({
@@ -177,9 +198,11 @@ def refresh_vehicle_context(plate: str) -> dict | None:
     vehicle = store.get_vehicle(plate)
     if vehicle is None:
         return None
+    plate = vehicle["plate"]
     stage_info = workflow.current_stage(plate)
     existing = load_vehicle_context(plate)
     row = {
+        "equipment_id": vehicle["tracking"],
         "plate": plate,
         "stage": stage_info["stage_name"],
         "summary": _summary_for_plate(plate, vehicle),
@@ -191,10 +214,10 @@ def refresh_vehicle_context(plate: str) -> dict | None:
         with db.connect() as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO vehicle_context"
-                " (plate, stage, summary, open_items, prompt_override, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
+                " (equipment_id, stage, summary, open_items,"
+                "  prompt_override, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
                 (
-                    row["plate"],
+                    row["equipment_id"],
                     row["stage"],
                     row["summary"],
                     json.dumps(row["open_items"], ensure_ascii=False),
@@ -211,19 +234,19 @@ def set_prompt_override(plate: str, text: str) -> bool:
     اول refresh می‌کند تا ردیف باشد، بعد فقط همین ستون را عوض می‌کند.
     اگر خودرو ثبت نشده باشد، False برمی‌گرداند.
     """
-    plate = (plate or "").strip()
-    if store.get_vehicle(plate) is None:
+    vehicle = store.get_vehicle(plate)
+    if vehicle is None:
         return False
-    refresh_vehicle_context(plate)
+    refresh_vehicle_context(vehicle["plate"])
     with db.lock:
         with db.connect() as conn:
             conn.execute(
                 "UPDATE vehicle_context SET prompt_override = ?, updated_at = ?"
-                " WHERE plate = ?",
+                " WHERE equipment_id = ?",
                 (
                     (text or "").strip(),
                     datetime.now(timezone.utc).isoformat(),
-                    plate,
+                    vehicle["tracking"],
                 ),
             )
     return True

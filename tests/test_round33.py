@@ -49,21 +49,21 @@ def _seed_many_faults(conn, count: int) -> None:
         "INSERT INTO equipment (tracking, plate, name, kind, unit_code)"
         " VALUES ('EQ-1', '123', 'سمند LX', 'سواری', '01')")
     conn.execute(
-        "INSERT INTO evaluations (tracking, plate, date, readiness, status, summary)"
-        " VALUES ('EV-1', '123', '1405/09/01', 29, 'غیر عملیاتی', '')")
+        "INSERT INTO evaluations (tracking, equipment_id, date, readiness, status, summary)"
+        " VALUES ('EV-1', (SELECT tracking FROM equipment WHERE plate='123'), '1405/09/01', 29, 'غیر عملیاتی', '')")
     for i in range(1, count + 1):
         conn.execute(
-            "INSERT INTO faults (tracking, evaluation_id, plate, description,"
+            "INSERT INTO faults (tracking, evaluation_id, description,"
             " subsystem, status, severity, impact)"
-            " VALUES (?, 'EV-1', '123', ?, 'موتور', 'باز', 'غیر عملیاتی', 10)",
+            " VALUES (?, 'EV-1', ?, 'موتور', 'باز', 'غیر عملیاتی', 10)",
             (f"FLT-{i:03d}", f"خرابی {i}"))
 
 
 def _seed_work_order(conn) -> None:
     """یک حکم کار بسته‌شده با قطعه و دستمزد — جمع هزینه ۱٬۸۶۰٬۰۰۰."""
     conn.execute(
-        "INSERT INTO evaluations (tracking, plate, date, readiness, status,"
-        " summary) VALUES ('EV-2', '789', '1405/09/02', 29, 'غیر عملیاتی', '')")
+        "INSERT INTO evaluations (tracking, equipment_id, date, readiness, status,"
+        " summary) VALUES ('EV-2', (SELECT tracking FROM equipment WHERE plate='789'), '1405/09/02', 29, 'غیر عملیاتی', '')")
     conn.execute(
         "INSERT INTO garages (tracking, name, city, province, unit_code)"
         " VALUES ('GRG-1', 'شهید همت', 'مشهد', 'خراسان رضوی', '01')")
@@ -72,13 +72,13 @@ def _seed_work_order(conn) -> None:
         " overtime_rate, active)"
         " VALUES ('PER-2', 'حسن', 'محمدی', 180000, 270000, 1)")
     conn.execute(
-        "INSERT INTO repair_requests (tracking, evaluation_id, plate,"
+        "INSERT INTO repair_requests (tracking, evaluation_id,"
         " description, status, date)"
-        " VALUES ('REQ-1', 'EV-2', '789', '', 'تایید شده', '1405/09/03')")
+        " VALUES ('REQ-1', 'EV-2', '', 'تایید شده', '1405/09/03')")
     conn.execute(
-        "INSERT INTO work_orders (tracking, request_id, plate, shop, parts,"
+        "INSERT INTO work_orders (tracking, request_id, shop, parts,"
         " status, garage_id, date, end_date)"
-        " VALUES ('WO-1', 'REQ-1', '789', '', '', 'بسته شده', 'GRG-1',"
+        " VALUES ('WO-1', 'REQ-1', '', '', 'بسته شده', 'GRG-1',"
         " '1405/09/04', '1405/09/06')")
     conn.execute(
         "INSERT INTO work_order_parts (work_order_id, part_name, quantity,"
@@ -252,9 +252,9 @@ class Round33Test(unittest.TestCase):
         with db.connect() as conn:
             _seed_many_faults(conn, 60)
             conn.execute(
-                "INSERT INTO repair_requests (tracking, evaluation_id, plate,"
+                "INSERT INTO repair_requests (tracking, evaluation_id,"
                 " description, status, date)"
-                " VALUES ('REQ-9', 'EV-1', '123', '', 'در انتظار تایید',"
+                " VALUES ('REQ-9', 'EV-1', '', 'در انتظار تایید',"
                 " '1405/09/03')")
         text = tools.run_report(report="faults_by_vehicle")
         self.assertEqual(text, "خرابی‌ها — 60 ردیف")
@@ -282,9 +282,9 @@ class Round33Test(unittest.TestCase):
         with db.connect() as conn:
             _seed_many_faults(conn, 60)
             conn.execute(
-                "INSERT INTO repair_requests (tracking, evaluation_id, plate,"
+                "INSERT INTO repair_requests (tracking, evaluation_id,"
                 " description, status, date)"
-                " VALUES ('REQ-9', 'EV-1', '123', '', 'در انتظار تایید',"
+                " VALUES ('REQ-9', 'EV-1', '', 'در انتظار تایید',"
                 " '1405/09/03')")
         fake = _fake_response(_fake_message(
             tool_calls=[_fake_tool_call(

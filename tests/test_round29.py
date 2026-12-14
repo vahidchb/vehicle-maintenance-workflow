@@ -344,7 +344,7 @@ class ChatPathAuditTest(unittest.TestCase):
         pending = workflow.register_repair_request_step(self.ev, [flt1])
         req = workflow.confirm_repair_request_step(
             pending["confirmation_id"], True)["tracking"]
-        workflow.approve_request_step(req)
+        # تایید مودال درخواست را ثبت و تایید کرده است (راوند ۵۲)
         wo = workflow.register_work_order_step(req, "شهید همت")["tracking"]
         # ارزیابی تازه بدون خرابی تا مرحله «حکم کار» شود (تا وقتی خرابی
         # بدون درخواست روی آخرین ارزیابی هست، مرحله «ثبت خرابی» است و

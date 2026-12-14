@@ -53,10 +53,8 @@ class Round20Test(unittest.TestCase):
         return confirmed["tracking"]
 
     def _make_approved_request(self, ev):
-        req = self._make_request(ev)
-        approved = workflow.approve_request_step(req)
-        self.assertTrue(approved["ok"])
-        return req
+        # تایید مودال درخواست را ثبت و تایید می‌کند (راوند ۵۲)
+        return self._make_request(ev)
 
     def _make_work_order(self, req):
         order = workflow.register_work_order_step(req, garage="شهید همت")
@@ -227,7 +225,7 @@ class Round20Test(unittest.TestCase):
         workflow.register_fault_step(new_ev, "خرابی سیلندر", "موتور",
                                      severity="عملیاتی مشروط", impact=20)
         new_req = self._make_request(new_ev)
-        workflow.approve_request_step(new_req)
+        # تایید مودال کافی است (راوند ۵۲)
         wo = self._make_work_order(new_req)
         closed = workflow.complete_work_order_step(wo)
         self.assertTrue(closed["ok"])
@@ -240,7 +238,9 @@ class Round20Test(unittest.TestCase):
     def test_pending_approvals_excludes_rejected(self):
         """گزارش درخواست‌های در انتظار تایید، درخواست ردشده را نشان نمی‌دهد."""
         ev = self._make_evaluation()
-        req = self._make_request(ev)
+        # درخواست قدیمی در انتظار تایید (تایید مودال از راوند ۵۲ مستقیم
+        # تایید می‌کند؛ این وضعیت فقط برای داده‌های قدیمی می‌ماند)
+        req = store.add_repair_request(ev, description="خرابی سیلندر")["tracking"]
         before = reports.run_report("pending_approvals")
         self.assertEqual(before["total"], 1)
         workflow.reject_request_step(req)

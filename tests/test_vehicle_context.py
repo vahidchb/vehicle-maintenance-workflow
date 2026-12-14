@@ -34,7 +34,7 @@ class VehicleContextTest(unittest.TestCase):
         self.assertTrue(seed_demo_data())
         row = vehicle_context.refresh_vehicle_context("123")
         self.assertIsNotNone(row)
-        self.assertEqual(row["stage"], "ثبت درخواست تعمیراتی")
+        self.assertEqual(row["stage"], "تایید درخواست")
         self.assertIn("سمند LX", row["summary"])
         kinds = {(i["kind"], i["tracking"]) for i in row["open_items"]}
         # خرابی سیلندر بدون درخواست + درخواست در انتظار تایید
@@ -48,7 +48,7 @@ class VehicleContextTest(unittest.TestCase):
         block = vehicle_context.build_vehicle_block("123")
         self.assertIn("123", block)
         self.assertIn("سمند LX", block)
-        self.assertIn("ثبت درخواست تعمیراتی", block)
+        self.assertIn("تایید درخواست", block)
         self.assertIn("REQ-001", block)
         self.assertLess(len(block), 600, "بلوک باید کوتاه بماند")
 
@@ -70,10 +70,10 @@ class VehicleContextTest(unittest.TestCase):
         self.assertIn("پژو", prompt)
 
     def test_refresh_after_approve_and_work_order_changes_stage(self):
-        """تایید درخواست و ثبت حکم کار، مرحله جدول را عوض می‌کنند."""
+        """ثبت حکم کار روی درخواست تاییدشده، مرحله جدول را عوض می‌کند."""
         seed_demo_data()
         vehicle_context.refresh_vehicle_context("123")
-        self.assertTrue(workflow.approve_request_step("REQ-001")["ok"])
+        # درخواست سمند با تایید مودال از قبل تایید شده است (راوند ۵۲)
         row = vehicle_context.refresh_vehicle_context("123")
         self.assertEqual(row["stage"], "تایید درخواست")
         self.assertTrue(workflow.register_work_order_step(
