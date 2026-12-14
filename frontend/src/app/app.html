@@ -294,6 +294,9 @@
           @for (msg of messages(); track $index) {
             <div class="message" [class.user]="msg.role === 'user'" [class.bot]="msg.role === 'bot'">
               <p>{{ msg.text }}</p>
+              @if (msg.role === 'bot' && wizardStage(msg.text) >= 0) {
+                <app-workflow-wizard [stage]="wizardStage(msg.text)" />
+              }
               @if (msg.usedTool) {
                 <span class="tool">🔧 از ابزار workflow استفاده شد</span>
               }
@@ -375,6 +378,9 @@
           @for (msg of articleMessages(); track $index) {
             <div class="message" [class.user]="msg.role === 'user'" [class.bot]="msg.role === 'bot'">
               <p>{{ msg.text }}</p>
+              @if (msg.role === 'bot' && wizardStage(msg.text) >= 0) {
+                <app-workflow-wizard [stage]="wizardStage(msg.text)" />
+              }
               @if (msg.usedTool) {
                 <span class="tool">🔧 از ابزار سرچ مقاله استفاده شد</span>
               }

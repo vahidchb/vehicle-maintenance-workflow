@@ -5,6 +5,7 @@ import { CarViewerComponent } from './car-viewer';
 import { FormsComponent } from './forms/forms';
 import { LoginComponent } from './login/login';
 import { SplashComponent } from './splash/splash';
+import { WorkflowWizardComponent } from './workflow-wizard';
 
 // هر صفحه گاراژ چند کارت نشان می‌دهد — فقط همین صفحه از سرور می‌آید
 // (راوند ۲۴: پیجینگ سمت سرور)؛ با زیاد شدن خودروها لود صفحه سبک می‌ماند.
@@ -212,7 +213,7 @@ const TURNTABLE_IMAGES: string[] = [
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, CarViewerComponent, FormsComponent, SplashComponent, LoginComponent],
+  imports: [FormsModule, CarViewerComponent, FormsComponent, SplashComponent, LoginComponent, WorkflowWizardComponent],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -1071,6 +1072,26 @@ export class App {
     } else {
       this.messages.update((list) => [...list, { role: 'bot', text, ts: nowIso() }]);
     }
+  }
+
+  // مرحله ویزارد چرخه برای یک پیام چت‌بات: اگر در پیام ثبتی انجام شده
+  // باشد (تجهیز/ارزیابی/خرابی/درخواست/حکم کار) شماره آخرین مرحله
+  // ثبت‌شده برمی‌گردد تا ویزارد زیر پیام نشان داده شود؛ وگرنه ۱-.
+  // تشخیص از متن نتیجه ابزار است که بک‌اند در جواب می‌گذارد
+  // («ارزیابی ثبت شد. شماره رهگیری: EV-...»).
+  wizardStage(text: string): number {
+    const patterns = [
+      /تجهیز ثبت شد\. شماره رهگیری: EQ-/,
+      /ارزیابی ثبت شد\. شماره رهگیری: EV-/,
+      /خرابی ثبت شد\. شماره رهگیری: FLT-/,
+      /درخواست تعمیراتی ثبت شد\. شماره رهگیری: REQ-/,
+      /حکم کار ثبت شد\. شماره رهگیری: WO-/,
+    ];
+    let stage = -1;
+    patterns.forEach((p, i) => {
+      if (p.test(text)) stage = i;
+    });
+    return stage;
   }
 
   // ساعت ثبت پیام — اگر مال امروز است فقط ساعت با ثانیه (۱۴:۳۲:۰۵)، وگرنه روز/ماه + ساعت با ثانیه
