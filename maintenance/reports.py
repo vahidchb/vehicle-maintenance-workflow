@@ -297,6 +297,7 @@ def _work_order_cost(conn, params: dict) -> dict:
     rows: list[dict] = []
     for part in cost["parts"]:
         rows.append({
+            "شناسه": f"PART-{part['id']}",
             "نوع": "قطعه",
             "شرح": part["part_name"],
             "مقدار": f"{part['quantity']:g} × {part['unit_price']:,.0f}",
@@ -305,12 +306,13 @@ def _work_order_cost(conn, params: dict) -> dict:
     for mechanic in cost["mechanics"]:
         name = f"{mechanic.get('first_name') or ''} {mechanic.get('last_name') or ''}".strip()
         rows.append({
+            "شناسه": mechanic["personnel_code"],
             "نوع": "دستمزد",
             "شرح": name or mechanic["personnel_code"],
             "مقدار": f"{mechanic['hours_normal']:g} ساعت عادی + {mechanic['hours_overtime']:g} اضافه‌کاری",
             "هزینه": mechanic["cost"],
         })
-    rows.append({"نوع": "مجموع", "شرح": "قطعات + دستمزد", "مقدار": "", "هزینه": cost["total"]})
+    rows.append({"شناسه": "", "نوع": "مجموع", "شرح": "قطعات + دستمزد", "مقدار": "", "هزینه": cost["total"]})
     return _result(f"هزینه حکم کار {work_order_id}", rows, len(rows), False)
 
 

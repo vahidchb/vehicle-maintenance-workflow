@@ -2347,11 +2347,21 @@ def remove_work_order_mechanic(work_order_id: str, personnel_code: str) -> bool:
 
 
 def remove_work_order_part(work_order_id: str, part_name: str) -> int:
-    """ردیف(های) قطعه با این نام را از حکم کار حذف کن؛ تعداد را برگردان."""
+    """ردیف قطعه را از حکم کار حذف کن؛ با شناسه PART-<id> یا نام.
+
+    شناسه دقیقاً همان یک ردیف را حذف می‌کند (وحید ۲۰۲۶-۱۲-۱۴: هر
+    رکورد شناسه دارد تا کاربر مشخص کند کدام پاک شود).
+    """
+    text = (part_name or "").strip()
     with db.lock, db.connect() as conn:
-        cur = conn.execute(
-            "DELETE FROM work_order_parts WHERE work_order_id = ? AND part_name = ?",
-            (work_order_id.strip().upper(), (part_name or "").strip()))
+        if text.upper().startswith("PART-") and text[5:].isdigit():
+            cur = conn.execute(
+                "DELETE FROM work_order_parts WHERE work_order_id = ? AND id = ?",
+                (work_order_id.strip().upper(), int(text[5:])))
+        else:
+            cur = conn.execute(
+                "DELETE FROM work_order_parts WHERE work_order_id = ? AND part_name = ?",
+                (work_order_id.strip().upper(), text))
         return cur.rowcount
 
 

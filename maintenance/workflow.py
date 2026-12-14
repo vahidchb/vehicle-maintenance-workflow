@@ -1007,10 +1007,10 @@ def work_order_cost_step(work_order_id: str) -> dict:
     cost = store.work_order_cost(order["tracking"])
     lines = [f"هزینه حکم کار {order['tracking']}:"]
     for part in cost["parts"]:
-        lines.append(f"- قطعه: {part['part_name']} — {part['quantity']:g} × {part['unit_price']:,.0f} = {part['quantity'] * part['unit_price']:,.0f}")
+        lines.append(f"- [PART-{part['id']}] قطعه: {part['part_name']} — {part['quantity']:g} × {part['unit_price']:,.0f} = {part['quantity'] * part['unit_price']:,.0f}")
     for mechanic in cost["mechanics"]:
         name = f"{mechanic.get('first_name') or ''} {mechanic.get('last_name') or ''}".strip()
-        lines.append(f"- تعمیرکار: {name} — {mechanic['hours_normal']:g} ساعت عادی + {mechanic['hours_overtime']:g} اضافه‌کاری = {mechanic['cost']:,.0f}")
+        lines.append(f"- [{mechanic['personnel_code']}] تعمیرکار: {name} — {mechanic['hours_normal']:g} ساعت عادی + {mechanic['hours_overtime']:g} اضافه‌کاری = {mechanic['cost']:,.0f}")
     lines.append(f"مجموع قطعات: {cost['parts_total']:,.0f} | مجموع دستمزد: {cost['labor_total']:,.0f}")
     lines.append(f"هزینه نهایی: {cost['total']:,.0f}")
     return {"ok": True, "tracking": order["tracking"], "message": "\n".join(lines)}

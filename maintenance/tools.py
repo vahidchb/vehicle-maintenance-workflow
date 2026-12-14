@@ -278,7 +278,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "remove_part_from_work_order",
-            "description": "ردیف یک قطعه را از حکم کار حذف کن (برای ردیف اشتباه).",
+            "description": "ردیف یک قطعه را از حکم کار حذف کن (برای ردیف اشتباه). شناسه ردیف PART-<عدد> دقیقاً همان ردیف را حذف می‌کند؛ نام هم قبول است.",
             "parameters": {
                 "type": "object",
                 "properties": {

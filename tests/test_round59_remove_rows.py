@@ -66,6 +66,19 @@ class Round59RemoveRowsTest(unittest.TestCase):
                 [{"role": "user", "content": text}], active_plate=None))
             self.assertIn("remove_mechanic_from_work_order", names, text)
 
+    def test_part_row_id_deletes_exactly_that_row(self):
+        workflow.add_part_to_work_order_step(self.wo, "فیلتر روغن", 1, 5000)
+        workflow.add_part_to_work_order_step(self.wo, "فیلتر روغن", 2, 6000)
+        parts = store.list_work_order_parts(self.wo)
+        result = workflow.remove_part_from_work_order_step(
+            self.wo, f"PART-{parts[0]['id']}")
+        self.assertTrue(result["ok"], result["message"])
+        remaining = store.list_work_order_parts(self.wo)
+        self.assertEqual([p["id"] for p in remaining], [parts[1]["id"]])
+        cost_message = workflow.work_order_cost_step(self.wo)["message"]
+        self.assertIn(f"[PART-{parts[1]['id']}]", cost_message)
+        self.assertIn(f"[{self.new['code']}]", cost_message)
+
     def test_wo_code_brings_remove_tools(self):
         names = tool_names(select_tools(
             [{"role": "user", "content": "ردیف دستمزد را از WO-001 حذف کن"}],
