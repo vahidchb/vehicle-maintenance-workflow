@@ -471,46 +471,52 @@ tbody tr.selected { background: rgba(37, 99, 235, 0.1); }
 .btn-reject:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); }
 .btn-confirm:disabled, .btn-reject:disabled { opacity: 0.55; cursor: default; }
 
-/* آیکن سه‌بعدی تعمیرات — سه ابزار لوگو (چرخ‌دنده + روغن موتور + آچار)، گوشه پایین-چپ صفحه.
-   فقط CSS: سه لایه SVG با فاصله عمق (translateZ) داخل یک صحنه با perspective،
-   که روی هر سه محور X و Y و Z می‌چرخد؛ بدون هیچ کتابخانه‌ای. */
-.gear-3d {
+/* لوگوی «نت» سه‌بعدی چرخان — همان لوگوی صفحه ورود، گوشه پایین-چپ صفحه.
+   فقط CSS: دو لایه عکس پشت‌به‌پشت با فاصله عمق (translateZ) داخل صحنه
+   perspective که روی هر سه محور X و Y و Z می‌چرخد؛ backface-visibility
+   باعث می‌شود لوگو از هر دو طرف درست دیده شود، نه آینه‌ای. */
+.logo-3d {
   position: fixed; left: 22px; bottom: 22px; z-index: 50;
   width: 96px; height: 96px; pointer-events: none;
   perspective: 700px;
-  animation: gear-float 5s ease-in-out infinite;
+  animation: logo-float 5s ease-in-out infinite;
 }
-.gear-3d-halo {
+.logo-3d-halo {
   position: absolute; inset: -20px; border-radius: 50%;
   background: radial-gradient(circle, rgba(37, 99, 235, 0.45), rgba(56, 189, 248, 0.16) 55%, transparent 70%);
 }
-.gear-3d-scene {
+.logo-3d-scene {
   position: relative; width: 100%; height: 100%;
   transform-style: preserve-3d;
-  animation: gear-spin-3d 16s ease-in-out infinite;
+  animation: logo-spin-3d 16s ease-in-out infinite;
 }
-.gear-3d-layer { position: absolute; inset: 0; }
-.gear-3d-layer svg { width: 100%; height: 100%; display: block; }
-.gear-back { transform: translateZ(-16px); }
-.gear-mid { animation: gear-rotate 24s linear infinite; }
-.gear-front { transform: translateZ(16px); }
-@keyframes gear-spin-3d {
+.logo-3d-layer {
+  position: absolute; inset: 0; backface-visibility: hidden;
+  border-radius: 50%; overflow: hidden;
+  border: 1px solid rgba(125, 211, 252, 0.65);
+  box-shadow: inset 0 0 20px rgba(56, 189, 248, 0.4), inset 0 -10px 22px rgba(2, 8, 23, 0.65), 0 12px 26px rgba(0, 0, 0, 0.5);
+}
+/* برق شیشه‌ای روی لوگو — هایلایت نرم بالای دایره */
+.logo-3d-layer::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(ellipse 72% 46% at 32% 16%, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.1) 52%, transparent 72%);
+}
+.logo-3d-layer img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.logo-front { transform: translateZ(10px); }
+.logo-back { transform: translateZ(-10px) rotateY(180deg); }
+@keyframes logo-spin-3d {
   0%   { transform: rotateX(-18deg) rotateY(0deg)   rotateZ(-12deg); }
   25%  { transform: rotateX(16deg)  rotateY(90deg)  rotateZ(10deg); }
   50%  { transform: rotateX(-14deg) rotateY(180deg) rotateZ(-10deg); }
   75%  { transform: rotateX(18deg)  rotateY(270deg) rotateZ(12deg); }
   100% { transform: rotateX(-18deg) rotateY(360deg) rotateZ(-12deg); }
 }
-@keyframes gear-rotate {
-  from { transform: translateZ(0) rotateZ(0deg); }
-  to   { transform: translateZ(0) rotateZ(360deg); }
-}
-@keyframes gear-float {
+@keyframes logo-float {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-8px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .gear-3d, .gear-3d-scene, .gear-mid { animation: none; }
+  .logo-3d, .logo-3d-scene { animation: none; }
   .turntable-frame, .turntable-img { transition: none; }
 }
 
@@ -530,5 +536,5 @@ tbody tr.selected { background: rgba(37, 99, 235, 0.1); }
   .garage-add { margin: 0 28px 22px; align-self: flex-start; }
   .vehicle-grid { grid-template-columns: 1fr; }
   .modal-actions { flex-direction: column; }
-  .gear-3d { width: 64px; height: 64px; left: 12px; bottom: 12px; }
+  .logo-3d { width: 64px; height: 64px; left: 12px; bottom: 12px; }
 }
