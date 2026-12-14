@@ -264,12 +264,28 @@ def download_report_pdf(spec: ReportSpec):
 
 @app.get("/api/reports/jobs/{job_id}")
 def report_job_status(job_id: str):
-    """وضعیت یک جاب گزارش: preparing/rendering/ready/failed + پیشرفت.
+    """وضعیت یک جاب گزارش: preparing/rendering/ready/failed/cancelled + پیشرفت.
 
     ردیف‌های ساخته‌شده و ثانیه‌های گذشته همین‌جا می‌آید؛ فرانت‌اند هر
     یک ثانیه می‌پرسد تا وقتی ready یا failed شود.
     """
     status = report_jobs.get_job_status(job_id)
+    if status is None:
+        raise HTTPException(status_code=404,
+                            detail="گزارشی با این شناسه نیست.")
+    return status
+
+
+@app.post("/api/reports/jobs/{job_id}/cancel")
+def cancel_report_job(job_id: str):
+    """ساخت یک جاب گزارش را متوقف کن (راوند ۶۷ — دکمه «توقف»).
+
+    جاب در حال ساخت همان لحظه «cancelled» می‌شود، فایل نیمه‌کاره‌اش
+    پاک می‌شود و ورکر در دسته ردیف بعدی کار را رها می‌کند. جاب
+    تمام‌شده (ready/failed) دست نمی‌خورد و وضعیت واقعی خودش
+    برمی‌گردد؛ ناشناخته → 404.
+    """
+    status = report_jobs.cancel_job(job_id)
     if status is None:
         raise HTTPException(status_code=404,
                             detail="گزارشی با این شناسه نیست.")

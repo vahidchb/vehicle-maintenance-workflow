@@ -8,7 +8,7 @@ export interface ReportJob {
   job_id: string;
   // preparing (راوند ۳۷ — به‌جای queued قدیمی): جاب ساخته شده ولی
   // ورکر هنوز استارت نخورده؛ کاربر «در حال آماده‌سازی…» را می‌بیند.
-  status: 'preparing' | 'rendering' | 'ready' | 'failed';
+  status: 'preparing' | 'rendering' | 'ready' | 'failed' | 'cancelled';
   format: 'pdf' | 'csv' | 'xlsx';
   entity: string | null;
   title: string | null;
@@ -224,6 +224,12 @@ export class ApiService {
     return this.http.post<ReportJob>(`${this.base}/reports/xlsx`, spec, {
       observe: 'response',
     });
+  }
+
+  // ساخت یک جاب گزارش را متوقف کن (راوند ۶۷ — دکمه «توقف»):
+  // جاب در حال ساخت cancelled می‌شود و فایل نیمه‌کاره‌اش پاک می‌شود.
+  cancelReportJob(jobId: string): Observable<ReportJob> {
+    return this.http.post<ReportJob>(`${this.base}/reports/jobs/${jobId}/cancel`, {});
   }
 
   // لینک مستقیم فایل PDF تمام‌شده یک جاب (راوند ۳۶) — URL واقعی روی

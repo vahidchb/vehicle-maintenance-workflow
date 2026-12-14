@@ -309,7 +309,12 @@
                   <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReport(msg)">⬇ دانلود PDF گزارش</button>
                 }
                 @if (msg.reportJob && (msg.reportJob.status === 'preparing' || msg.reportJob.status === 'rendering')) {
-                  <div class="report-progress">{{ reportJobProgressText(msg.reportJob) }}</div>
+                  <div class="report-progress">{{ reportJobProgressText(msg.reportJob) }} <button class="report-stop" type="button" (click)="stopReportDownload()">⏹ توقف</button></div>
+                } @else if (isReportActive(msg, 'pdf')) {
+                  <div class="report-progress">در حال ساخت… <button class="report-stop" type="button" (click)="stopReportDownload()">⏹ توقف</button></div>
+                }
+                @if (msg.reportJob?.status === 'cancelled') {
+                  <div class="report-progress">دانلود گزارش متوقف شد.</div>
                 }
                 @if (msg.reportError) {
                   <div class="report-error">⚠ {{ msg.reportError }}</div>
@@ -321,7 +326,12 @@
                   <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReportCsv(msg)">⬇ دانلود CSV</button>
                 }
                 @if (msg.csvJob && (msg.csvJob.status === 'preparing' || msg.csvJob.status === 'rendering')) {
-                  <div class="report-progress">{{ reportJobProgressText(msg.csvJob) }}</div>
+                  <div class="report-progress">{{ reportJobProgressText(msg.csvJob) }} <button class="report-stop" type="button" (click)="stopReportDownload()">⏹ توقف</button></div>
+                } @else if (isReportActive(msg, 'csv')) {
+                  <div class="report-progress">در حال ساخت… <button class="report-stop" type="button" (click)="stopReportDownload()">⏹ توقف</button></div>
+                }
+                @if (msg.csvJob?.status === 'cancelled') {
+                  <div class="report-progress">دانلود گزارش متوقف شد.</div>
                 }
                 @if (msg.csvError) {
                   <div class="report-error">⚠ {{ msg.csvError }}</div>
@@ -333,7 +343,12 @@
                   <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReportXlsx(msg)">⬇ دانلود Excel</button>
                 }
                 @if (msg.xlsxJob && (msg.xlsxJob.status === 'preparing' || msg.xlsxJob.status === 'rendering')) {
-                  <div class="report-progress">{{ reportJobProgressText(msg.xlsxJob) }}</div>
+                  <div class="report-progress">{{ reportJobProgressText(msg.xlsxJob) }} <button class="report-stop" type="button" (click)="stopReportDownload()">⏹ توقف</button></div>
+                } @else if (isReportActive(msg, 'xlsx')) {
+                  <div class="report-progress">در حال ساخت… <button class="report-stop" type="button" (click)="stopReportDownload()">⏹ توقف</button></div>
+                }
+                @if (msg.xlsxJob?.status === 'cancelled') {
+                  <div class="report-progress">دانلود گزارش متوقف شد.</div>
                 }
                 @if (msg.xlsxError) {
                   <div class="report-error">⚠ {{ msg.xlsxError }}</div>
@@ -393,7 +408,12 @@
                   <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReport(msg)">⬇ دانلود PDF گزارش</button>
                 }
                 @if (msg.reportJob && (msg.reportJob.status === 'preparing' || msg.reportJob.status === 'rendering')) {
-                  <div class="report-progress">{{ reportJobProgressText(msg.reportJob) }}</div>
+                  <div class="report-progress">{{ reportJobProgressText(msg.reportJob) }} <button class="report-stop" type="button" (click)="stopReportDownload()">⏹ توقف</button></div>
+                } @else if (isReportActive(msg, 'pdf')) {
+                  <div class="report-progress">در حال ساخت… <button class="report-stop" type="button" (click)="stopReportDownload()">⏹ توقف</button></div>
+                }
+                @if (msg.reportJob?.status === 'cancelled') {
+                  <div class="report-progress">دانلود گزارش متوقف شد.</div>
                 }
                 @if (msg.reportError) {
                   <div class="report-error">⚠ {{ msg.reportError }}</div>
@@ -405,7 +425,12 @@
                   <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReportCsv(msg)">⬇ دانلود CSV</button>
                 }
                 @if (msg.csvJob && (msg.csvJob.status === 'preparing' || msg.csvJob.status === 'rendering')) {
-                  <div class="report-progress">{{ reportJobProgressText(msg.csvJob) }}</div>
+                  <div class="report-progress">{{ reportJobProgressText(msg.csvJob) }} <button class="report-stop" type="button" (click)="stopReportDownload()">⏹ توقف</button></div>
+                } @else if (isReportActive(msg, 'csv')) {
+                  <div class="report-progress">در حال ساخت… <button class="report-stop" type="button" (click)="stopReportDownload()">⏹ توقف</button></div>
+                }
+                @if (msg.csvJob?.status === 'cancelled') {
+                  <div class="report-progress">دانلود گزارش متوقف شد.</div>
                 }
                 @if (msg.csvError) {
                   <div class="report-error">⚠ {{ msg.csvError }}</div>
@@ -417,7 +442,12 @@
                   <button class="report-download" type="button" [disabled]="reportDownloading()" (click)="downloadReportXlsx(msg)">⬇ دانلود Excel</button>
                 }
                 @if (msg.xlsxJob && (msg.xlsxJob.status === 'preparing' || msg.xlsxJob.status === 'rendering')) {
-                  <div class="report-progress">{{ reportJobProgressText(msg.xlsxJob) }}</div>
+                  <div class="report-progress">{{ reportJobProgressText(msg.xlsxJob) }} <button class="report-stop" type="button" (click)="stopReportDownload()">⏹ توقف</button></div>
+                } @else if (isReportActive(msg, 'xlsx')) {
+                  <div class="report-progress">در حال ساخت… <button class="report-stop" type="button" (click)="stopReportDownload()">⏹ توقف</button></div>
+                }
+                @if (msg.xlsxJob?.status === 'cancelled') {
+                  <div class="report-progress">دانلود گزارش متوقف شد.</div>
                 }
                 @if (msg.xlsxError) {
                   <div class="report-error">⚠ {{ msg.xlsxError }}</div>

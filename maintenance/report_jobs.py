@@ -237,6 +237,72 @@ def _public_status(data: dict) -> dict:
     }
 
 
+class ReportCancelled(Exception):
+    """کاربر ساخت گزارش را متوقف کرد (راوند ۶۷ — دکمه «توقف»).
+
+    ورکر در هر دسته ردیف (progress_cb) sidecar را چک می‌کند؛ اگر
+    لغو شده بود این اکسپشن بالا می‌آید، فایل نیمه‌کاره پاک می‌شود و
+    وضعیت جاب «cancelled» می‌ماند — نه «failed».
+    """
+
+
+def _is_cancelled(job_id: str) -> bool:
+    data = _read_sidecar(job_id)
+    return bool(data and (data.get("status") == "cancelled"
+                          or data.get("cancel_requested")))
+
+
+def _check_cancelled(job_id: str) -> None:
+    if _is_cancelled(job_id):
+        raise ReportCancelled(job_id)
+
+
+def _remove_job_files(job_id: str, jobs_dir: Path | None = None) -> None:
+    """خروجی و tmp نیمه‌کاره جاب را پاک کن (بهترین تلاش).
+
+    روی ویندوز فایل بازِ ورکر ممکن است پاک نشود؛ آن وقت خود ورکر
+    بعد از دیدن لغو پاکش می‌کند و cleanup ساعتی هم هست.
+    """
+    base = jobs_dir if jobs_dir is not None else JOBS_DIR
+    for name in (f"{job_id}.pdf", f"{job_id}.csv", f"{job_id}.xlsx",
+                 f"{job_id}.pdf.tmp", f"{job_id}.csv.tmp",
+                 f"{job_id}.xlsx.tmp"):
+        try:
+            (base / name).unlink()
+        except OSError:
+            pass
+
+
+def _finish_cancelled(job_id: str, jobs_dir: Path | None = None) -> None:
+    """جاب لغوشده را ببند: فایل نیمه‌کاره پاک، وضعیت cancelled."""
+    _remove_job_files(job_id, jobs_dir)
+    _update_sidecar(job_id, status="cancelled", cancel_requested=True,
+                    error=None)
+
+
+def cancel_job(job_id: str) -> dict | None:
+    """ساخت یک جاب گزارش را متوقف کن (راوند ۶۷ — دکمه «توقف»).
+
+    جاب ناشناخته → None (یعنی 404). جاب تمام‌شده (ready/failed) یا
+    قبلاً لغوشده دست نمی‌خورد و وضعیت واقعی خودش برمی‌گردد. جاب در
+    حال ساخت (preparing/rendering) همان لحظه «cancelled» می‌شود و
+    فایل نیمه‌کاره‌اش پاک می‌شود؛ ورکر در دسته ردیف بعدی لغو را
+    می‌بیند و کار را رها می‌کند (اگر جاب هنوز در صف باشد، ورکر
+    موقع برداشتنش ردش می‌کند). ورکر دائمی نمی‌میرد و جاب بعدی
+    عادی ساخته می‌شود.
+    """
+    if not _valid_job_id(job_id):
+        return None
+    data = _read_sidecar(job_id)
+    if data is None:
+        return None
+    if data["status"] in ("preparing", "rendering"):
+        data = _update_sidecar(job_id, status="cancelled",
+                               cancel_requested=True, error=None)
+        _remove_job_files(job_id)
+    return _public_status(data)
+
+
 def _reap_finished_workers() -> None:
     """ورکرهای تمام‌شده را reap کن تا zombie نمانند (غیرمسدودکننده)."""
     try:
@@ -608,9 +674,12 @@ def _worker_main(job_queue, status_queue) -> None:
             _run_job_in_worker(job)
         except Exception as exc:  # noqa: BLE001 — یک جاب حلقه را نکشد
             try:
-                _update_sidecar(
-                    job["job_id"], status="failed",
-                    error=f"ساخت گزارش ناموفق بود: {exc}")
+                if _is_cancelled(job["job_id"]):
+                    _finish_cancelled(job["job_id"])
+                else:
+                    _update_sidecar(
+                        job["job_id"], status="failed",
+                        error=f"ساخت گزارش ناموفق بود: {exc}")
             except Exception:
                 pass
 
@@ -648,10 +717,12 @@ def _render_job_worker(job_id: str, spec: dict, total: int,
     store.set_db_path(db_path)
 
     def progress(rows_rendered: int, total_rows: int) -> None:
+        _check_cancelled(job_id)  # راوند ۶۷: دکمه «توقف»
         _update_sidecar(job_id, status="rendering",
                         rows_rendered=rows_rendered)
 
     try:
+        _check_cancelled(job_id)  # راوند ۶۷: در صف لغو شده بود؟
         _update_sidecar(job_id, status="rendering", pid=os.getpid())
         from . import pdf_report
 
@@ -660,10 +731,16 @@ def _render_job_worker(job_id: str, spec: dict, total: int,
             prepared=prepared)
         tmp_pdf = jobs_dir_path / f"{job_id}.pdf.tmp"
         tmp_pdf.write_bytes(data)
+        _check_cancelled(job_id)  # راوند ۶۷
         os.replace(tmp_pdf, jobs_dir_path / f"{job_id}.pdf")
         _update_sidecar(job_id, status="ready", rows_rendered=total,
                         openai_loaded=("openai" in sys.modules))
+    except ReportCancelled:
+        _finish_cancelled(job_id, jobs_dir_path)
     except Exception as exc:  # noqa: BLE001 — دلیلش در sidecar می‌رود
+        if _is_cancelled(job_id):
+            _finish_cancelled(job_id, jobs_dir_path)
+            return
         _update_sidecar(job_id, status="failed",
                         error=f"ساخت PDF ناموفق بود: {exc}",
                         openai_loaded=("openai" in sys.modules))
@@ -694,19 +771,27 @@ def _csv_job_worker(job_id: str, spec: dict, total: int,
     store.set_db_path(db_path)
 
     def progress(rows_written: int, total_rows: int) -> None:
+        _check_cancelled(job_id)  # راوند ۶۷: دکمه «توقف»
         _update_sidecar(job_id, status="rendering",
                         rows_rendered=rows_written)
 
     try:
+        _check_cancelled(job_id)  # راوند ۶۷: در صف لغو شده بود؟
         _update_sidecar(job_id, status="rendering", pid=os.getpid())
         tmp_csv = jobs_dir_path / f"{job_id}.csv.tmp"
         with open(tmp_csv, "wb") as f:
             written = csv_report.write_csv(
                 spec, total, f, progress_cb=progress, prepared=prepared)
+        _check_cancelled(job_id)  # راوند ۶۷
         os.replace(tmp_csv, jobs_dir_path / f"{job_id}.csv")
         _update_sidecar(job_id, status="ready", rows_rendered=written,
                         openai_loaded=("openai" in sys.modules))
+    except ReportCancelled:
+        _finish_cancelled(job_id, jobs_dir_path)
     except Exception as exc:  # noqa: BLE001 — دلیلش در sidecar می‌رود
+        if _is_cancelled(job_id):
+            _finish_cancelled(job_id, jobs_dir_path)
+            return
         _update_sidecar(job_id, status="failed",
                         error=f"ساخت CSV ناموفق بود: {exc}",
                         openai_loaded=("openai" in sys.modules))
@@ -736,19 +821,27 @@ def _xlsx_job_worker(job_id: str, spec: dict, total: int,
     store.set_db_path(db_path)
 
     def progress(rows_written: int, total_rows: int) -> None:
+        _check_cancelled(job_id)  # راوند ۶۷: دکمه «توقف»
         _update_sidecar(job_id, status="rendering",
                         rows_rendered=rows_written)
 
     try:
+        _check_cancelled(job_id)  # راوند ۶۷: در صف لغو شده بود؟
         _update_sidecar(job_id, status="rendering", pid=os.getpid())
         tmp_xlsx = jobs_dir_path / f"{job_id}.xlsx.tmp"
         with open(tmp_xlsx, "wb") as f:
             written = excel_report.write_xlsx(
                 spec, total, f, progress_cb=progress, prepared=prepared)
+        _check_cancelled(job_id)  # راوند ۶۷
         os.replace(tmp_xlsx, jobs_dir_path / f"{job_id}.xlsx")
         _update_sidecar(job_id, status="ready", rows_rendered=written,
                         openai_loaded=("openai" in sys.modules))
+    except ReportCancelled:
+        _finish_cancelled(job_id, jobs_dir_path)
     except Exception as exc:  # noqa: BLE001 — دلیلش در sidecar می‌رود
+        if _is_cancelled(job_id):
+            _finish_cancelled(job_id, jobs_dir_path)
+            return
         _update_sidecar(job_id, status="failed",
                         error=f"ساخت Excel ناموفق بود: {exc}",
                         openai_loaded=("openai" in sys.modules))

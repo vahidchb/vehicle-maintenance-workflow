@@ -289,6 +289,18 @@ export class App {
   input = signal('');
   loading = signal(false);
   reportDownloading = signal(false);
+  // راوند ۶۷ — دانلود گزارش فعال برای دکمه «توقف»: کدام فرمت و کدام
+  // پیام، اشتراک درخواست فوری و تایمر poll جاب. توقف یعنی لغو جاب
+  // روی سرور + قطع poll؛ مسیر فوری با unsubscribe قطع می‌شود (درخواست
+  // HTTP همان لحظه abort می‌شود).
+  activeReportFormat = signal<'pdf' | 'csv' | 'xlsx' | null>(null);
+  private activeReportSpec: ReportSpec | null = null;
+  private activeReportJob: ReportJob | null = null;
+  private activeReportSub: { unsubscribe(): void } | null = null;
+  private activeReportTimer: ReturnType<typeof setInterval> | null = null;
+  private activeReportSetJob: ((job: ReportJob | undefined) => void) | null = null;
+  private activeReportSetError: ((text: string | undefined) => void) | null = null;
+  private reportCancelled = false;
   tokens = signal(0);
   maxTokens = signal(4000);
   sessionId: string | null = null;
@@ -643,6 +655,57 @@ export class App {
     a.remove();
   }
 
+  // راوند ۶۷ — شروع دانلود گزارش را ثبت کن تا دکمه «توقف» بداند چه
+  // چیزی را قطع کند؛ setJob پیچیده‌شده آخرین جاب را هم نگه می‌دارد.
+  private beginReportDownload(format: 'pdf' | 'csv' | 'xlsx', spec: ReportSpec, setJob: (job: ReportJob | undefined) => void, setError: (text: string | undefined) => void): (job: ReportJob | undefined) => void {
+    this.reportDownloading.set(true);
+    this.reportCancelled = false;
+    this.activeReportFormat.set(format);
+    this.activeReportSpec = spec;
+    this.activeReportJob = null;
+    this.activeReportSetJob = setJob;
+    this.activeReportSetError = setError;
+    return (job) => {
+      if (job) this.activeReportJob = job;
+      setJob(job);
+    };
+  }
+
+  private endReportDownload(): void {
+    if (this.activeReportTimer) clearInterval(this.activeReportTimer);
+    this.activeReportTimer = null;
+    this.activeReportSub = null;
+    this.activeReportFormat.set(null);
+    this.activeReportSpec = null;
+    this.reportDownloading.set(false);
+  }
+
+  // دکمه «توقف» کنار پیشرفت کدام پیام/فرمت بیاید؟ (راوند ۶۷)
+  isReportActive(msg: ChatMessage, format: 'pdf' | 'csv' | 'xlsx'): boolean {
+    return this.reportDownloading() && this.activeReportFormat() === format
+      && msg.report === this.activeReportSpec;
+  }
+
+  // راوند ۶۷ — توقف دانلود گزارش: جاب پس‌زمینه روی سرور لغو می‌شود
+  // (فایل نیمه‌کاره پاک، ورکر در دسته بعدی رها می‌کند)، poll قطع
+  // می‌شود و UI به حالت آماده برمی‌گردد؛ مسیر فوری با unsubscribe
+  // همان لحظه abort می‌شود. پیام «دانلود گزارش متوقف شد» زیر دکمه
+  // می‌ماند و دانلود دوباره ممکن است.
+  stopReportDownload(): void {
+    if (!this.reportDownloading()) return;
+    this.reportCancelled = true;
+    const job = this.activeReportJob;
+    if (job) {
+      this.api.cancelReportJob(job.job_id).subscribe({ error: () => {} });
+      this.activeReportSetJob?.({ ...job, status: 'cancelled' });
+      this.activeReportSetError?.(undefined);
+    } else {
+      this.activeReportSetError?.('دانلود گزارش متوقف شد.');
+    }
+    this.activeReportSub?.unsubscribe();
+    this.endReportDownload();
+  }
+
   // بدنه مشترک دانلود PDF: spec گزارش + تابعی که خطا را کجا بنویسد
   // (زیر دکمه همان پیام) را می‌گیرد.
   // راوند ۳۶ — دو جواب ممکن: گزارش کوچک همان‌جا PDF می‌دهد (مسیر
@@ -651,22 +714,23 @@ export class App {
   // فایل نهایی با لینک مستقیم سرور دانلود می‌شود، نه blob (IDM
   // نمی‌تواند blob بگیرد).
   private startReportDownload(spec: ReportSpec, setError: (text: string | undefined) => void, setJob: (job: ReportJob | undefined) => void) {
-    this.reportDownloading.set(true);
+    const trackJob = this.beginReportDownload('pdf', spec, setJob, setError);
     setError(undefined);
-    setJob(undefined);
-    this.api.downloadReportPdf(spec).subscribe({
+    trackJob(undefined);
+    this.activeReportSub = this.api.downloadReportPdf(spec).subscribe({
       next: async (res) => {
+        if (this.reportCancelled) return;
         const contentType = res.headers.get('Content-Type') ?? '';
         if (contentType.includes('application/json')) {
           // جاب پس‌زمینه (۲۰۲): بدنه JSON است ولی چون جواب blob خواسته
           // شده، به‌صورت Blob رسیده — متنش را بخوان و poll را شروع کن.
           try {
             const job = JSON.parse(await (res.body ?? new Blob()).text()) as ReportJob;
-            setJob(job);
-            this.pollReportJob(job.job_id, setJob, setError);
+            trackJob(job);
+            this.pollReportJob(job.job_id, trackJob, setError);
           } catch {
             setError('ساخت گزارش ناموفق بود.');
-            this.reportDownloading.set(false);
+            this.endReportDownload();
           }
           return;
         }
@@ -682,14 +746,14 @@ export class App {
         // می‌تواند دانلود (مخصوصا PDFهای بزرگ واترمارک‌دار) را خراب کند.
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         setError(undefined);
-        this.reportDownloading.set(false);
+        this.endReportDownload();
       },
       error: (err) => {
         // خطای ۴۰۰ بدنه‌اش JSON است ولی چون جواب blob خواسته شده،
         // خطا هم به‌صورت Blob می‌رسد — اول متنش را بخوان.
         const fail = (detail: string) => {
           setError(detail);
-          this.reportDownloading.set(false);
+          this.endReportDownload();
         };
         if (err?.error instanceof Blob) {
           err.error.text().then((text: string) => {
@@ -716,28 +780,29 @@ export class App {
   // پیشرفت تا وقتی آماده شود (مثل PDF، با همان pollReportJob).
   // هیچ blobای در کار نیست — IDM لینک مستقیم را می‌گیرد.
   private startCsvDownload(spec: ReportSpec, setError: (text: string | undefined) => void, setJob: (job: ReportJob | undefined) => void) {
-    this.reportDownloading.set(true);
+    const trackJob = this.beginReportDownload('csv', spec, setJob, setError);
     setError(undefined);
-    setJob(undefined);
-    this.api.downloadReportCsv(spec).subscribe({
+    trackJob(undefined);
+    this.activeReportSub = this.api.downloadReportCsv(spec).subscribe({
       next: (res) => {
+        if (this.reportCancelled) return;
         const job = res.body as ReportJob | null;
         if (!job || !job.job_id) {
           setError('ساخت CSV ناموفق بود.');
-          this.reportDownloading.set(false);
+          this.endReportDownload();
           return;
         }
-        setJob(job);
+        trackJob(job);
         if (job.status === 'ready') {
           setError(undefined);
-          this.reportDownloading.set(false);
+          this.endReportDownload();
           // راوند ۴۵ — گزارش کوچک از اول آماده است: روی همان کلیک
           // اول دانلود شود، نه اینکه کاربر دوباره لینک را بزند.
           if (job.file_url) {
             this.triggerReportFileDownload(job.job_id);
           }
         } else {
-          this.pollReportJob(job.job_id, setJob, setError);
+          this.pollReportJob(job.job_id, trackJob, setError);
         }
       },
       error: (err) => {
@@ -746,7 +811,7 @@ export class App {
         } else {
           setError(err?.error?.detail || 'ساخت CSV ناموفق بود.');
         }
-        this.reportDownloading.set(false);
+        this.endReportDownload();
       },
     });
   }
@@ -756,28 +821,29 @@ export class App {
   // گزارش بزرگ ۲۰۲ با جاب و poll پیشرفت تا وقتی آماده شود).
   // هیچ blobای در کار نیست — IDM لینک مستقیم را می‌گیرد.
   private startXlsxDownload(spec: ReportSpec, setError: (text: string | undefined) => void, setJob: (job: ReportJob | undefined) => void) {
-    this.reportDownloading.set(true);
+    const trackJob = this.beginReportDownload('xlsx', spec, setJob, setError);
     setError(undefined);
-    setJob(undefined);
-    this.api.downloadReportXlsx(spec).subscribe({
+    trackJob(undefined);
+    this.activeReportSub = this.api.downloadReportXlsx(spec).subscribe({
       next: (res) => {
+        if (this.reportCancelled) return;
         const job = res.body as ReportJob | null;
         if (!job || !job.job_id) {
           setError('ساخت Excel ناموفق بود.');
-          this.reportDownloading.set(false);
+          this.endReportDownload();
           return;
         }
-        setJob(job);
+        trackJob(job);
         if (job.status === 'ready') {
           setError(undefined);
-          this.reportDownloading.set(false);
+          this.endReportDownload();
           // راوند ۴۵ — گزارش کوچک از اول آماده است: روی همان کلیک
           // اول دانلود شود، نه اینکه کاربر دوباره لینک را بزند.
           if (job.file_url) {
             this.triggerReportFileDownload(job.job_id);
           }
         } else {
-          this.pollReportJob(job.job_id, setJob, setError);
+          this.pollReportJob(job.job_id, trackJob, setError);
         }
       },
       error: (err) => {
@@ -786,7 +852,7 @@ export class App {
         } else {
           setError(err?.error?.detail || 'ساخت Excel ناموفق بود.');
         }
-        this.reportDownloading.set(false);
+        this.endReportDownload();
       },
     });
   }
@@ -796,16 +862,19 @@ export class App {
   // وقتی ناموفق شد، دلیلش زیر همان دکمه می‌آید. اگر وسط poll سرور
   // جواب ندهد (وضعیت ۰)، poll می‌ایستد و خطای «سرور در دسترس نیست»
   // می‌آید — کاربر با یک کلیک دوباره دانلود را می‌زند (جاب تازه).
-  private pollReportJob(jobId: string, setJob: (job: ReportJob | undefined) => void, setError: (text: string | undefined) => void) {
+  private pollReportJob(jobId: string, trackJob: (job: ReportJob | undefined) => void, setError: (text: string | undefined) => void) {
     const timer = setInterval(() => {
+      if (this.reportCancelled) { clearInterval(timer); return; }
       this.api.getReportJob(jobId).subscribe({
         next: (job) => {
-          setJob(job);
-          if (job.status === 'ready' || job.status === 'failed') {
+          trackJob(job);
+          if (job.status === 'ready' || job.status === 'failed' || job.status === 'cancelled') {
             clearInterval(timer);
-            this.reportDownloading.set(false);
+            this.endReportDownload();
             if (job.status === 'failed') {
               setError(job.error || 'ساخت گزارش ناموفق بود.');
+            } else if (job.status === 'cancelled') {
+              setError(undefined);
             } else {
               setError(undefined);
               // راوند ۴۵ — جاب آماده شد: دانلود را خودکار شروع کن؛
@@ -819,7 +888,7 @@ export class App {
         },
         error: (err) => {
           clearInterval(timer);
-          this.reportDownloading.set(false);
+          this.endReportDownload();
           if (err?.status === 0) {
             setError('سرور در دسترس نیست (بک‌اند خاموش یا در حال ری‌استارت است) — دوباره تلاش کن.');
           } else {
@@ -828,6 +897,7 @@ export class App {
         },
       });
     }, 1000);
+    this.activeReportTimer = timer;
   }
 
   private reportFileName(header: string | null): string | null {
