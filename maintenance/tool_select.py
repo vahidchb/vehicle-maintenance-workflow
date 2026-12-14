@@ -85,15 +85,17 @@ _STAGE_TOOLS = {
     # درخواست تعمیراتی (راوند ۴۹؛ قبلاً خرابی دوم ثبت نمی‌شد).
     "fault": ["register_fault", "register_repair_request"],
     "repair_request": ["approve_request", "reject_request"],
-    "approval": ["register_work_order", "register_garage", "reject_request"],
+    # راوند ۶۶: ابزار راه‌اندازی (تعمیرگاه/پرسنل/تعمیرکار تعمیرگاه) در
+    # مرحله حکم کار همیشه نمی‌آید (~۱٬۱۷۵ توکن)؛ سرنخ حوزه+فعل ثبت
+    # یا قطعه/تعمیرکار+فعل آن‌ها را می‌آورد.
+    "approval": ["register_work_order", "reject_request"],
     # راوند ۵۴: در مرحله حکم کار، صدور حکم تازه برای خرابی‌های بدون
     # حکم (مثلا بعد از لغو یک حکم) هم ممکن است — همان مودال گروه‌بندی.
-    "work_order": ["register_work_order", "register_garage",
+    "work_order": ["register_work_order",
                    "add_mechanic_to_work_order", "add_part_to_work_order",
                    "remove_mechanic_from_work_order", "remove_part_from_work_order",
                    "edit_mechanic_hours", "edit_part_in_work_order",
-                   "complete_work_order", "register_personnel",
-                   "add_mechanic_to_garage", "cancel_work_order"],
+                   "complete_work_order", "cancel_work_order"],
 }
 
 # ارقام فارسی و عربی به لاتین — کاربر پلاک را با ارقام فارسی می‌نویسد
@@ -474,11 +476,9 @@ def stage_tools(plate: str, stage_key: str | None = None,
         for extra in _STAGE_TOOLS["work_order"]:
             if extra not in tools:
                 tools.append(extra)
-    if vehicle_known or store.get_vehicle(plate) is not None:
-        for extra in ("set_equipment_unit", "update_equipment_plate",
-                      "assign_random_official_plates"):
-            if extra not in tools:
-                tools.append(extra)
+    # راوند ۶۶: تغییر یگان/پلاک و پلاک رندوم دیگر با هر خودروی شناخته‌شده
+    # نمی‌آیند (~۷۷۳ توکن در هر پیام)؛ سرنخ حرف کاربر در select_tools
+    # آن‌ها را می‌آورد (یگان+عوض، پلاک+اصلاح، «رندوم»).
     return tools
 
 
@@ -683,6 +683,15 @@ def select_tools(messages: list[dict], active_plate: str | None = None,
             any(verb in hinted for verb in _SETUP_VERBS):
         names.update(("add_part_to_work_order", "add_mechanic_to_work_order",
                       "register_personnel", "add_mechanic_to_garage"))
+    # تغییر یگان/پلاک/رندوم فقط با سرنخ خودش (راوند ۶۶).
+    if "رندوم" in hinted:
+        names.add("assign_random_official_plates")
+    if "یگان" in hinted and any(v in hinted for v in
+                                 ("عوض", "منتقل", "تغییر", "جابهجا", "جابجا")):
+        names.add("set_equipment_unit")
+    if "پلاک" in hinted and any(v in hinted for v in
+                                 ("عوض", "اصلاح", "درست", "بدفرم", "تغییر")):
+        names.add("update_equipment_plate")
     # حذف/ویرایش رکوردها (راوند ۶۱): شماره رهگیری یا فعل+نام موجودیت.
     names.update(_delete_edit_tools(user_text, hinted, messages))
 

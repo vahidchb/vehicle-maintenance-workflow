@@ -29,8 +29,8 @@ TOOLS = [
                     "plate": {"type": "string", "description": "شماره پلاک، مثلا '12ب345 ایران 67'"},
                     "name": {"type": "string", "description": "نام خودرو، مثلا 'پراید'"},
                     "kind": {"type": "string", "description": "نوع تجهیز، مثلا 'سواری'"},
-                    "unit": {"type": "string", "description": "نام یگان، مثلا 'یگان اصفهان' — اجباری است؛ اگر کاربر نگفت، اول ازش بپرس"},
-                    "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد، مثلا {'رنگ': 'سفید'}"},
+                    "unit": {"type": "string", "description": "نام یگان — اجباری است؛ اگر کاربر نگفت، اول ازش بپرس"},
+                    "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
                 "required": ["plate", "name", "unit"],
             },
@@ -40,7 +40,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "set_equipment_unit",
-            "description": "یگان یک تجهیز ثبت‌شده را عوض کن (مثلا وقتی خودرو به یگان دیگری منتقل می‌شود). شماره رهگیری خودرو عوض نمی‌شود.",
+            "description": "یگان تجهیز را عوض کن.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -55,7 +55,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "update_equipment_plate",
-            "description": "پلاک یک تجهیز ثبت‌شده را به قالب رسمی ایران عوض کن (مثلا پلاک بدفرم «123» را به «12ب345-11» تبدیل کن). پلاک واقعی را فقط کاربر می‌داند؛ اگر پلاک تازه را نگفت، اول ازش بپرس و هرگز حدس نزن. پلاک تازه باید رسمی و یکتا باشد.",
+            "description": "پلاک تجهیز را به قالب رسمی عوض کن (بدفرم «123» ← «12ب345-11»)؛ پلاک تازه را نگفت بپرس، هرگز حدس نزن؛ باید رسمی و یکتا باشد.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -70,7 +70,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "assign_random_official_plates",
-            "description": "به همه تجهیزهایی که پلاکشان به قالب رسمی ایران نیست، یک پلاک رسمی رندوم یکتا بده (مثلا «123» می‌شود «12ب345-11»). فقط وقتی کاربر صریحاً «رندوم» خواست صدا بزن؛ پلاک واقعی را هرگز حدس نزن — پلاک‌های رندوم موقت‌اند و بعداً با update_equipment_plate به پلاک واقعی قابل اصلاح‌اند.",
+            "description": "به پلاک‌های بدفرم پلاک رسمی رندوم یکتا بده؛ فقط وقتی صریحاً «رندوم» خواست. موقت‌اند و بعداً اصلاح می‌شوند.",
             "parameters": {
                 "type": "object",
                 "properties": {},
@@ -81,8 +81,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "search_vehicle",
-            "description": ("یک خودرو را با پلاک یا نام جستجو کن؛ مرحله فعلی workflow آن را هم نشان می‌دهد. "
-                            "اگر پلاک کامل را بدهی فقط همان خودرو برمی‌گردد."),
+            "description": "خودرو را با پلاک/نام جستجو کن؛ مرحله workflow را هم نشان می‌دهد. پلاک کامل یعنی فقط همان خودرو.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -96,15 +95,15 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "register_evaluation",
-            "description": "برای یک خودرو ارزیابی ثبت کن (ارزیابی همان بازدید است). ارزیابی می‌تواند بدون خرابی باشد. خلاصه، توضیح و تاریخ همه اختیاری‌اند و نباید برایشان از کاربر بپرسی؛ «ارزیابی ثبت کن» کافی است و تاریخ پیش‌فرض امروز است.",
+            "description": "ارزیابی خودرو ثبت کن (همان بازدید؛ می‌تواند بدون خرابی باشد). خلاصه/توضیح/تاریخ اختیاری‌اند، برایشان نپرس؛ تاریخ پیش‌فرض امروز.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "plate": {"type": "string", "description": "شماره پلاک خودرو"},
-                    "subsystem": {"type": "string", "description": "زیرمجموعه، مثلا 'موتور' یا 'چرخ' — اختیاری است؛ اگر کاربر نگفت خالی بگذار"},
-                    "summary": {"type": "string", "description": "خلاصه ارزیابی — اختیاری است؛ اگر کاربر نگفت خالی بگذار و نپرس"},
-                    "note": {"type": "string", "description": "توضیح ارزیابی — اختیاری است"},
-                    "date": {"type": "string", "description": "تاریخ شمسی «YYYY/MM/DD» — اختیاری است؛ اگر ندادی امروز می‌خورد"},
+                    "subsystem": {"type": "string", "description": "زیرمجموعه، مثلا 'موتور' یا 'چرخ' — اختیاری"},
+                    "summary": {"type": "string", "description": "خلاصه ارزیابی — اختیاری و نپرس"},
+                    "note": {"type": "string", "description": "توضیح ارزیابی — اختیاری"},
+                    "date": {"type": "string", "description": "تاریخ شمسی YYYY/MM/DD — اختیاری، پیش‌فرض امروز"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
                 "required": ["plate"],
@@ -115,13 +114,13 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "register_fault",
-            "description": "یک خرابی برای یک ارزیابی ثبت کن — فقط روی آخرین ارزیابی خودرو. شرح کوتاه کاربر کافی است؛ علت یا جزئیات لازم نیست. اول باید ارزیابی ثبت شده باشد. مشابه خرابی اول در بانک خرابی جستجو می‌شود؛ اگر نبود در بانک ثبت می‌شود. دسته خرابی (severity) و تاثیرش (impact) را خودت از روی شرح قضاوت کن: «عملیاتی» تاثیر ناچیز روی عملکرد (خط و خش، چراغ راهنما)، «عملیاتی مشروط» تا حدی خطرناک و با شرط قابل استفاده (نشتی کم، صدای غیرعادی)، «غیر عملیاتی» کلا غیرقابل استفاده و حتما باید رفع شود (ترمز نمی‌گیرد، موتور روشن نمی‌شود). تاثیر را از روی اینکه خرابی روی کدام جزء است تعیین کن: جزء حیاتی (ترمز، فرمان، گیربکس، موتور) تاثیر زیاد، جزء کم‌اهمیت (چراغ، بوق، بدنه) تاثیر کم.",
+            "description": "خرابی برای ارزیابی ثبت کن، فقط روی آخرین ارزیابی خودرو. شرح کوتاه کافی است؛ علت نپرس. دسته (severity) و تاثیر (impact) را خودت از شرح و جزء خراب قضاوت کن (حیاتی=تاثیر زیاد، کم‌اهمیت=کم).",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "evaluation_id": {"type": "string", "description": "شماره رهگیری ارزیابی، مثلا 'EV-001'"},
+                    "evaluation_id": {"type": "string", "description": "شماره ارزیابی (EV-001)"},
                     "description": {"type": "string", "description": "شرح کوتاه خرابی، همان‌طور که کاربر گفت"},
-                    "subsystem": {"type": "string", "description": "زیرمجموعه، مثلا 'موتور' — اختیاری است؛ اگر کاربر نگفت خالی بگذار"},
+                    "subsystem": {"type": "string", "description": "زیرمجموعه، مثلا 'موتور' — اختیاری"},
                     "severity": {"type": "string", "enum": ["عملیاتی", "عملیاتی مشروط", "غیر عملیاتی"], "description": "دسته خرابی از روی تاثیرش روی عملکرد — قضاوت تو، نه حرف کاربر"},
                     "impact": {"type": "integer", "minimum": 0, "maximum": 100, "description": "چند درصد از آمادگی کم شود (۰ تا ۱۰۰) — قضاوت تو از روی اهمیت جزء خراب: حیاتی زیاد، کم‌اهمیت کم"},
                     "bank_id": {"type": "string", "description": "شناسه دقیق ردیف بانک خرابی انتخاب‌شده، مثلا FB-001؛ اگر از بانک انتخاب نشده خالی بگذار"},
@@ -135,13 +134,13 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "search_fault_bank",
-            "description": "در بانک خرابی جستجو کن: خرابی‌های ثبت‌شده یک خودرو (و زیرمجموعه‌اش) را با عنوان یا کلمه نشان می‌دهد. وقتی کاربر خرابی را می‌گوید یا می‌خواهد خرابی‌های یک خودرو را ببیند و انتخاب کند، از این استفاده کن.",
+            "description": "بانک خرابی را با عنوان/کلمه (و خودرو/زیرمجموعه) جستجو کن؛ قبل از ثبت خرابی مشابهش را پیدا کن.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "کلمه یا عنوان خرابی، مثلا 'سیلندر' — خالی یعنی همه"},
-                    "vehicle_name": {"type": "string", "description": "نام خودرو، مثلا 'سمند LX' — اختیاری است"},
-                    "subsystem": {"type": "string", "description": "زیرمجموعه، مثلا 'موتور' — اختیاری است"},
+                    "vehicle_name": {"type": "string", "description": "نام خودرو، مثلا 'سمند LX' — اختیاری"},
+                    "subsystem": {"type": "string", "description": "زیرمجموعه، مثلا 'موتور' — اختیاری"},
                 },
             },
         },
@@ -150,14 +149,14 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "register_repair_request",
-            "description": "برای یک ارزیابی، درخواست تعمیراتی آماده کن. درخواست مستقیم ثبت نمی‌شود؛ اول پنجره تایید برای کاربر باز می‌شود تا تجهیز و خرابی‌ها را تایید یا رد کند. اگر خرابی‌ها را ندادی، همه خرابی‌های باز ارزیابی وصل می‌شوند.",
+            "description": "درخواست تعمیراتی ارزیابی را آماده کن؛ مستقیم ثبت نمی‌شود، پنجره تایید باز می‌شود. خرابی‌ها را ندادی همه بازها وصل می‌شوند.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "evaluation_id": {"type": "string", "description": "شماره رهگیری ارزیابی، مثلا 'EV-001'"},
-                    "fault_ids": {"type": "array", "items": {"type": "string"}, "description": "لیست شماره رهگیری خرابی‌ها، مثلا ['FLT-001', 'FLT-002'] — اختیاری است"},
+                    "evaluation_id": {"type": "string", "description": "شماره ارزیابی (EV-001)"},
+                    "fault_ids": {"type": "array", "items": {"type": "string"}, "description": "لیست شماره رهگیری خرابی‌ها، مثلا ['FLT-001', 'FLT-002'] — اختیاری"},
                     "description": {"type": "string", "description": "شرح درخواست"},
-                    "date": {"type": "string", "description": "تاریخ شمسی «YYYY/MM/DD» — اختیاری است؛ اگر ندادی امروز می‌خورد"},
+                    "date": {"type": "string", "description": "تاریخ شمسی YYYY/MM/DD — اختیاری، پیش‌فرض امروز"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
                 "required": ["evaluation_id"],
@@ -172,7 +171,7 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "request_id": {"type": "string", "description": "شماره رهگیری درخواست، مثلا 'REQ-001'"},
+                    "request_id": {"type": "string", "description": "شماره درخواست (REQ-001)"},
                 },
                 "required": ["request_id"],
             },
@@ -182,12 +181,12 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "reject_request",
-            "description": "یک درخواست تعمیراتی را رد کن. فقط وقتی می‌شود رد کرد که حکم کار بازی نداشته باشد؛ اگر حکم کار باز دارد اول باید آن حکم کار را لغو کرد. بعد از رد، خرابی‌هایش باز می‌مانند و می‌شود ارزیابی تازه ثبت کرد.",
+            "description": "درخواست را رد کن؛ حکم کار باز داشته باشد اول آن را لغو کن. بعد از رد خرابی‌ها باز می‌مانند.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "request_id": {"type": "string", "description": "شماره رهگیری درخواست، مثلا 'REQ-001'"},
-                    "reason": {"type": "string", "description": "دلیل رد کردن — اختیاری است؛ اگر کاربر گفت ذخیره‌اش کن"},
+                    "request_id": {"type": "string", "description": "شماره درخواست (REQ-001)"},
+                    "reason": {"type": "string", "description": "دلیل رد کردن — اختیاری؛ اگر کاربر گفت ذخیره‌اش کن"},
                 },
                 "required": ["request_id"],
             },
@@ -197,12 +196,12 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "cancel_work_order",
-            "description": "یک حکم کار باز را لغو کن. حکم کار بسته‌شده را نمی‌شود لغو کرد. بعد از لغو، درخواست تاییدشده می‌ماند و می‌شود حکم کار تازه ثبت کرد یا درخواست را رد کرد.",
+            "description": "حکم کار باز را لغو کن (بسته لغو نمی‌شود)؛ درخواست تاییدشده می‌ماند.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
-                    "reason": {"type": "string", "description": "دلیل لغو کردن — اختیاری است؛ اگر کاربر گفت ذخیره‌اش کن"},
+                    "work_order_id": {"type": "string", "description": "شماره حکم کار (WO-001)"},
+                    "reason": {"type": "string", "description": "دلیل لغو کردن — اختیاری؛ اگر کاربر گفت ذخیره‌اش کن"},
                 },
                 "required": ["work_order_id"],
             },
@@ -212,13 +211,13 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "register_work_order",
-            "description": "برای یک درخواست تاییدشده یا در حال انجام، صدور حکم کار را شروع کن: مودال گروه‌بندی خرابی‌ها باز می‌شود و کاربر خودش انتخاب می‌کند هر دسته خرابی در کدام حکم کار مشترک باشد؛ صدور واقعی با دکمه «تبدیل به حکم کار» در همان مودال است. تعمیرگاه اختیاری است و اگر کاربر گفت، پیش‌فرض گروه اول مودال می‌شود؛ برای تعمیرگاه نپرس.",
+            "description": "صدور حکم کار درخواست تاییدشده/در حال انجام را شروع کن: مودال گروه‌بندی خرابی‌ها باز می‌شود و صدور با دکمه «تبدیل به حکم کار» است. تعمیرگاه اختیاری، برایش نپرس.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "request_id": {"type": "string", "description": "شماره رهگیری درخواست تاییدشده، مثلا 'REQ-001'"},
-                    "garage": {"type": "string", "description": "نام تعمیرگاه، مثلا 'شهید همت' — اختیاری است؛ اگر کاربر نگفت خالی بگذار"},
-                    "date": {"type": "string", "description": "تاریخ شمسی «YYYY/MM/DD» — اختیاری است؛ اگر ندادی امروز می‌خورد"},
+                    "garage": {"type": "string", "description": "نام تعمیرگاه، مثلا 'شهید همت' — اختیاری"},
+                    "date": {"type": "string", "description": "تاریخ شمسی YYYY/MM/DD — اختیاری، پیش‌فرض امروز"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
                 "required": ["request_id"],
@@ -233,7 +232,7 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "work_order_id": {"type": "string", "description": "شماره حکم کار (WO-001)"},
                     "personnel": {"type": "string", "description": "کد پرسنلی (PER-001) یا نام تعمیرکار"},
                     "hours_normal": {"type": "number", "minimum": 0, "description": "ساعت عادی کار؛ عدد نامنفی"},
                     "hours_overtime": {"type": "number", "minimum": 0, "description": "ساعت اضافه‌کاری؛ عدد نامنفی"},
@@ -250,7 +249,7 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "work_order_id": {"type": "string", "description": "شماره حکم کار (WO-001)"},
                     "part_name": {"type": "string", "description": "نام قطعه، مثلا 'واشر سرسیلندر'"},
                     "quantity": {"type": "number", "exclusiveMinimum": 0, "description": "تعداد — باید بزرگ‌تر از صفر باشد؛ پیش‌فرض 1"},
                     "unit_price": {"type": "number", "minimum": 0, "description": "قیمت واحد؛ عدد نامنفی"},
@@ -263,11 +262,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "remove_mechanic_from_work_order",
-            "description": "ردیف دستمزد یک تعمیرکار را از حکم کار حذف کن (برای ردیف تکراری یا اشتباه). خود پرسنل حذف نمی‌شود. اگر نام تکراری بود کد پرسنلی (PER-…) را بده.",
+            "description": "ردیف دستمزد تعمیرکار را از حکم حذف کن (تکراری/اشتباه)؛ خود پرسنل حذف نمی‌شود. نام تکراری بود کد PER-… بده.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "work_order_id": {"type": "string", "description": "شماره حکم کار (WO-001)"},
                     "personnel": {"type": "string", "description": "کد پرسنلی (PER-001) یا نام تعمیرکار"},
                 },
                 "required": ["work_order_id", "personnel"],
@@ -278,11 +277,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "remove_part_from_work_order",
-            "description": "ردیف یک قطعه را از حکم کار حذف کن (برای ردیف اشتباه). شناسه ردیف PART-<عدد> دقیقاً همان ردیف را حذف می‌کند؛ نام هم قبول است.",
+            "description": "ردیف قطعه را از حکم حذف کن؛ PART-<عدد> دقیقاً همان ردیف است، نام هم قبول است.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "work_order_id": {"type": "string", "description": "شماره حکم کار (WO-001)"},
                     "part_name": {"type": "string", "description": "نام قطعه"},
                 },
                 "required": ["work_order_id", "part_name"],
@@ -293,14 +292,14 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "edit_mechanic_hours",
-            "description": "ساعت‌های ردیف دستمزد یک تعمیرکار در حکم کار را ویرایش کن؛ فقط ساعتی را بفرست که کاربر گفت (عادی یا اضافه‌کاری یا هر دو) و بقیه دست نمی‌خورد. برای تغییر ساعت، ردیف را حذف و دوباره اضافه نکن. اگر نام تکراری بود کد پرسنلی (PER-…) را بده.",
+            "description": "ساعت ردیف دستمزد را ویرایش کن؛ فقط ساعت گفته‌شده را بفرست، ردیف را حذف/دوباره اضافه نکن. نام تکراری بود کد PER-… بده.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "work_order_id": {"type": "string", "description": "شماره حکم کار (WO-001)"},
                     "personnel": {"type": "string", "description": "کد پرسنلی (PER-001) یا نام تعمیرکار"},
-                    "normal_hours": {"type": "number", "minimum": 0, "description": "ساعت عادی تازه؛ فقط اگر کاربر گفت بفرست"},
-                    "overtime_hours": {"type": "number", "minimum": 0, "description": "ساعت اضافه‌کاری تازه؛ فقط اگر کاربر گفت بفرست"},
+                    "normal_hours": {"type": "number", "minimum": 0, "description": "ساعت عادی تازه؛ فقط اگر گفت"},
+                    "overtime_hours": {"type": "number", "minimum": 0, "description": "ساعت اضافه‌کاری تازه؛ فقط اگر گفت"},
                 },
                 "required": ["work_order_id", "personnel"],
             },
@@ -310,15 +309,15 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "edit_part_in_work_order",
-            "description": "ردیف یک قطعه در حکم کار را ویرایش کن: تعداد، قیمت واحد یا نام؛ فقط فیلدی را بفرست که کاربر گفت. برای تغییر تعداد/قیمت، ردیف را حذف و دوباره اضافه نکن. شناسه ردیف PART-<عدد> دقیقاً همان ردیف است؛ نام هم قبول است.",
+            "description": "ردیف قطعه را ویرایش کن (تعداد/قیمت/نام)؛ فقط فیلد گفته‌شده، حذف/دوباره اضافه نکن. PART-<عدد> دقیقاً همان ردیف است.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "work_order_id": {"type": "string", "description": "شماره حکم کار (WO-001)"},
                     "part": {"type": "string", "description": "شناسه ردیف (PART-3) یا نام قطعه"},
-                    "quantity": {"type": "number", "exclusiveMinimum": 0, "description": "تعداد تازه — بزرگ‌تر از صفر؛ فقط اگر کاربر گفت بفرست"},
-                    "unit_price": {"type": "number", "minimum": 0, "description": "قیمت واحد تازه؛ فقط اگر کاربر گفت بفرست"},
-                    "name": {"type": "string", "description": "نام تازه قطعه؛ فقط اگر کاربر گفت بفرست"},
+                    "quantity": {"type": "number", "exclusiveMinimum": 0, "description": "تعداد تازه — بزرگ‌تر از صفر؛ فقط اگر گفت"},
+                    "unit_price": {"type": "number", "minimum": 0, "description": "قیمت واحد تازه؛ فقط اگر گفت"},
+                    "name": {"type": "string", "description": "نام تازه قطعه؛ فقط اگر گفت"},
                 },
                 "required": ["work_order_id", "part"],
             },
@@ -328,12 +327,12 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "complete_work_order",
-            "description": "یک حکم کار را ببند. خرابی‌هایش «رفع شده» می‌شوند و یک ارزیابی سیستمی جدید با خرابی‌های باقی‌مانده ساخته می‌شود.",
+            "description": "حکم کار را ببند؛ خرابی‌هایش رفع و ارزیابی سیستمی با باقی‌مانده‌ها ساخته می‌شود.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
-                    "end_date": {"type": "string", "description": "تاریخ پایان شمسی «YYYY/MM/DD» — اختیاری است؛ اگر ندادی امروز می‌خورد"},
+                    "work_order_id": {"type": "string", "description": "شماره حکم کار (WO-001)"},
+                    "end_date": {"type": "string", "description": "تاریخ پایان شمسی «YYYY/MM/DD» — اختیاری، پیش‌فرض امروز"},
                 },
                 "required": ["work_order_id"],
             },
@@ -343,12 +342,12 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "register_unit",
-            "description": "یک یگان ثبت کن. اگر یگانی با همین نام (یا همین کد) بود، همان برمی‌گردد و دومی ساخته نمی‌شود.",
+            "description": "یگان ثبت کن؛ هم‌نام/هم‌کد بود همان برمی‌گردد.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "name": {"type": "string", "description": "نام یگان، مثلا 'یگان اصفهان'"},
-                    "code": {"type": "string", "description": "کد یگان، مثلا '01' — اختیاری است"},
+                    "name": {"type": "string", "description": "نام یگان"},
+                    "code": {"type": "string", "description": "کد یگان، مثلا '01' — اختیاری"},
                 },
                 "required": ["name"],
             },
@@ -379,7 +378,7 @@ TOOLS = [
                     "name": {"type": "string", "description": "نام تعمیرگاه، مثلا 'شهید همت'"},
                     "city": {"type": "string", "description": "شهر"},
                     "province": {"type": "string", "description": "استان"},
-                    "unit": {"type": "string", "description": "نام یگان، مثلا 'یگان اصفهان' — اختیاری است"},
+                    "unit": {"type": "string", "description": "نام یگان — اختیاری"},
                     "manager_name": {"type": "string", "description": "نام مدیر تعمیرگاه"},
                     "manager_phone": {"type": "string", "description": "تلفن مدیر"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
@@ -406,20 +405,20 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "register_personnel",
-            "description": "یک پرسنل (تعمیرکار) ثبت کن: نام، نام خانوادگی و کد ملی هر سه اجباری‌اند (جلوگیری از دیتای تکراری)؛ تلفن، یگان، سمت/تخصص و نرخ ساعت عادی و اضافه‌کاری هم می‌شود داد. اگر کد ملی را نداری اول از کاربر بپرس و ثبت نکن. همان کد ملی دوباره یعنی همان پرونده به‌روز می‌شود (مثلا نرخ‌ها)، نه پرسنل تازه. کد پرسنلی خودکار می‌گیرد.",
+            "description": "پرسنل ثبت کن: نام، نام خانوادگی و کد ملی اجباری‌اند؛ کد ملی نداری اول بپرس. همان کد ملی یعنی همان پرونده به‌روز می‌شود، نه پرسنل تازه.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "first_name": {"type": "string", "description": "نام"},
                     "last_name": {"type": "string", "description": "نام خانوادگی"},
-                    "national_id": {"type": "string", "description": "کد ملی ۱۰ رقمی — اجباری است؛ اگر کاربر نداده اول بپرس. تکراری یعنی همان پرونده قبلی به‌روز می‌شود"},
+                    "national_id": {"type": "string", "description": "کد ملی ۱۰ رقمی، اجباری؛ نداده اول بپرس"},
                     "phone": {"type": "string", "description": "تلفن همراه"},
-                    "unit": {"type": "string", "description": "نام یگان، مثلا 'یگان اصفهان' — اختیاری است"},
+                    "unit": {"type": "string", "description": "نام یگان — اختیاری"},
                     "role": {"type": "string", "description": "سمت، مثلا 'مکانیک'"},
                     "specialty": {"type": "string", "description": "تخصص، مثلا 'موتور' یا 'برق'"},
                     "hourly_rate": {"type": "number", "minimum": 0, "description": "نرخ ساعت عادی؛ عدد نامنفی"},
                     "overtime_rate": {"type": "number", "minimum": 0, "description": "نرخ ساعت اضافه‌کاری؛ عدد نامنفی"},
-                    "start_date": {"type": "string", "description": "تاریخ شروع به کار شمسی «YYYY/MM/DD» — اختیاری است"},
+                    "start_date": {"type": "string", "description": "تاریخ شروع به کار شمسی «YYYY/MM/DD» — اختیاری"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
                 "required": ["first_name", "last_name", "national_id"],
@@ -444,7 +443,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "add_mechanic_to_garage",
-            "description": "یک پرسنل را به تعمیرکاران یک تعمیرگاه اضافه کن؛ بعد می‌شود او را به حکم کارهای همان تعمیرگاه اضافه کرد.",
+            "description": "پرسنل را تعمیرکار تعمیرگاه کن تا به حکم‌های همان تعمیرگاه برود.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -459,7 +458,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "delete_equipment",
-            "description": "یک تجهیز را با شماره رهگیری (EQ-…) یا پلاک حذف کن. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "description": "یک تجهیز را با شماره رهگیری (EQ-…) یا پلاک حذف کن. فقط بی‌اتصال حذف می‌شود؛ وصل بود اتصال‌ها و دلیل برمی‌گردد.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -473,7 +472,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "edit_equipment",
-            "description": "یک تجهیز را ویرایش کن: نام، نوع، یگان یا پلاک (پلاک تازه باید رسمی و یکتا باشد). فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "description": "یک تجهیز را ویرایش کن: نام، نوع، یگان یا پلاک (پلاک تازه باید رسمی و یکتا باشد). فقط فیلد گفته‌شده را بفرست.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -491,11 +490,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "delete_evaluation",
-            "description": "یک ارزیابی را با شماره رهگیری (EV-…) حذف کن. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "description": "یک ارزیابی را با شماره رهگیری (EV-…) حذف کن. فقط بی‌اتصال حذف می‌شود؛ وصل بود اتصال‌ها و دلیل برمی‌گردد.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "evaluation_id": {"type": "string", "description": "شماره رهگیری ارزیابی، مثلا 'EV-001'"},
+                    "evaluation_id": {"type": "string", "description": "شماره ارزیابی (EV-001)"},
                 },
                 "required": ["evaluation_id"],
             },
@@ -505,15 +504,15 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "edit_evaluation",
-            "description": "یک ارزیابی را ویرایش کن: خلاصه، توضیح، زیرمجموعه یا تاریخ شمسی. فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "description": "یک ارزیابی را ویرایش کن: خلاصه، توضیح، زیرمجموعه یا تاریخ شمسی. فقط فیلد گفته‌شده را بفرست.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "evaluation_id": {"type": "string", "description": "شماره رهگیری ارزیابی، مثلا 'EV-001'"},
+                    "evaluation_id": {"type": "string", "description": "شماره ارزیابی (EV-001)"},
                     "summary": {"type": "string", "description": "خلاصه تازه"},
                     "note": {"type": "string", "description": "توضیح تازه"},
                     "subsystem": {"type": "string", "description": "زیرمجموعه تازه"},
-                    "date": {"type": "string", "description": "تاریخ شمسی تازه «YYYY/MM/DD»"},
+                    "date": {"type": "string", "description": "تاریخ شمسی تازه YYYY/MM/DD"},
                 },
                 "required": ["evaluation_id"],
             },
@@ -523,11 +522,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "delete_fault",
-            "description": "یک خرابی را با شماره رهگیری (FLT-…) حذف کن. خرابیِ داخل درخواست یا حکم کار حذف نمی\u200cشود. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "description": "یک خرابی را با شماره رهگیری (FLT-…) حذف کن. خرابیِ داخل درخواست یا حکم کار حذف نمی\u200cشود. فقط بی‌اتصال حذف می‌شود؛ وصل بود اتصال‌ها و دلیل برمی‌گردد.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "fault_id": {"type": "string", "description": "شماره رهگیری خرابی، مثلا 'FLT-001'"},
+                    "fault_id": {"type": "string", "description": "شماره خرابی (FLT-001)"},
                 },
                 "required": ["fault_id"],
             },
@@ -537,11 +536,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "edit_fault",
-            "description": "یک خرابی را ویرایش کن: شرح، زیرمجموعه، دسته یا تاثیر؛ آمادگی ارزیابی مادر خودکار از اول حساب می\u200cشود. فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "description": "یک خرابی را ویرایش کن: شرح، زیرمجموعه، دسته یا تاثیر؛ آمادگی ارزیابی مادر خودکار از اول حساب می\u200cشود. فقط فیلد گفته‌شده را بفرست.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "fault_id": {"type": "string", "description": "شماره رهگیری خرابی، مثلا 'FLT-001'"},
+                    "fault_id": {"type": "string", "description": "شماره خرابی (FLT-001)"},
                     "description": {"type": "string", "description": "شرح تازه خرابی"},
                     "subsystem": {"type": "string", "description": "زیرمجموعه تازه"},
                     "severity": {"type": "string", "description": "دسته تازه: عملیاتی / عملیاتی مشروط / غیر عملیاتی"},
@@ -555,11 +554,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "delete_repair_request",
-            "description": "یک درخواست تعمیراتی را با شماره رهگیری (REQ-…) حذف کن. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "description": "یک درخواست تعمیراتی را با شماره رهگیری (REQ-…) حذف کن. فقط بی‌اتصال حذف می‌شود؛ وصل بود اتصال‌ها و دلیل برمی‌گردد.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "request_id": {"type": "string", "description": "شماره رهگیری درخواست، مثلا 'REQ-001'"},
+                    "request_id": {"type": "string", "description": "شماره درخواست (REQ-001)"},
                 },
                 "required": ["request_id"],
             },
@@ -569,13 +568,13 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "edit_repair_request",
-            "description": "یک درخواست تعمیراتی را ویرایش کن: شرح یا تاریخ شمسی. وضعیت درخواست با این ابزار عوض نمی\u200cشود (تایید/رد کار خودشان است). فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "description": "یک درخواست تعمیراتی را ویرایش کن: شرح یا تاریخ شمسی. وضعیت درخواست با این ابزار عوض نمی\u200cشود (تایید/رد کار خودشان است). فقط فیلد گفته‌شده را بفرست.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "request_id": {"type": "string", "description": "شماره رهگیری درخواست، مثلا 'REQ-001'"},
+                    "request_id": {"type": "string", "description": "شماره درخواست (REQ-001)"},
                     "description": {"type": "string", "description": "شرح تازه درخواست"},
-                    "date": {"type": "string", "description": "تاریخ شمسی تازه «YYYY/MM/DD»"},
+                    "date": {"type": "string", "description": "تاریخ شمسی تازه YYYY/MM/DD"},
                 },
                 "required": ["request_id"],
             },
@@ -585,11 +584,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "delete_work_order",
-            "description": "یک حکم کار را با شماره رهگیری (WO-…) حذف کن. حکم دارای تعمیرکار، قطعه یا خرابی حذف نمی\u200cشود (لغو با cancel_work_order است). فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "description": "یک حکم کار را با شماره رهگیری (WO-…) حذف کن. حکم دارای تعمیرکار، قطعه یا خرابی حذف نمی\u200cشود (لغو با cancel_work_order است). فقط بی‌اتصال حذف می‌شود؛ وصل بود اتصال‌ها و دلیل برمی‌گردد.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "work_order_id": {"type": "string", "description": "شماره حکم کار (WO-001)"},
                 },
                 "required": ["work_order_id"],
             },
@@ -599,11 +598,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "edit_work_order",
-            "description": "یک حکم کار را ویرایش کن: تعمیرگاه، تاریخ صدور یا تاریخ پایان. وضعیت حکم با این ابزار عوض نمی\u200cشود (بستن/لغو کار خودشان است). فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "description": "یک حکم کار را ویرایش کن: تعمیرگاه، تاریخ صدور یا تاریخ پایان. وضعیت حکم با این ابزار عوض نمی\u200cشود (بستن/لغو کار خودشان است). فقط فیلد گفته‌شده را بفرست.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "work_order_id": {"type": "string", "description": "شماره حکم کار (WO-001)"},
                     "garage": {"type": "string", "description": "تعمیرگاه تازه: شماره رهگیری (GRG-001) یا نام آن"},
                     "shop": {"type": "string", "description": "نام نمایشی تعمیرگاه"},
                     "date": {"type": "string", "description": "تاریخ صدور شمسی «YYYY/MM/DD»"},
@@ -617,7 +616,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "delete_garage",
-            "description": "یک تعمیرگاه را با شماره رهگیری (GRG-…) یا نام حذف کن. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "description": "یک تعمیرگاه را با شماره رهگیری (GRG-…) یا نام حذف کن. فقط بی‌اتصال حذف می‌شود؛ وصل بود اتصال‌ها و دلیل برمی‌گردد.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -631,7 +630,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "edit_garage",
-            "description": "یک تعمیرگاه را ویرایش کن: نام (یکتا)، شهر، استان، یگان، مدیر یا تلفن مدیر. فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "description": "یک تعمیرگاه را ویرایش کن: نام (یکتا)، شهر، استان، یگان، مدیر یا تلفن مدیر. فقط فیلد گفته‌شده را بفرست.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -651,11 +650,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "delete_personnel",
-            "description": "یک پرسنل را با کد پرسنلی (PER-…) حذف کن. پرسنلِ تعمیرکار تعمیرگاه یا دارای ساعت در حکم کار حذف نمی\u200cشود. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "description": "یک پرسنل را با کد پرسنلی (PER-…) حذف کن. پرسنلِ تعمیرکار تعمیرگاه یا دارای ساعت در حکم کار حذف نمی\u200cشود. فقط بی‌اتصال حذف می‌شود؛ وصل بود اتصال‌ها و دلیل برمی‌گردد.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "personnel_code": {"type": "string", "description": "کد پرسنلی، مثلا 'PER-001'"},
+                    "personnel_code": {"type": "string", "description": "کد پرسنلی (PER-001)"},
                 },
                 "required": ["personnel_code"],
             },
@@ -665,11 +664,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "edit_personnel",
-            "description": "یک پرسنل را ویرایش کن: نام، کد ملی (۱۰ رقمی و یکتا)، تلفن، یگان، سمت، تخصص، نرخ\u200cها، تاریخ شروع یا فعال/غیرفعال. فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "description": "یک پرسنل را ویرایش کن: نام، کد ملی (۱۰ رقمی و یکتا)، تلفن، یگان، سمت، تخصص، نرخ\u200cها، تاریخ شروع یا فعال/غیرفعال. فقط فیلد گفته‌شده را بفرست.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "personnel_code": {"type": "string", "description": "کد پرسنلی، مثلا 'PER-001'"},
+                    "personnel_code": {"type": "string", "description": "کد پرسنلی (PER-001)"},
                     "first_name": {"type": "string", "description": "نام تازه"},
                     "last_name": {"type": "string", "description": "نام خانوادگی تازه"},
                     "national_id": {"type": "string", "description": "کد ملی تازه، ۱۰ رقم"},
@@ -690,7 +689,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "delete_unit",
-            "description": "یک یگان را با کد (U-…) یا نام حذف کن. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "description": "یک یگان را با کد (U-…) یا نام حذف کن. فقط بی‌اتصال حذف می‌شود؛ وصل بود اتصال‌ها و دلیل برمی‌گردد.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -704,7 +703,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "edit_unit",
-            "description": "یک یگان را ویرایش کن: نام (یکتا) یا کد (یکتا؛ ارجاع تجهیز/پرسنل/تعمیرگاه همراهش به\u200cروز می\u200cشود). فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "description": "یک یگان را ویرایش کن: نام (یکتا) یا کد (یکتا؛ ارجاع تجهیز/پرسنل/تعمیرگاه همراهش به\u200cروز می\u200cشود). فقط فیلد گفته‌شده را بفرست.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -720,7 +719,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "delete_fault_bank_row",
-            "description": "یک ردیف بانک خرابی را با شماره رهگیری (FB-…) حذف کن. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "description": "یک ردیف بانک خرابی را با شماره رهگیری (FB-…) حذف کن. فقط بی‌اتصال حذف می‌شود؛ وصل بود اتصال‌ها و دلیل برمی‌گردد.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -776,7 +775,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "run_report",
-            "description": "گزارش یا آمار از دیتابیس بگیر. اول یک گزارش آماده را با report انتخاب کن؛ فقط وقتی هیچ گزارش آماده‌ای جواب نمی‌دهد، با sql یک کوئری SELECT بنویس (فقط خواندنی).",
+            "description": "گزارش/آمار بگیر: اول report آماده؛ فقط اگر جواب نداد sql با یک SELECT خواندنی.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -792,7 +791,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "build_report",
-            "description": "گزارش‌ساز — تنها راه گرفتن لیست/فهرست/گرید: هر وقت کاربر لیست چیزی را خواست («لیست بده»، «لیست کن»، «بده»، «بیار») این ابزار را صدا بزن — مثلا تجهیزهای یگان اصفهان با آمادگی زیر ۵۰٪، یا حکم کارهای یک تعمیرگاه با جمع هزینه بالای فلان. فقط یک خط برمی‌گرداند: نام لیست + تعداد واقعی ردیف (مثلا «تجهیزها — 63,000 ردیف»)؛ هیچ ردیفی در چت نمی‌آید — لیست کامل فقط در PDF گزارش است و دکمه دانلود زیر پیام می‌آید. فیلترها با AND ترکیب می‌شوند؛ تاریخ شمسی YYYY/MM/DD و آمادگی و هزینه عدد هستند. نما و فیلدهایش: equipment (تجهیزها: plate پلاک، name نام خودرو، unit یگان، readiness آمادگی ٪، status وضعیت، eval_date تاریخ ارزیابی، open_faults خرابی باز)، evaluations (ارزیابی‌ها: tracking شماره، plate، vehicle خودرو، date تاریخ، subsystem زیرمجموعه، readiness، status، created_by ثبت‌کننده، faults تعداد خرابی)، faults (خرابی‌ها: tracking، plate، vehicle، description شرح خرابی، subsystem، severity دسته، impact تاثیر، status، eval_date)، requests (درخواست‌ها: tracking شماره درخواست، plate، vehicle، date تاریخ، created_by، status، faults خرابی‌ها، evaluation_id)، work_orders (حکم کارها: tracking شماره حکم کار، request_id درخواست، plate، vehicle، garage تعمیرگاه، date تاریخ صدور، end_date تاریخ پایان، status، total_cost جمع هزینه). عملگرها: eq مساوی، ne غیر از، lt کمتر از، le حداکثر، gt بیشتر از، ge حداقل، contains شامل، starts_with شروع با.",
+            "description": "گزارش‌ساز، تنها راه لیست/فهرست/گرید («لیست بده»، «بیار»): فقط یک خط برمی‌گرداند (نام + تعداد واقعی ردیف)؛ ردیفی در چت نمی‌آید، لیست کامل در PDF با دکمه دانلود است. فیلترها AND؛ تاریخ شمسی YYYY/MM/DD، آمادگی و هزینه عدد. نماها و فیلدها: equipment(plate,name,unit,readiness,status,eval_date,open_faults) evaluations(tracking,plate,vehicle,date,subsystem,readiness,status,created_by,faults) faults(tracking,plate,vehicle,description,subsystem,severity,impact,status,eval_date) requests(tracking,plate,vehicle,date,created_by,status,faults,evaluation_id) work_orders(tracking,request_id,plate,vehicle,garage,date,end_date,status,total_cost). عملگرها: eq,ne,lt,le,gt,ge,contains,starts_with.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -809,7 +808,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "search_articles",
-            "description": "در وب مقاله پیدا کن. وقتی کاربر درباره یک قطعه یا جزء خودرو سوال دارد از این استفاده کن. اگر کاربر خرابی‌های یک خودرو را نمی‌داند و می‌خواهد اول ببیند تا انتخاب کند، اجزای زیرمجموعه و خرابی‌های احتمالی‌اش را با این سرچ کن، مرتب نشان بده و بگذار انتخاب کند.",
+            "description": "مقاله وب پیدا کن: سوال قطعه/جزء، یا اجزا و خرابی‌های احتمالی زیرمجموعه برای انتخاب کاربر.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -824,7 +823,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "read_article",
-            "description": "متن کامل یک مقاله را از روی لینکش بخوان تا محتوایش را نشان بدهی، نه فقط لینک را.",
+            "description": "متن کامل مقاله را از لینک بخوان و نشان بده.",
             "parameters": {
                 "type": "object",
                 "properties": {

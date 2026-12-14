@@ -165,8 +165,11 @@ class RandomPlatesTest(unittest.TestCase):
     def test_05_tool_wiring(self):
         """ابزار چت + allowlist + شمار ابزار ۳۰."""
         _seed_mixed()
-        self.assertIn("assign_random_official_plates",
-                      tool_select.stage_tools("123"))
+        # راوند ۶۶: فقط با سرنخ «رندوم» می‌آید.
+        names = tool_select.tool_names(tool_select.select_tools(
+            [{"role": "user", "content": "پلاک رندوم بده"}],
+            active_plate="123"))
+        self.assertIn("assign_random_official_plates", names)
         self.assertEqual(len(tools.TOOLS), 51)  # راوند ۶۴: ویرایش ردیف دستمزد/قطعه هم اضافه شد
 
     def test_06_update_dashless_stored_plate_really_changes(self):

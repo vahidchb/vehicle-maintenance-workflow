@@ -194,8 +194,11 @@ class PlateFormatTest(unittest.TestCase):
             json.dumps({"old_plate": "123",
                         "new_plate": "12ب345-11"}))
         self.assertEqual(message, "پلاک 123 به 12ب345-11 تغییر کرد.")
-        self.assertIn("update_equipment_plate",
-                      tool_select.stage_tools("12ب345-11"))
+        # راوند ۶۶: با سرنخ «پلاک … اصلاح» می‌آید، نه همیشه با مرحله.
+        names = tool_select.tool_names(tool_select.select_tools(
+            [{"role": "user", "content": "پلاک 123 را اصلاح کن"}],
+            active_plate="12ب345-11"))
+        self.assertIn("update_equipment_plate", names)
         self.assertEqual(len(tools.TOOLS), 51)  # راوند ۶۴: ویرایش ردیف دستمزد/قطعه هم اضافه شد
 
     def test_09_get_vehicle_finds_pre_r27_dashless_plate(self):

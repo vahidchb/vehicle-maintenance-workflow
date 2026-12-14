@@ -155,6 +155,7 @@ CREATE TABLE IF NOT EXISTS session_memory (
     summary TEXT NOT NULL DEFAULT '',
     recent_messages TEXT NOT NULL DEFAULT '[]',
     active_plate TEXT NOT NULL DEFAULT '',
+    pending_summary TEXT NOT NULL DEFAULT '[]',
     updated_at TEXT NOT NULL DEFAULT ''
 );
 -- last_report_spec (راوند ۳۸): آخرین spec گزارش هر سشن — دکمه دانلود
@@ -659,6 +660,12 @@ def migrate(conn: sqlite3.Connection,
     if "active_plate" not in sm_columns:
         conn.execute(
             "ALTER TABLE session_memory ADD COLUMN active_plate TEXT NOT NULL DEFAULT ''"
+        )
+    # راوند ۶۶: پیام‌های منتظر خلاصه‌سازی پس‌زمینه (JSON) — جواب چت
+    # منتظر فراخوانی مدل خلاصه‌ساز نمی‌ماند و چیزی هم گم نمی‌شود.
+    if "pending_summary" not in sm_columns:
+        conn.execute(
+            "ALTER TABLE session_memory ADD COLUMN pending_summary TEXT NOT NULL DEFAULT '[]'"
         )
     # جدول vehicle_context (راوند ۱۵): اگر دیتابیس قدیمی است و این جدول
     # را ندارد، بسازش (داده‌های دیگر دست نمی‌خورند).

@@ -170,7 +170,8 @@ class LazyToolsTest(unittest.TestCase):
         names = self._names("برای پلاک 123 ارزیابی ثبت کن")
         self.assertIn("register_evaluation", names)
         self.assertIn("register_fault", names)
-        self.assertIn("set_equipment_unit", names)
+        # راوند ۶۶: تغییر یگان فقط با سرنخ یگان+عوض می‌آید.
+        self.assertNotIn("set_equipment_unit", names)
         self.assertNotIn("search_evaluation", names)
         self.assertNotIn("register_garage", names)
 
