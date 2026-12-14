@@ -934,11 +934,19 @@ def list_inspections() -> list[dict]:
 def add_evaluation(plate: str, subsystem: str, summary: str, note: str = "",
                    date: str | None = None, created_by: str = "شما",
                    inspection_id: str = "", extra: dict | None = None) -> dict:
-    """یک ارزیابی برای یک خودرو ثبت کن (قدم اول روال نت)."""
+    """یک ارزیابی برای یک خودرو ثبت کن (قدم اول روال نت).
+
+    پلاک همیشه به شکل ذخیره‌شده خود خودرو نوشته می‌شود (راوند ۵۰)؛
+    مدل پلاک را با ارقام فارسی یا شکل «ایران ۴۱» می‌فرستاد و ارزیابی
+    با همان شکل خام ذخیره می‌شد، بعد مرحله آن را پیدا نمی‌کرد و
+    ثبت خرابی با «قدم ثبت خرابی الان نوبت نیست» رد می‌شد.
+    """
+    vehicle = get_vehicle(plate)
+    canonical_plate = vehicle["plate"] if vehicle else normalize_plate(plate)
     with db.lock:
         record = {
             "tracking": next_tracking("EV"),
-            "plate": plate.strip(),
+            "plate": canonical_plate,
             "inspection_id": inspection_id.strip().upper() if inspection_id else "",
             "subsystem": subsystem,
             "note": note,
@@ -977,16 +985,50 @@ def list_evaluations() -> list[dict]:
     return [_record(r) for r in rows]
 
 
+
+_FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+
+
+def _plate_variants(plate: str) -> list[str]:
+    """شکل‌های مختلف یک پلاک برای خواندن ردیف‌های قدیمی.
+
+    ارزیابی‌هایی که قبل از راوند ۵۰ با پلاک خام مدل ذخیره شده‌اند
+    (ارقام فارسی، شکل «ایران ۴۱»، بی‌خط) با پلاک کانونی خودرو جور
+    نمی‌شدند و مرحله آن‌ها را نمی‌دید. خواندن با همه شکل‌ها آن
+    ردیف‌ها را هم پیدا می‌کند؛ نوشتن از این به بعد کانونی است.
+    """
+    raw = (plate or "").strip()
+    canon = normalize_plate(raw)
+    variants = {raw, canon, canon.replace("-", "")}
+    fa = canon.translate(_FA_DIGITS)
+    variants.add(fa)
+    variants.add(fa.replace("-", ""))
+    match = re.match(r"^(.*)-(\d{2})$", canon)
+    if match:
+        variants.add(f"{match.group(1)}-ایران {match.group(2)}")
+        variants.add(f"{match.group(1)} ایران {match.group(2)}")
+        fa_head, _, fa_tail = fa.rpartition("-")
+        variants.add(f"{fa_head}-ایران {fa_tail}")
+        variants.add(f"{fa_head} ایران {fa_tail}")
+    return [v for v in variants if v]
+
+
+def _plate_in_clause(plate: str) -> tuple[str, list[str]]:
+    variants = _plate_variants(plate)
+    return ",".join("?" * len(variants)), variants
+
 def evaluations_for_plate(plate: str) -> list[dict]:
     """ارزیابی‌های یک پلاک، به ترتیب ثبت — با ایندکس پلاک (راوند ۲۹).
 
     قبلاً workflow.current_stage همه ارزیابی‌ها (۶ میلیون ردیف) را
     می‌خواند و در پایتون فیلتر می‌کرد؛ حالا فقط همین پلاک خوانده می‌شود.
     """
+    clause, variants = _plate_in_clause(plate)
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM evaluations WHERE plate = ? ORDER BY rowid",
-            (plate.strip(),),
+            f"SELECT * FROM evaluations WHERE plate IN ({clause})"
+            " ORDER BY rowid",
+            variants,
         ).fetchall()
     return [_record(r) for r in rows]
 
@@ -1026,10 +1068,12 @@ def _clean_impact(impact) -> int | None:
 
 def latest_evaluation_for_plate(plate: str) -> dict | None:
     """آخرین ارزیابی یک پلاک (بیشترین rowid)؛ اگر نداشت None."""
+    clause, variants = _plate_in_clause(plate)
     with db.connect() as conn:
         row = conn.execute(
-            "SELECT * FROM evaluations WHERE plate = ? ORDER BY rowid DESC LIMIT 1",
-            (plate.strip(),),
+            f"SELECT * FROM evaluations WHERE plate IN ({clause})"
+            " ORDER BY rowid DESC LIMIT 1",
+            variants,
         ).fetchone()
     return _record(row) if row is not None else None
 
@@ -1254,10 +1298,12 @@ def faults_for_evaluation(evaluation_id: str) -> list[dict]:
 
 def open_faults_for_plate(plate: str) -> list[dict]:
     """خرابی‌های «باز» یک پلاک، به ترتیب ثبت — با ایندکس پلاک (راوند ۲۹)."""
+    clause, variants = _plate_in_clause(plate)
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM faults WHERE plate = ? AND status = 'باز' ORDER BY rowid",
-            (plate.strip(),),
+            f"SELECT * FROM faults WHERE plate IN ({clause})"
+            " AND status = 'باز' ORDER BY rowid",
+            variants,
         ).fetchall()
     return [_record(r) for r in rows]
 
@@ -1394,10 +1440,12 @@ def list_requests() -> list[dict]:
 
 def requests_for_plate(plate: str) -> list[dict]:
     """درخواست‌های یک پلاک، به ترتیب ثبت — با ایندکس پلاک (راوند ۲۹)."""
+    clause, variants = _plate_in_clause(plate)
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM repair_requests WHERE plate = ? ORDER BY rowid",
-            (plate.strip(),),
+            f"SELECT * FROM repair_requests WHERE plate IN ({clause})"
+            " ORDER BY rowid",
+            variants,
         ).fetchall()
     return [_record(r) for r in rows]
 
