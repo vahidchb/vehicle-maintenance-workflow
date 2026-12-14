@@ -222,9 +222,9 @@ def register_evaluation_step(plate: str, subsystem: str = "", summary: str = "",
     می‌شود. اگر تاریخ داده نشد، امروز سیستم می‌خورد.
     ثبت‌کننده پیش‌فرض «شما» است تا وقتی لاگین بیاید.
     """
-    if not (summary or "").strip():
-        return {"ok": False, "tracking": None,
-                "message": "نمی‌توانم ارزیابی ثبت کنم؛ خلاصه ارزیابی را بگو."}
+    # خلاصه و توضیح اختیاری‌اند (وحید ۲۰۲۶-۱۲-۱۴): «ارزیابی ثبت کن»
+    # کافی است؛ تاریخ هم اگر داده نشد امروز می‌خورد.
+    summary = (summary or "").strip() or "ارزیابی"
     if store.get_vehicle(plate) is None:
         return {"ok": False, "tracking": None,
                 "message": "نمی‌توانم ارزیابی ثبت کنم؛ مرحله «ثبت تجهیز» هنوز انجام نشده است. "

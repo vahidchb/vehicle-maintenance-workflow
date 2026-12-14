@@ -498,7 +498,8 @@ class EquipmentForm(BaseModel):
 class EvaluationForm(BaseModel):
     plate: str
     subsystem: str = ""
-    summary: str
+    # خلاصه اختیاری است (وحید ۲۰۲۶-۱۲-۱۴)؛ خالی یعنی «ارزیابی»
+    summary: str = ""
     date: str | None = None
 
 

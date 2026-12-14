@@ -96,18 +96,18 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "register_evaluation",
-            "description": "برای یک خودرو ارزیابی ثبت کن (ارزیابی همان بازدید است). ارزیابی می‌تواند بدون خرابی باشد. تاریخ اگر داده نشد امروز سیستم می‌خورد.",
+            "description": "برای یک خودرو ارزیابی ثبت کن (ارزیابی همان بازدید است). ارزیابی می‌تواند بدون خرابی باشد. خلاصه، توضیح و تاریخ همه اختیاری‌اند و نباید برایشان از کاربر بپرسی؛ «ارزیابی ثبت کن» کافی است و تاریخ پیش‌فرض امروز است.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "plate": {"type": "string", "description": "شماره پلاک خودرو"},
                     "subsystem": {"type": "string", "description": "زیرمجموعه، مثلا 'موتور' یا 'چرخ' — اختیاری است؛ اگر کاربر نگفت خالی بگذار"},
-                    "summary": {"type": "string", "description": "خلاصه ارزیابی"},
+                    "summary": {"type": "string", "description": "خلاصه ارزیابی — اختیاری است؛ اگر کاربر نگفت خالی بگذار و نپرس"},
                     "note": {"type": "string", "description": "توضیح ارزیابی — اختیاری است"},
                     "date": {"type": "string", "description": "تاریخ شمسی «YYYY/MM/DD» — اختیاری است؛ اگر ندادی امروز می‌خورد"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
-                "required": ["plate", "summary"],
+                "required": ["plate"],
             },
         },
     },
