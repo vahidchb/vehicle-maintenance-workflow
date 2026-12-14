@@ -116,8 +116,11 @@ class PromptRulesPreservedTest(unittest.TestCase):
     def test_lazy_tool_visibility(self):
         self.assertIn("فقط ابزارهای مربوط به همین پیام را می‌بینی", SYSTEM_PROMPT)
 
-    def test_never_delete_faults(self):
-        self.assertIn("هیچ خرابی‌ای پاک نمی‌شود", SYSTEM_PROMPT)
+    def test_delete_only_unconnected(self):
+        # راوند ۶۱ (قانون تازه وحید): حذف/ویرایش برای همه رکوردها هست،
+        # ولی حذف فقط برای رکورد بی‌اتصال — خرابی هم همین قانون را دارد.
+        self.assertIn("حذف فقط برای رکورد بی‌اتصال است", SYSTEM_PROMPT)
+        self.assertIn("داخل درخواست/حکم کار حذف نمی‌شود", SYSTEM_PROMPT)
 
 
 if __name__ == "__main__":

@@ -200,7 +200,9 @@ class LazyToolsTest(unittest.TestCase):
         names = self._names("وضعیت درخواست REQ-001 چیست؟")
         self.assertIn("search_repair_request", names)
         self.assertIn("search_evaluation", names)
-        self.assertNotIn("register_garage", names)
+        # راوند ۵۸+۶۱: شماره رهگیری ابزار قدم و حذف/ویرایش همان رکورد را می‌آورد
+        self.assertIn("delete_repair_request", names)
+        self.assertIn("edit_repair_request", names)
 
     def test_zwnj_hint(self):
         """سرنخ با نیم‌فاصله (جست‌وجو) هم کار می‌کند."""

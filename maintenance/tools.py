@@ -11,7 +11,7 @@
 import json
 import threading
 
-from . import config, report_builder, reports, store, workflow
+from . import config, deletion, editing, report_builder, reports, store, workflow
 from .plates import normalize_plate
 
 # معرفی ابزارها به مدل، با فرمت OpenAI function calling
@@ -423,6 +423,281 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "delete_equipment",
+            "description": "یک تجهیز را با شماره رهگیری (EQ-…) یا پلاک حذف کن. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "equipment_id": {"type": "string", "description": "شماره رهگیری تجهیز (EQ-001) یا پلاک آن"},
+                },
+                "required": ["equipment_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_equipment",
+            "description": "یک تجهیز را ویرایش کن: نام، نوع، یگان یا پلاک (پلاک تازه باید رسمی و یکتا باشد). فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "equipment_id": {"type": "string", "description": "شماره رهگیری تجهیز (EQ-001) یا پلاک فعلی"},
+                    "name": {"type": "string", "description": "نام تازه خودرو"},
+                    "kind": {"type": "string", "description": "نوع تازه تجهیز"},
+                    "unit": {"type": "string", "description": "نام یگان تازه"},
+                    "plate": {"type": "string", "description": "پلاک تازه به قالب رسمی، مثلا '12ب345-11'"},
+                },
+                "required": ["equipment_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "delete_evaluation",
+            "description": "یک ارزیابی را با شماره رهگیری (EV-…) حذف کن. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "evaluation_id": {"type": "string", "description": "شماره رهگیری ارزیابی، مثلا 'EV-001'"},
+                },
+                "required": ["evaluation_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_evaluation",
+            "description": "یک ارزیابی را ویرایش کن: خلاصه، توضیح، زیرمجموعه یا تاریخ شمسی. فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "evaluation_id": {"type": "string", "description": "شماره رهگیری ارزیابی، مثلا 'EV-001'"},
+                    "summary": {"type": "string", "description": "خلاصه تازه"},
+                    "note": {"type": "string", "description": "توضیح تازه"},
+                    "subsystem": {"type": "string", "description": "زیرمجموعه تازه"},
+                    "date": {"type": "string", "description": "تاریخ شمسی تازه «YYYY/MM/DD»"},
+                },
+                "required": ["evaluation_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "delete_fault",
+            "description": "یک خرابی را با شماره رهگیری (FLT-…) حذف کن. خرابیِ داخل درخواست یا حکم کار حذف نمی\u200cشود. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "fault_id": {"type": "string", "description": "شماره رهگیری خرابی، مثلا 'FLT-001'"},
+                },
+                "required": ["fault_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_fault",
+            "description": "یک خرابی را ویرایش کن: شرح، زیرمجموعه، دسته یا تاثیر؛ آمادگی ارزیابی مادر خودکار از اول حساب می\u200cشود. فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "fault_id": {"type": "string", "description": "شماره رهگیری خرابی، مثلا 'FLT-001'"},
+                    "description": {"type": "string", "description": "شرح تازه خرابی"},
+                    "subsystem": {"type": "string", "description": "زیرمجموعه تازه"},
+                    "severity": {"type": "string", "description": "دسته تازه: عملیاتی / عملیاتی مشروط / غیر عملیاتی"},
+                    "impact": {"type": "integer", "description": "تاثیر تازه روی آمادگی، ۰ تا ۱۰۰"},
+                },
+                "required": ["fault_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "delete_repair_request",
+            "description": "یک درخواست تعمیراتی را با شماره رهگیری (REQ-…) حذف کن. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "request_id": {"type": "string", "description": "شماره رهگیری درخواست، مثلا 'REQ-001'"},
+                },
+                "required": ["request_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_repair_request",
+            "description": "یک درخواست تعمیراتی را ویرایش کن: شرح یا تاریخ شمسی. وضعیت درخواست با این ابزار عوض نمی\u200cشود (تایید/رد کار خودشان است). فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "request_id": {"type": "string", "description": "شماره رهگیری درخواست، مثلا 'REQ-001'"},
+                    "description": {"type": "string", "description": "شرح تازه درخواست"},
+                    "date": {"type": "string", "description": "تاریخ شمسی تازه «YYYY/MM/DD»"},
+                },
+                "required": ["request_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "delete_work_order",
+            "description": "یک حکم کار را با شماره رهگیری (WO-…) حذف کن. حکم دارای تعمیرکار، قطعه یا خرابی حذف نمی\u200cشود (لغو با cancel_work_order است). فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                },
+                "required": ["work_order_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_work_order",
+            "description": "یک حکم کار را ویرایش کن: تعمیرگاه، تاریخ صدور یا تاریخ پایان. وضعیت حکم با این ابزار عوض نمی\u200cشود (بستن/لغو کار خودشان است). فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "garage": {"type": "string", "description": "تعمیرگاه تازه: شماره رهگیری (GRG-001) یا نام آن"},
+                    "shop": {"type": "string", "description": "نام نمایشی تعمیرگاه"},
+                    "date": {"type": "string", "description": "تاریخ صدور شمسی «YYYY/MM/DD»"},
+                    "end_date": {"type": "string", "description": "تاریخ پایان شمسی «YYYY/MM/DD»؛ خالی یعنی پایان ندارد"},
+                },
+                "required": ["work_order_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "delete_garage",
+            "description": "یک تعمیرگاه را با شماره رهگیری (GRG-…) یا نام حذف کن. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "garage_id": {"type": "string", "description": "شماره رهگیری تعمیرگاه (GRG-001) یا نام آن"},
+                },
+                "required": ["garage_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_garage",
+            "description": "یک تعمیرگاه را ویرایش کن: نام (یکتا)، شهر، استان، یگان، مدیر یا تلفن مدیر. فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "garage_id": {"type": "string", "description": "شماره رهگیری تعمیرگاه (GRG-001) یا نام فعلی"},
+                    "name": {"type": "string", "description": "نام تازه تعمیرگاه"},
+                    "city": {"type": "string", "description": "شهر تازه"},
+                    "province": {"type": "string", "description": "استان تازه"},
+                    "unit": {"type": "string", "description": "نام یگان تازه"},
+                    "manager_name": {"type": "string", "description": "نام مدیر تازه"},
+                    "manager_phone": {"type": "string", "description": "تلفن مدیر تازه"},
+                },
+                "required": ["garage_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "delete_personnel",
+            "description": "یک پرسنل را با کد پرسنلی (PER-…) حذف کن. پرسنلِ تعمیرکار تعمیرگاه یا دارای ساعت در حکم کار حذف نمی\u200cشود. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "personnel_code": {"type": "string", "description": "کد پرسنلی، مثلا 'PER-001'"},
+                },
+                "required": ["personnel_code"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_personnel",
+            "description": "یک پرسنل را ویرایش کن: نام، کد ملی (۱۰ رقمی و یکتا)، تلفن، یگان، سمت، تخصص، نرخ\u200cها، تاریخ شروع یا فعال/غیرفعال. فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "personnel_code": {"type": "string", "description": "کد پرسنلی، مثلا 'PER-001'"},
+                    "first_name": {"type": "string", "description": "نام تازه"},
+                    "last_name": {"type": "string", "description": "نام خانوادگی تازه"},
+                    "national_id": {"type": "string", "description": "کد ملی تازه، ۱۰ رقم"},
+                    "phone": {"type": "string", "description": "تلفن تازه"},
+                    "unit": {"type": "string", "description": "نام یگان تازه"},
+                    "role": {"type": "string", "description": "سمت تازه"},
+                    "specialty": {"type": "string", "description": "تخصص تازه"},
+                    "hourly_rate": {"type": "number", "description": "نرخ ساعت عادی تازه"},
+                    "overtime_rate": {"type": "number", "description": "نرخ اضافه‌کاری تازه"},
+                    "start_date": {"type": "string", "description": "تاریخ شروع شمسی «YYYY/MM/DD»"},
+                    "active": {"type": "boolean", "description": "فعال باشد یا نه"},
+                },
+                "required": ["personnel_code"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "delete_unit",
+            "description": "یک یگان را با کد (U-…) یا نام حذف کن. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "unit_code": {"type": "string", "description": "کد یگان (U-001) یا نام آن"},
+                },
+                "required": ["unit_code"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_unit",
+            "description": "یک یگان را ویرایش کن: نام (یکتا) یا کد (یکتا؛ ارجاع تجهیز/پرسنل/تعمیرگاه همراهش به\u200cروز می\u200cشود). فقط فیلدهایی را بفرست که کاربر می\u200cخواهد عوض شوند؛ بقیه دست\u200cنخورده می\u200cمانند.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "unit_code": {"type": "string", "description": "کد فعلی یگان (U-001) یا نام فعلی"},
+                    "name": {"type": "string", "description": "نام تازه یگان"},
+                    "code": {"type": "string", "description": "کد تازه یگان"},
+                },
+                "required": ["unit_code"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "delete_fault_bank_row",
+            "description": "یک ردیف بانک خرابی را با شماره رهگیری (FB-…) حذف کن. فقط وقتی حذف می\u200cشود که به هیچ\u200cجا وصل نباشد؛ اگر وصل بود حذف نمی\u200cشود و لیست اتصال\u200cها و دلیلش برمی\u200cگردد تا به کاربر بگویی.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "fault_bank_id": {"type": "string", "description": "شماره رهگیری ردیف بانک خرابی، مثلا 'FB-001'"},
+                },
+                "required": ["fault_bank_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "search_repair_request",
             "description": "درخواست‌های تعمیراتی را با شماره رهگیری، پلاک یا کلمه جستجو کن.",
             "parameters": {
@@ -815,6 +1090,125 @@ def add_mechanic_to_garage(garage: str, personnel: str) -> str:
     return workflow.assign_mechanic_to_garage_step(garage, personnel)["message"]
 
 
+# --- حذف و ویرایش (راوند ۶۱): کنار هر ابزار ثبت، حذف و ویرایشش ---
+# حذف از deletion.py می‌آید (فقط رکورد بی‌اتصال؛ وصل یعنی لیست
+# اتصال‌ها و دلیل، مثل مودال فرم‌ها) و ویرایش از editing.py (فقط
+# فیلد داده‌شده، با همان اعتبارسنجی ثبت).
+def _delete_message(entity: str, record_id: str) -> str:
+    """حذف یک رکورد؛ وصل بود، اتصال‌ها و دلیلشان را خط‌به‌خط بگو."""
+    result = deletion.delete_record(entity, record_id)
+    if result["deleted"] or result["not_found"]:
+        return result["message_fa"]
+    lines = [result["message_fa"]]
+    for blocker in result["blockers"]:
+        samples = "، ".join(blocker["samples"])
+        lines.append(
+            f"- مسیر: {blocker['path_fa']} — {blocker['label_fa']}: "
+            f"{blocker['count']} رکورد"
+            + (f" (نمونه: {samples})" if samples else "")
+            + f"؛ دلیل: {blocker['reason_fa']}")
+    lines.append("اول رکوردهای وصل را تعیین تکلیف کن؛ حذف آبشاری نداریم.")
+    return "\n".join(lines)
+
+
+def delete_equipment(equipment_id: str) -> str:
+    """تجهیز را با EQ-… یا پلاک حذف کن (فقط بی‌اتصال)."""
+    record = store.get_record("equipment", equipment_id or "") \
+        or store.get_vehicle(equipment_id or "")
+    if record is None:
+        return f"تجهیز با شناسه «{equipment_id}» پیدا نشد."
+    return _delete_message("equipment", record["tracking"])
+
+
+def delete_evaluation(evaluation_id: str) -> str:
+    """ارزیابی را حذف کن (فقط بی‌اتصال)."""
+    return _delete_message("evaluations", evaluation_id)
+
+
+def delete_fault(fault_id: str) -> str:
+    """خرابی را حذف کن (فقط بی‌اتصال؛ داخل درخواست/حکم کار حذف نمی‌شود)."""
+    return _delete_message("faults", fault_id)
+
+
+def delete_repair_request(request_id: str) -> str:
+    """درخواست تعمیراتی را حذف کن (فقط بی‌اتصال)."""
+    return _delete_message("requests", request_id)
+
+
+def delete_work_order(work_order_id: str) -> str:
+    """حکم کار را حذف کن (فقط بی‌اتصال)."""
+    return _delete_message("work_orders", work_order_id)
+
+
+def delete_garage(garage_id: str) -> str:
+    """تعمیرگاه را با GRG-… یا نام حذف کن (فقط بی‌اتصال)."""
+    record = store.get_garage(garage_id or "") \
+        or store.get_garage_by_name(garage_id or "")
+    if record is None:
+        return f"تعمیرگاه با شناسه «{garage_id}» پیدا نشد."
+    return _delete_message("garages", record["tracking"])
+
+
+def delete_personnel(personnel_code: str) -> str:
+    """پرسنل را با کد پرسنلی حذف کن (فقط بی‌اتصال)."""
+    return _delete_message("personnel", personnel_code)
+
+
+def delete_unit(unit_code: str) -> str:
+    """یگان را با کد یا نام حذف کن (فقط بی‌اتصال)."""
+    record = store.get_unit(unit_code or "") \
+        or store.get_unit_by_name(unit_code or "")
+    if record is None:
+        return f"یگان با شناسه «{unit_code}» پیدا نشد."
+    return _delete_message("units", record["code"])
+
+
+def delete_fault_bank_row(fault_bank_id: str) -> str:
+    """ردیف بانک خرابی را حذف کن (فقط بی‌اتصال)."""
+    return _delete_message("fault_bank", fault_bank_id)
+
+
+def edit_equipment(equipment_id: str, **fields) -> str:
+    """تجهیز را ویرایش کن (نام/نوع/یگان/پلاک)."""
+    return editing.edit_equipment(equipment_id, **fields)["message"]
+
+
+def edit_evaluation(evaluation_id: str, **fields) -> str:
+    """ارزیابی را ویرایش کن (خلاصه/توضیح/زیرمجموعه/تاریخ)."""
+    return editing.edit_evaluation(evaluation_id, **fields)["message"]
+
+
+def edit_fault(fault_id: str, **fields) -> str:
+    """خرابی را ویرایش کن؛ آمادگی ارزیابی مادر از اول حساب می‌شود."""
+    return editing.edit_fault(fault_id, **fields)["message"]
+
+
+def edit_repair_request(request_id: str, **fields) -> str:
+    """درخواست تعمیراتی را ویرایش کن (شرح/تاریخ؛ نه وضعیت)."""
+    return editing.edit_repair_request(request_id, **fields)["message"]
+
+
+def edit_work_order(work_order_id: str, **fields) -> str:
+    """حکم کار را ویرایش کن (تعمیرگاه/تاریخ‌ها؛ نه وضعیت)."""
+    return editing.edit_work_order(work_order_id, **fields)["message"]
+
+
+def edit_garage(garage_id: str, **fields) -> str:
+    """تعمیرگاه را ویرایش کن."""
+    return editing.edit_garage(garage_id, **fields)["message"]
+
+
+def edit_personnel(personnel_code: str, **fields) -> str:
+    """پرسنل را ویرایش کن."""
+    return editing.edit_personnel(personnel_code, **fields)["message"]
+
+
+def edit_unit(unit_code: str, **fields) -> str:
+    """یگان را ویرایش کن (نام/کد)."""
+    return editing.edit_unit(unit_code, **fields)["message"]
+
+
+
 # --- ابزار گزارش‌گیری ---
 # کانال spec+total گزارش‌ساز برای دکمه PDF (راوند ۳۲): ابزار build_report
 # فقط متن خلاصه را به مدل برمی‌گرداند، ولی chat.py برای دکمه دانلود به
@@ -1171,6 +1565,48 @@ def run_tool(name: str, arguments: str) -> str:
         return search_personnel(args.get("query", ""))
     if name == "add_mechanic_to_garage":
         return add_mechanic_to_garage(args.get("garage", ""), args.get("personnel", ""))
+    if name in ("delete_equipment", "edit_equipment"):
+        fields = {k: args[k] for k in ("name", "kind", "unit", "plate") if k in args}
+        return (delete_equipment(args.get("equipment_id", ""))
+                if name == "delete_equipment"
+                else edit_equipment(args.get("equipment_id", ""), **fields))
+    if name in ("delete_evaluation", "edit_evaluation"):
+        fields = {k: args[k] for k in ("summary", "note", "subsystem", "date") if k in args}
+        return (delete_evaluation(args.get("evaluation_id", ""))
+                if name == "delete_evaluation"
+                else edit_evaluation(args.get("evaluation_id", ""), **fields))
+    if name in ("delete_fault", "edit_fault"):
+        fields = {k: args[k] for k in ("description", "subsystem", "severity", "impact") if k in args}
+        return (delete_fault(args.get("fault_id", ""))
+                if name == "delete_fault"
+                else edit_fault(args.get("fault_id", ""), **fields))
+    if name in ("delete_repair_request", "edit_repair_request"):
+        fields = {k: args[k] for k in ("description", "date") if k in args}
+        return (delete_repair_request(args.get("request_id", ""))
+                if name == "delete_repair_request"
+                else edit_repair_request(args.get("request_id", ""), **fields))
+    if name in ("delete_work_order", "edit_work_order"):
+        fields = {k: args[k] for k in ("shop", "garage", "date", "end_date") if k in args}
+        return (delete_work_order(args.get("work_order_id", ""))
+                if name == "delete_work_order"
+                else edit_work_order(args.get("work_order_id", ""), **fields))
+    if name in ("delete_garage", "edit_garage"):
+        fields = {k: args[k] for k in ("name", "city", "province", "unit", "manager_name", "manager_phone") if k in args}
+        return (delete_garage(args.get("garage_id", ""))
+                if name == "delete_garage"
+                else edit_garage(args.get("garage_id", ""), **fields))
+    if name in ("delete_personnel", "edit_personnel"):
+        fields = {k: args[k] for k in ("first_name", "last_name", "national_id", "phone", "unit", "role", "specialty", "hourly_rate", "overtime_rate", "start_date", "active") if k in args}
+        return (delete_personnel(args.get("personnel_code", ""))
+                if name == "delete_personnel"
+                else edit_personnel(args.get("personnel_code", ""), **fields))
+    if name in ("delete_unit", "edit_unit"):
+        fields = {k: args[k] for k in ("name", "code") if k in args}
+        return (delete_unit(args.get("unit_code", ""))
+                if name == "delete_unit"
+                else edit_unit(args.get("unit_code", ""), **fields))
+    if name == "delete_fault_bank_row":
+        return delete_fault_bank_row(args.get("fault_bank_id", ""))
     if name == "run_report":
         return run_report(report=args.get("report", ""), plate=args.get("plate", ""), work_order=args.get("work_order", ""), sql=args.get("sql", ""))
     if name == "build_report":

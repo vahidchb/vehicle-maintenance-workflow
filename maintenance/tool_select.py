@@ -419,6 +419,89 @@ _TRACKING_RE = re.compile(
     r"\b(?:EQ|EV|FLT|REQ|WO|FB|GRG|PER)-\d+\b", re.IGNORECASE)
 
 
+# --- حذف و ویرایش (راوند ۶۱) ---
+# کنار هر ابزار ثبت، حذف و ویرایشش هست؛ ولی هر ۱۷ تا در هر پیام
+# نمی‌آیند (توکن). شماره رهگیری در پیام، حذف+ویرایش همان موجودیت را
+# می‌آورد؛ فعل حذف/ویرایش + نام موجودیت هم همان را می‌آورد، حتی
+# بدون شماره. اگر فعل بود ولی شماره در پیام‌های قبلی بود («حذفش
+# کن» بعد از لیست)، موجودیت‌های شماره‌های اخیر هم می‌آیند.
+_DELETE_EDIT_BY_PREFIX = {
+    "EQ": ("delete_equipment", "edit_equipment"),
+    "EV": ("delete_evaluation", "edit_evaluation"),
+    "FLT": ("delete_fault", "edit_fault"),
+    "REQ": ("delete_repair_request", "edit_repair_request"),
+    "WO": ("delete_work_order", "edit_work_order"),
+    "GRG": ("delete_garage", "edit_garage"),
+    "PER": ("delete_personnel", "edit_personnel"),
+    "FB": ("delete_fault_bank_row",),
+    "U": ("delete_unit", "edit_unit"),
+}
+# نام موجودیت در حرف کاربر ← (ابزار حذف، ابزار ویرایش یا None)
+_DELETE_EDIT_BY_WORD = (
+    ("بانک خرابی", ("delete_fault_bank_row", None)),
+    ("تجهیز", ("delete_equipment", "edit_equipment")),
+    ("خودرو", ("delete_equipment", "edit_equipment")),
+    ("ارزیابی", ("delete_evaluation", "edit_evaluation")),
+    ("خرابی", ("delete_fault", "edit_fault")),
+    ("درخواست", ("delete_repair_request", "edit_repair_request")),
+    ("حکم کار", ("delete_work_order", "edit_work_order")),
+    ("تعمیرگاه", ("delete_garage", "edit_garage")),
+    ("پرسنل", ("delete_personnel", "edit_personnel")),
+    ("مکانیک", ("delete_personnel", "edit_personnel")),
+    ("تعمیرکار", ("delete_personnel", "edit_personnel")),
+    ("یگان", ("delete_unit", "edit_unit")),
+)
+_DELETE_VERBS = ("حذف", "پاک")
+_EDIT_VERBS = ("ویرایش", "اصلاح", "تغییر", "عوض")
+_UNIT_CODE_RE = re.compile(r"\bU-\d+\b", re.IGNORECASE)
+
+
+def _delete_edit_tools(user_text: str, hinted: str,
+                       messages: list[dict]) -> set[str]:
+    """ابزارهای حذف/ویرایش مربوط به همین پیام را برگردان (راوند ۶۱)."""
+    names: set[str] = set()
+    # 1) شماره رهگیری در پیام: حذف+ویرایش همان موجودیت، هر فعلی که باشد.
+    codes = _TRACKING_RE.findall(user_text) + _UNIT_CODE_RE.findall(user_text)
+    for code in codes:
+        prefix = code.split("-")[0].upper()
+        names.update(_DELETE_EDIT_BY_PREFIX.get(prefix, ()))
+    wants_delete = any(verb in hinted for verb in _DELETE_VERBS)
+    wants_edit = any(verb in hinted for verb in _EDIT_VERBS)
+    if not (wants_delete or wants_edit):
+        return names
+    # 2) فعل + نام موجودیت، بدون شماره هم کار می‌کند. «بانک خرابی»
+    # اول مصرف می‌شود تا «خرابی» داخلش ابزار خرابی را نیاورد.
+    rest = hinted
+    for word, (delete_tool, edit_tool) in _DELETE_EDIT_BY_WORD:
+        if word in rest:
+            if wants_delete:
+                names.add(delete_tool)
+            if wants_edit and edit_tool:
+                names.add(edit_tool)
+            rest = rest.replace(word, " ")
+    # 3) فعل هست ولی موجودیت در پیام نیست («حذفش کن»): شماره‌های
+    # چند پیام اخیر (لیستی که مدل تازه نشان داده) موجودیت را می‌گویند.
+    if not codes:
+        seen_prefixes: set[str] = set()
+        for message in reversed((messages or [])[-8:]):
+            if message.get("role") == "system":
+                continue
+            text = message.get("content") or ""
+            for code in _TRACKING_RE.findall(text) + _UNIT_CODE_RE.findall(text):
+                prefix = code.split("-")[0].upper()
+                if prefix in seen_prefixes or prefix not in _DELETE_EDIT_BY_PREFIX:
+                    continue
+                seen_prefixes.add(prefix)
+                delete_tool, *rest_tools = _DELETE_EDIT_BY_PREFIX[prefix]
+                if wants_delete:
+                    names.add(delete_tool)
+                if wants_edit and rest_tools:
+                    names.add(rest_tools[0])
+            if len(seen_prefixes) >= 4:
+                break
+    return names
+
+
 def _hint_text(text: str) -> str:
     """متن پیام برای تطبیق سرنخ: نیم‌فاصله حذف، ي/ك یکدست."""
     return (text or "").replace("\u200c", "").replace("ي", "ی").replace("ك", "ک")
@@ -487,6 +570,8 @@ def select_tools(messages: list[dict], active_plate: str | None = None,
             any(verb in hinted for verb in _SETUP_VERBS):
         names.update(("add_part_to_work_order", "add_mechanic_to_work_order",
                       "register_personnel", "add_mechanic_to_garage"))
+    # حذف/ویرایش رکوردها (راوند ۶۱): شماره رهگیری یا فعل+نام موجودیت.
+    names.update(_delete_edit_tools(user_text, hinted, messages))
 
     # ترتیب نهایی همان ترتیب TOOLS است تا خروجی پایدار باشد.
     return [tool for tool in TOOLS if tool["function"]["name"] in names]
