@@ -2336,6 +2336,25 @@ def add_work_order_part(work_order_id: str, part_name: str,
                 "quantity": clean_quantity, "unit_price": clean_price}
 
 
+def remove_work_order_mechanic(work_order_id: str, personnel_code: str) -> bool:
+    """ردیف دستمزد یک تعمیرکار را از حکم کار حذف کن (راوند ۵۹)."""
+    with db.lock, db.connect() as conn:
+        cur = conn.execute(
+            "DELETE FROM work_order_mechanics"
+            " WHERE work_order_id = ? AND personnel_code = ?",
+            (work_order_id.strip().upper(), personnel_code.strip().upper()))
+        return cur.rowcount > 0
+
+
+def remove_work_order_part(work_order_id: str, part_name: str) -> int:
+    """ردیف(های) قطعه با این نام را از حکم کار حذف کن؛ تعداد را برگردان."""
+    with db.lock, db.connect() as conn:
+        cur = conn.execute(
+            "DELETE FROM work_order_parts WHERE work_order_id = ? AND part_name = ?",
+            (work_order_id.strip().upper(), (part_name or "").strip()))
+        return cur.rowcount
+
+
 def list_work_order_parts(work_order_id: str) -> list[dict]:
     """قطعات یک حکم کار را برگردان."""
     with db.connect() as conn:

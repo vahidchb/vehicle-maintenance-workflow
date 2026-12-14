@@ -864,6 +864,70 @@ def add_mechanic_to_work_order_step(work_order_id: str, personnel: str,
                        f"هزینه حکم کار تا اینجا: {cost['total']:,.0f} (قطعات {cost['parts_total']:,.0f} + دستمزد {cost['labor_total']:,.0f})"}
 
 
+def remove_mechanic_from_work_order_step(work_order_id: str, personnel: str) -> dict:
+    """ردیف دستمزد تعمیرکار را از حکم کار حذف کن (راوند ۵۹، وحید).
+
+    برای ردیف تکراری/اشتباه است؛ خود پرسنل و حکم کار سر جایشان می‌مانند.
+    نام تکراری بین ردیف‌های حکم یعنی باید کد پرسنلی داده شود.
+    """
+    order = store.get_work_order(work_order_id)
+    if order is None:
+        return {"ok": False, "tracking": None,
+                "message": f"حکم کاری با شماره {work_order_id} پیدا نشد."}
+    if order.get("status") in ("بسته شده", "لغو شده"):
+        return {"ok": False, "tracking": None,
+                "message": f"حکم کار {order['tracking']} {order.get('status')} است؛ "
+                           "ردیف دستمزدش حذف نمی‌شود."}
+    mechanics = store.list_work_order_mechanics(order["tracking"])
+    text = (personnel or "").strip()
+    if text.upper().startswith("PER-"):
+        rows = [m for m in mechanics
+                if m["personnel_code"].upper() == text.upper()]
+    else:
+        rows = [m for m in mechanics
+                if text and text in f"{m.get('first_name') or ''} {m.get('last_name') or ''}"]
+    if not rows:
+        return {"ok": False, "tracking": None,
+                "message": f"«{personnel}» در تعمیرکاران حکم کار {order['tracking']} نیست."}
+    if len(rows) > 1:
+        listing = "، ".join(
+            f"{m['personnel_code']} (نرخ عادی {m.get('hourly_rate') or 0:,.0f})"
+            for m in rows)
+        return {"ok": False, "tracking": None,
+                "message": f"چند ردیف با این نام در حکم هست: {listing}؛ "
+                           "کد پرسنلی ردیفی را که باید حذف شود بگو."}
+    row = rows[0]
+    store.remove_work_order_mechanic(order["tracking"], row["personnel_code"])
+    cost = store.work_order_cost(order["tracking"])
+    return {"ok": True, "tracking": order["tracking"],
+            "message": f"ردیف دستمزد حذف شد: {row.get('first_name') or ''} "
+                       f"{row.get('last_name') or ''} ({row['personnel_code']}) "
+                       f"از حکم کار {order['tracking']}.\n"
+                       f"هزینه حکم کار تا اینجا: {cost['total']:,.0f} "
+                       f"(قطعات {cost['parts_total']:,.0f} + دستمزد {cost['labor_total']:,.0f})"}
+
+
+def remove_part_from_work_order_step(work_order_id: str, part_name: str) -> dict:
+    """ردیف قطعه را از حکم کار حذف کن (راوند ۵۹)."""
+    order = store.get_work_order(work_order_id)
+    if order is None:
+        return {"ok": False, "tracking": None,
+                "message": f"حکم کاری با شماره {work_order_id} پیدا نشد."}
+    if order.get("status") in ("بسته شده", "لغو شده"):
+        return {"ok": False, "tracking": None,
+                "message": f"حکم کار {order['tracking']} {order.get('status')} است؛ "
+                           "ردیف قطعه‌اش حذف نمی‌شود."}
+    removed = store.remove_work_order_part(order["tracking"], part_name)
+    if not removed:
+        return {"ok": False, "tracking": None,
+                "message": f"قطعه «{part_name}» در حکم کار {order['tracking']} نیست."}
+    cost = store.work_order_cost(order["tracking"])
+    return {"ok": True, "tracking": order["tracking"],
+            "message": f"ردیف قطعه حذف شد: {part_name} از حکم کار {order['tracking']}.\n"
+                       f"هزینه حکم کار تا اینجا: {cost['total']:,.0f} "
+                       f"(قطعات {cost['parts_total']:,.0f} + دستمزد {cost['labor_total']:,.0f})"}
+
+
 def add_part_to_work_order_step(work_order_id: str, part_name: str,
                                 quantity: float = 1, unit_price: float = 0) -> dict:
     """قطعه را دستی به حکم کار اضافه کن (نام + تعداد + قیمت واحد)."""

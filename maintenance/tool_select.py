@@ -90,6 +90,7 @@ _STAGE_TOOLS = {
     # حکم (مثلا بعد از لغو یک حکم) هم ممکن است — همان مودال گروه‌بندی.
     "work_order": ["register_work_order", "register_garage",
                    "add_mechanic_to_work_order", "add_part_to_work_order",
+                   "remove_mechanic_from_work_order", "remove_part_from_work_order",
                    "complete_work_order", "register_personnel",
                    "add_mechanic_to_garage", "cancel_work_order"],
 }

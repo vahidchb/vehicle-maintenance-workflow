@@ -12,7 +12,10 @@ os.environ.setdefault("TOKEN_HARBOR_API_KEY", "test-key")
 os.environ.setdefault("LLM_BASE_URL", "https://example.invalid/v1")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from maintenance import store  # noqa: E402
 from maintenance.tool_select import select_tools, tool_names  # noqa: E402
+
+import tempfile  # noqa: E402
 
 
 def names_for(text):
@@ -21,6 +24,14 @@ def names_for(text):
 
 
 class Round58WorkOrderToolsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        store.set_db_path(str(Path(self.tmp.name) / "test.db"))
+        store.init_db()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
     def test_wo_code_brings_mechanic_and_part_tools(self):
         names = names_for("محسن نقلی را با ۶ ساعت عادی و ۲ ساعت اضافه‌کار به WO-2083854 اضافه کن")
         self.assertIn("add_mechanic_to_work_order", names)

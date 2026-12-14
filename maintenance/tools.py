@@ -262,6 +262,36 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "remove_mechanic_from_work_order",
+            "description": "ردیف دستمزد یک تعمیرکار را از حکم کار حذف کن (برای ردیف تکراری یا اشتباه). خود پرسنل حذف نمی‌شود. اگر نام تکراری بود کد پرسنلی (PER-…) را بده.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "personnel": {"type": "string", "description": "کد پرسنلی (PER-001) یا نام تعمیرکار"},
+                },
+                "required": ["work_order_id", "personnel"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "remove_part_from_work_order",
+            "description": "ردیف یک قطعه را از حکم کار حذف کن (برای ردیف اشتباه).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "part_name": {"type": "string", "description": "نام قطعه"},
+                },
+                "required": ["work_order_id", "part_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "complete_work_order",
             "description": "یک حکم کار را ببند. خرابی‌هایش «رفع شده» می‌شوند و یک ارزیابی سیستمی جدید با خرابی‌های باقی‌مانده ساخته می‌شود.",
             "parameters": {
@@ -670,6 +700,18 @@ def add_part_to_work_order(work_order_id: str, part_name: str,
     """قطعه را دستی به حکم کار اضافه کن."""
     return workflow.add_part_to_work_order_step(
         work_order_id, part_name, quantity, unit_price)["message"]
+
+
+def remove_mechanic_from_work_order(work_order_id: str, personnel: str) -> str:
+    """ردیف دستمزد تعمیرکار را از حکم کار حذف کن."""
+    return workflow.remove_mechanic_from_work_order_step(
+        work_order_id, personnel)["message"]
+
+
+def remove_part_from_work_order(work_order_id: str, part_name: str) -> str:
+    """ردیف قطعه را از حکم کار حذف کن."""
+    return workflow.remove_part_from_work_order_step(
+        work_order_id, part_name)["message"]
 
 
 def complete_work_order(work_order_id: str, end_date: str | None = None) -> str:
@@ -1109,6 +1151,10 @@ def run_tool(name: str, arguments: str) -> str:
         return add_mechanic_to_work_order(args.get("work_order_id", ""), args.get("personnel", ""), args.get("hours_normal", 0), args.get("hours_overtime", 0))
     if name == "add_part_to_work_order":
         return add_part_to_work_order(args.get("work_order_id", ""), args.get("part_name", ""), args.get("quantity", 1), args.get("unit_price", 0))
+    if name == "remove_mechanic_from_work_order":
+        return remove_mechanic_from_work_order(args.get("work_order_id", ""), args.get("personnel", ""))
+    if name == "remove_part_from_work_order":
+        return remove_part_from_work_order(args.get("work_order_id", ""), args.get("part_name", ""))
     if name == "complete_work_order":
         return complete_work_order(args.get("work_order_id", ""), args.get("end_date"))
     if name == "register_unit":
