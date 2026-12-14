@@ -235,17 +235,24 @@ def resolve_plate(messages: list[dict], active_plate: str | None = None) -> str 
     مثال‌های «EV-001» داخل پرامپت رهگیری واقعی نیستند.
     """
     messages = list(messages or [])
-    # 1. پلاک در پیام آخر کاربر — برنده است، موضوع عوض می‌شود.
+    # 1. شماره رهگیری در پیام آخر — اول به خود رکورد برس، بعد از راه
+    # تجهیز به پلاکش (وحید ۲۰۲۶-۱۲-۱۴: «اول به حکم کار برس با شماره
+    # حکم کار، بعد به جدول تجهیز، بعد به پلاک مربوطه»).
+    for match in _TRACKING_RE.finditer(_latest_user_text(messages)):
+        found = _plate_from_tracking(match.group(0))
+        if found is not None:
+            return found
+    # 2. پلاک در پیام آخر کاربر — موضوع عوض می‌شود.
     plate = detect_plate(_latest_user_text(messages))
     if plate is not None:
         return plate
-    # 2. پلاک فعال سشن.
+    # 3. پلاک فعال سشن.
     session_plate = (active_plate or "").strip()
     if session_plate:
         vehicle = store.get_vehicle(session_plate)
         if vehicle is not None:
             return vehicle["plate"]
-    # 3. شماره رهگیری در پیام آخر، بعد در پیام‌های قبلی (غیر از system).
+    # 4. شماره رهگیری در پیام‌های قبلی (غیر از system).
     # آرگومان‌های tool-call هم اسکن می‌شوند: پیام assistantای که ابزار
     # را صدا زده، شماره ارزیابی/درخواست را در آرگومان دارد.
     for message in reversed(messages):
@@ -260,7 +267,7 @@ def resolve_plate(messages: list[dict], active_plate: str | None = None) -> str 
                 found = _plate_from_tracking(match.group(0))
                 if found is not None:
                     return found
-    # 4. آخرین پلاکِ گفته‌شده در تاریخچه (غیر از system).
+    # 5. آخرین پلاکِ گفته‌شده در تاریخچه (غیر از system).
     for message in reversed(messages):
         if message.get("role") == "system":
             continue
