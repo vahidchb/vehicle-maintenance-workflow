@@ -227,6 +227,10 @@ export class App {
   onLogin() {
     this.showLogin.set(false);
     this.showSplash.set(true);
+    // پشت اسپلش (لوگوی «نت») صفحه گاراژ را آماده کن و دیتایش را لود کن
+    // تا وقتی انیمیشن لوگو تمام شد، اولین صفحه، گاراژ با دیتا باشد.
+    this.view.set('garage');
+    this.loadGarage();
   }
 
   // --- اسپلش لودینگ آبی با لوگوی سه‌بعدی «نت» (راوند ۵۸) ---
