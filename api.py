@@ -183,12 +183,16 @@ def chat(req: ChatRequest):
     # به system prompt اضافه می‌شود (vehicle_context) — فقط همین دور.
     # حل پلاک چسبنده است (راوند ۴۸): پیام آخر، بعد پلاک فعال سشن،
     # بعد شماره رهگیری، بعد آخرین پلاک تاریخچه.
-    plate = tool_select.resolve_plate_from_memory(memory, req.message)
-    prompt = vehicle_context.system_prompt_for_plate(SYSTEM_PROMPT, plate)
+    turn_cache: dict = {}
+    plate = tool_select.resolve_plate_from_memory(
+        memory, req.message, cache=turn_cache)
+    prompt = vehicle_context.system_prompt_for_plate(
+        SYSTEM_PROMPT, plate, user_text=req.message)
     messages, included = session_memory.build_context(prompt, memory, req.message)
 
     before = len(messages)
-    result = chat_one_turn(messages, active_plate=memory["active_plate"])
+    result = chat_one_turn(messages, active_plate=memory["active_plate"],
+                           turn_cache=turn_cache, resolved_plate=plate)
     session_memory.save_turn(session_id, memory, messages, included,
                              active_plate=result["active_plate"])
     used_tool = any(m.get("role") == "tool" for m in messages[before:])

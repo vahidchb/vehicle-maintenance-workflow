@@ -68,6 +68,7 @@ def load_vehicle_context(plate: str) -> dict | None:
     with db.connect() as conn:
         row = conn.execute(
             "SELECT vc.equipment_id AS equipment_id, e.plate AS plate,"
+            " e.name AS vehicle_name,"
             " vc.stage AS stage, vc.summary AS summary,"
             " vc.open_items AS open_items,"
             " vc.prompt_override AS prompt_override,"
@@ -82,6 +83,7 @@ def load_vehicle_context(plate: str) -> dict | None:
     return {
         "equipment_id": row["equipment_id"],
         "plate": row["plate"],
+        "vehicle_name": row["vehicle_name"] or "",
         "stage": row["stage"] or "",
         "summary": row["summary"] or "",
         "open_items": _load_open_items(row["open_items"]),
@@ -279,8 +281,7 @@ def build_vehicle_block(plate: str) -> str:
     context = load_vehicle_context(plate)
     if context is None:
         return ""
-    vehicle = store.get_vehicle(context["plate"])
-    name = vehicle["name"] if vehicle else ""
+    name = context.get("vehicle_name") or ""
     lines = [BLOCK_HEADER]
     lines.append(f"خودرو: {name} (پلاک {context['plate']})" if name
                  else f"خودرو: پلاک {context['plate']}")
@@ -418,7 +419,31 @@ def _render_history(header: str, flat: list[tuple[str, str]], dropped: int) -> s
     return "\n".join(lines)
 
 
-def system_prompt_for_plate(base_prompt: str, plate: str | None) -> str:
+# قانون بلوک تاریخچه (راوند ۶۳): پیام «نشان بده» درباره یک رکورد مشخص
+# (شماره رهگیری + فعل دیدن/جستجو/گزارش، بدون فعل ثبت/تغییر) تاریخچه
+# کامل خودرو را لازم ندارد — خود رکورد با ابزار خوانده می‌شود و بلوک
+# خلاصه کانتکس می‌ماند. پیام ثبت/روال مثل قبل تاریخچه کامل را می‌گیرد.
+_SHOW_VERBS = ("نشان", "نشون", "نمایش", "ببین", "بیار", "بده", "بگو",
+               "جستجو", "پیدا", "گزارش")
+_MUTATION_VERBS = ("ثبت", "اضافه", "حذف", "پاک", "ویرایش", "اصلاح",
+                   "تغییر", "عوض", "تایید", "رد", "ببند", "لغو", "صادر",
+                   "ادامه", "بساز", "ایجاد")
+_TRACKING_CODE_RE = re.compile(
+    r"\b(?:EQ|EV|FLT|REQ|WO|FB|GRG|PER)-\d+\b", re.IGNORECASE)
+
+
+def wants_history_block(user_text: str | None) -> bool:
+    """آیا این پیام بلوک تاریخچه کامل خودرو را لازم دارد؟ (راوند ۶۳)"""
+    text = (user_text or "").replace("\u200c", "")
+    if not _TRACKING_CODE_RE.search(text):
+        return True
+    if any(verb in text for verb in _MUTATION_VERBS):
+        return True
+    return not any(verb in text for verb in _SHOW_VERBS)
+
+
+def system_prompt_for_plate(base_prompt: str, plate: str | None,
+                            user_text: str | None = None) -> str:
     """پرامپت سراسری + بلوک خودروی فعال (فقط برای همین دور).
 
     اگر پلاک نبود یا ردیف کانتکس نداشت، همان پرامپت سراسری برمی‌گردد؛
@@ -429,6 +454,8 @@ def system_prompt_for_plate(base_prompt: str, plate: str | None) -> str:
     block = build_vehicle_block(plate or "")
     if not block:
         return base_prompt
+    if not wants_history_block(user_text):
+        return f"{base_prompt}\n\n{block}\n"
     history = build_plate_history_block(plate or "")
     if history:
         return f"{base_prompt}\n\n{block}\n\n{history}\n"

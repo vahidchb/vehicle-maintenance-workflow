@@ -179,7 +179,7 @@ def _plate_candidates(text: str) -> list[str]:
     return candidates[:_MAX_CANDIDATES]
 
 
-def _plate_from_tracking(code: str) -> str | None:
+def _plate_from_tracking(code: str, cache: dict | None = None) -> str | None:
     """پلاکِ یک شماره رهگیری را از دیتابیس بگیر؛ اگر نبود None.
 
     EQ → تجهیز، EV → ارزیابی، FLT → خرابی، REQ → درخواست،
@@ -187,6 +187,16 @@ def _plate_from_tracking(code: str) -> str | None:
     فقط پلاکِ ثبت‌شده برگردانده می‌شود (شکل کانونی ذخیره‌شده).
     """
     code = (code or "").strip().upper()
+    # کش یک دور چت (راوند ۶۳): همان شماره در همان دور دوباره خوانده نمی‌شود.
+    if cache is not None and ("tracking", code) in cache:
+        return cache[("tracking", code)]
+    result = _plate_from_tracking_uncached(code)
+    if cache is not None:
+        cache[("tracking", code)] = result
+    return result
+
+
+def _plate_from_tracking_uncached(code: str) -> str | None:
     prefix = code.split("-", 1)[0]
     record = None
     if prefix == "EQ":
@@ -220,7 +230,8 @@ def _latest_user_text(messages: list[dict]) -> str:
     return ""
 
 
-def resolve_plate(messages: list[dict], active_plate: str | None = None) -> str | None:
+def resolve_plate(messages: list[dict], active_plate: str | None = None,
+                  cache: dict | None = None) -> str | None:
     """پلاکِ این دور را حل کن — چسبندگی پلاک (راوند ۴۸).
 
     وقتی بحث درباره یک پلاک است، موضوع همان پلاک می‌ماند حتی اگر در
@@ -239,11 +250,11 @@ def resolve_plate(messages: list[dict], active_plate: str | None = None) -> str 
     # تجهیز به پلاکش (وحید ۲۰۲۶-۱۲-۱۴: «اول به حکم کار برس با شماره
     # حکم کار، بعد به جدول تجهیز، بعد به پلاک مربوطه»).
     for match in _TRACKING_RE.finditer(_latest_user_text(messages)):
-        found = _plate_from_tracking(match.group(0))
+        found = _plate_from_tracking(match.group(0), cache)
         if found is not None:
             return found
     # 2. پلاک در پیام آخر کاربر — موضوع عوض می‌شود.
-    plate = detect_plate(_latest_user_text(messages))
+    plate = detect_plate(_latest_user_text(messages), cache=cache)
     if plate is not None:
         return plate
     # 3. پلاک فعال سشن.
@@ -264,7 +275,7 @@ def resolve_plate(messages: list[dict], active_plate: str | None = None) -> str 
             texts.append(fn.get("arguments") or "")
         for text in texts:
             for match in _TRACKING_RE.finditer(text or ""):
-                found = _plate_from_tracking(match.group(0))
+                found = _plate_from_tracking(match.group(0), cache)
                 if found is not None:
                     return found
     # 5. آخرین پلاکِ گفته‌شده در تاریخچه (غیر از system).
@@ -273,13 +284,14 @@ def resolve_plate(messages: list[dict], active_plate: str | None = None) -> str 
             continue
         content = message.get("content") or ""
         if content:
-            found = detect_plate(content)
+            found = detect_plate(content, cache=cache)
             if found is not None:
                 return found
     return None
 
 
-def resolve_plate_from_memory(memory: dict, user_text: str) -> str | None:
+def resolve_plate_from_memory(memory: dict, user_text: str,
+                              cache: dict | None = None) -> str | None:
     """حل پلاک از روی حافظه سشن + پیام جدید (برای api.py و run_chat).
 
     ترکیب پیام‌ها همان ترکیب build_context است (خلاصه + پیام‌های آخر
@@ -292,10 +304,11 @@ def resolve_plate_from_memory(memory: dict, user_text: str) -> str | None:
         history.append({"role": "user", "content": memory["summary"]})
     history.extend(memory.get("recent") or [])
     history.append({"role": "user", "content": user_text})
-    return resolve_plate(history, memory.get("active_plate"))
+    return resolve_plate(history, memory.get("active_plate"), cache=cache)
 
 
-def detect_plate(text: str, plates: list[str] | None = None) -> str | None:
+def detect_plate(text: str, plates: list[str] | None = None,
+                 cache: dict | None = None) -> str | None:
     """اگر پلاک ثبت‌شده‌ای در متن باشد، همان را برگردان؛ وگرنه None.
 
     مقایسه با تطابق زیررشته (substring) است؛ اگر چند پلاک پیدا شد،
@@ -318,15 +331,30 @@ def detect_plate(text: str, plates: list[str] | None = None) -> str | None:
                 if best is None or len(plate) > len(best):
                     best = plate
         return best
+    # کش یک دور چت (راوند ۶۳): همان متن/کاندیدا در همان دور دوباره
+    # کوئری نمی‌زند — اسکن تاریخچه در هر دور چت تکرار می‌شد.
+    if cache is not None and ("detect", text) in cache:
+        return cache[("detect", text)]
+    result = None
     for candidate in _plate_candidates(text):
-        vehicle = store.get_vehicle(candidate)
-        if vehicle is not None:
-            return vehicle["plate"]
-    return None
+        if cache is not None and ("candidate", candidate) in cache:
+            found = cache[("candidate", candidate)]
+        else:
+            vehicle = store.get_vehicle(candidate)
+            found = vehicle["plate"] if vehicle is not None else None
+            if cache is not None:
+                cache[("candidate", candidate)] = found
+        if found is not None:
+            result = found
+            break
+    if cache is not None:
+        cache[("detect", text)] = result
+    return result
 
 
 def plate_from_tool_call(name: str, arguments: str, result: str = "",
-                         allow_result_scan: bool = True) -> str | None:
+                         allow_result_scan: bool = True,
+                         cache: dict | None = None) -> str | None:
     """پلاک خودروی یک فراخوانی ابزار را پیدا کن؛ اگر نبود None.
 
     ترتیب جستجو:
@@ -369,10 +397,10 @@ def plate_from_tool_call(name: str, arguments: str, result: str = "",
     if not allow_result_scan:
         return None
     query = args.get("query") or ""
-    found = detect_plate(query)
+    found = detect_plate(query, cache=cache)
     if found is not None:
         return found
-    return detect_plate(result)
+    return detect_plate(result, cache=cache)
 
 
 def _evaluation_stage_tools(plate: str) -> list[str]:
@@ -381,24 +409,28 @@ def _evaluation_stage_tools(plate: str) -> list[str]:
     return ["register_evaluation", "register_fault"]
 
 
-def stage_tools(plate: str) -> list[str]:
+def stage_tools(plate: str, stage_key: str | None = None,
+                has_open: bool | None = None,
+                vehicle_known: bool = False) -> list[str]:
     """ابزار قدم بعدی یک خودرو را از روی مرحله فعلی‌اش برگردان.
 
     تغییر یگان مال خودروست نه یک قدم — در هر مرحله‌ای که خودرو ثبت
     شده باشد معتبر است (و در core نیست تا توکن همیشه‌روشن زیاد نشود).
     """
-    stage_key = workflow.current_stage(plate)["stage_key"]
+    if stage_key is None:
+        stage_key = workflow.current_stage(plate)["stage_key"]
     if stage_key == "evaluation":
         tools = _evaluation_stage_tools(plate)
     else:
         tools = list(_STAGE_TOOLS.get(stage_key, []))
     # حکم کار باز چرخه قبلی نباید قفل شود: اگر ارزیابی تازه چرخه
     # تازه‌ای شروع کرده، بستن/لغو حکم کار قبلی هم در دسترس می‌ماند.
-    if stage_key != "work_order" and workflow.has_open_work_order(plate):
+    if stage_key != "work_order" and (
+            workflow.has_open_work_order(plate) if has_open is None else has_open):
         for extra in _STAGE_TOOLS["work_order"]:
             if extra not in tools:
                 tools.append(extra)
-    if store.get_vehicle(plate) is not None:
+    if vehicle_known or store.get_vehicle(plate) is not None:
         for extra in ("set_equipment_unit", "update_equipment_plate",
                       "assign_random_official_plates"):
             if extra not in tools:
@@ -517,8 +549,19 @@ def _hint_text(text: str) -> str:
     return (text or "").replace("\u200c", "").replace("ي", "ی").replace("ك", "ک")
 
 
+_UNSET = object()
+
+
+def selection_disabled() -> bool:
+    """کلید قطع انتخاب ابزار (TOOL_SELECTION=off) روشن است؟"""
+    return str(config.TOOL_SELECTION).strip().lower() in ("off", "0", "false", "no")
+
+
 def select_tools(messages: list[dict], active_plate: str | None = None,
-                 respect_switch: bool = True) -> list[dict]:
+                 respect_switch: bool = True, resolved_plate=_UNSET,
+                 cache: dict | None = None, stage_key: str | None = None,
+                 has_open: bool | None = None,
+                 vehicle_known: bool = False) -> list[dict]:
     """زیرمجموعه ابزارهای یک فراخوانی به مدل را برگردان.
 
     messages: مکالمه تا این لحظه (پلاک از آخرین پیام کاربر خوانده می‌شود).
@@ -531,7 +574,7 @@ def select_tools(messages: list[dict], active_plate: str | None = None,
     پیام سلام فقط core را می‌بیند (۸ ابزار به‌جای ۱۷).
     اگر TOOL_SELECTION=off باشد، همه ابزارها برگردانده می‌شوند.
     """
-    if respect_switch and str(config.TOOL_SELECTION).strip().lower() in ("off", "0", "false", "no"):
+    if respect_switch and selection_disabled():
         return list(TOOLS)
 
     names: set[str] = set(CORE_TOOLS)
@@ -553,9 +596,14 @@ def select_tools(messages: list[dict], active_plate: str | None = None,
     if has_domain and any(verb in hinted for verb in _SETUP_VERBS):
         names.update(SETUP_TOOLS)
 
-    plate = resolve_plate(messages, active_plate)
+    # پلاک حل‌شده همین دور را دوباره حل نکن (راوند ۶۳): chat_one_turn
+    # یک بار حل می‌کند و اینجا می‌دهد؛ بدون آن، مثل قبل از پیام‌ها حل می‌شود.
+    plate = (resolve_plate(messages, active_plate, cache=cache)
+             if resolved_plate is _UNSET else resolved_plate)
     if plate is not None:
-        names.update(stage_tools(plate))
+        names.update(stage_tools(plate, stage_key=stage_key,
+                                 has_open=has_open,
+                                 vehicle_known=vehicle_known))
 
     # شماره رهگیری در پیام یعنی کاربر روی همان رکورد کار می‌کند؛
     # ابزارهای قدمش را بیاور حتی اگر پلاک بحث خودروی دیگری باشد

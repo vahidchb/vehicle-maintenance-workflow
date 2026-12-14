@@ -130,15 +130,19 @@ def run_chat() -> None:
         # اگر بحث درباره یک پلاک مشخص است، بلوک کانتکس همان خودرو هم
         # به system prompt اضافه می‌شود (vehicle_context) — فقط همین دور.
         memory = session_memory.load_session(session_memory.CLI_SESSION_ID)
-        plate = tool_select.resolve_plate_from_memory(memory, user_text)
-        prompt = vehicle_context.system_prompt_for_plate(SYSTEM_PROMPT, plate)
+        turn_cache: dict = {}
+        plate = tool_select.resolve_plate_from_memory(
+            memory, user_text, cache=turn_cache)
+        prompt = vehicle_context.system_prompt_for_plate(
+            SYSTEM_PROMPT, plate, user_text=user_text)
         messages, included = session_memory.build_context(
             prompt, memory, user_text
         )
 
         # 2) و 3) مدل + ابزار — زنجیره‌ای (راوند ۴۸): تا سه دور فراخوانی
         # مدل در هر پیام، هر دور یک قدم از روال.
-        result = chat_one_turn(messages, active_plate=memory["active_plate"])
+        result = chat_one_turn(messages, active_plate=memory["active_plate"],
+                               turn_cache=turn_cache, resolved_plate=plate)
         print(f"\nبات: {result['reply']}")
 
         # 4) اگر درخواست تعمیراتی آماده شد، در ترمینال از کاربر تایید بگیر
@@ -309,8 +313,34 @@ _TOOL_STEPS = {
 }
 
 
+def _stage_info(plate: str) -> dict:
+    """مرحله + حکم باز + بودن ارزیابی، یک بار حساب می‌شود (راوند ۶۳).
+
+    قبلاً current_stage و has_open_work_order در هر دور چت چند بار
+    (انتخاب ابزار ×۲ + قدم مجاز) از اول حساب می‌شدند.
+    """
+    stage_key = workflow.current_stage(plate)["stage_key"]
+    return {
+        "stage_key": stage_key,
+        "has_open": workflow.has_open_work_order(plate),
+        "has_evaluations": bool(store.evaluations_for_plate(plate))
+        if stage_key == "evaluation" else True,
+    }
+
+
+# ابزارهای فقط‌خواندنی: اجراشان وضعیت خودرو را عوض نمی‌کند، پس دور
+# فقط‌خواندنی refresh کانتکس لازم ندارد (راوند ۶۳).
+_READ_ONLY_TOOLS = {
+    "search_vehicle", "search_evaluation", "search_repair_request",
+    "search_work_order", "search_unit", "search_garage",
+    "search_personnel", "search_fault_bank", "search_articles",
+    "read_article", "run_report", "build_report",
+}
+
+
 def _allowed_chain_steps(last_step: str | None,
-                         active_plate: str | None) -> set[str]:
+                         active_plate: str | None,
+                         stage_info: dict | None = None) -> set[str]:
     """قدم‌های مجاز بعد از last_step (قدم آخر همین دور).
 
     last_step داده نشده: قدم اول یا «ثبت تجهیز» است یا قدم بعدیِ مرحله
@@ -331,10 +361,12 @@ def _allowed_chain_steps(last_step: str | None,
         return allowed
     allowed = {"equipment"}
     if active_plate:
-        stage_key = workflow.current_stage(active_plate)["stage_key"]
+        if stage_info is None:
+            stage_info = _stage_info(active_plate)
+        stage_key = stage_info["stage_key"]
         if stage_key == "evaluation":
             allowed.add("evaluation")
-            if store.evaluations_for_plate(active_plate):
+            if stage_info["has_evaluations"]:
                 allowed.add("fault")
         elif stage_key == "fault":
             # خرابی بیشتر روی همان ارزیابی هم مجاز است (راوند ۴۹).
@@ -346,7 +378,7 @@ def _allowed_chain_steps(last_step: str | None,
         elif stage_key == "work_order":
             allowed.add("work_order")
         # حکم کار باز چرخه قبلی هم قابل بستن/لغو می‌ماند.
-        if workflow.has_open_work_order(active_plate):
+        if stage_info["has_open"]:
             allowed.add("work_order")
     return allowed
 
@@ -367,7 +399,9 @@ def _blocked_message(name: str, reason: str, step: str | None,
             "بده، بعد قدم بعدی را بگو.")
 
 
-def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict:
+def chat_one_turn(messages: list[dict], active_plate: str | None = None,
+                  turn_cache: dict | None = None,
+                  resolved_plate: str | None = None) -> dict:
     """یک پیام کاربر را جواب بده؛ ابزار را هم در همین تابع مدیریت کن.
 
     زنجیره‌ای (راوند ۴۸ — به‌جای تک‌مرحله‌ای): در هر پیام تا «سه دور»
@@ -399,15 +433,25 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
     # (نخ‌های threadpool بازیافت می‌شوند) به این دور نشت نکند.
     clear_build_report_entries()
     clear_work_order_grouping()
-    # تاییدیه‌های قبلی را نگه دار تا فقط تاییدیه «جدید» این دور را برگردانیم
-    seen_ids = {p["confirmation_id"] for p in store.list_pending_confirmations()}
-
-    # مرز rowid برای تاییدیه خودکار: فقط ردیف‌های ساخته‌شده در همین دور
-    # تازه‌اند (راوند ۲۹؛ قبلاً همه خرابی‌ها/ارزیابی‌ها خوانده می‌شدند).
-    # مرز «قبل از حلقه» گرفته می‌شود و تاییدیه «یک بار» آخر دور ساخته
-    # می‌شود (راوند ۴۸).
-    max_fault_rowid = store.max_rowid("faults")
-    max_evaluation_rowid = store.max_rowid("evaluations")
+    # کش یک دور چت (راوند ۶۳): حل پلاک و مرحله خودرو یک بار حساب و در
+    # دورهای زنجیره دوباره استفاده می‌شوند؛ فقط وقتی ابزار تغییردهنده
+    # اجرا شد یا پلاک موضوع عوض شد، از اول حساب می‌شوند. قبلاً هر دور
+    # resolve + select_tools (×۲) + current_stage از اول اجرا می‌شدند
+    # و یک پیام «نشان بده» ده‌ها کوئری تکراری می‌زد.
+    # کش را api/run_chat هم می‌توانند بدهند تا حل پلاکِ قبل از ساخت
+    # پرامپت و حل پلاک داخل دور یکی شود (راوند ۶۳).
+    if turn_cache is None:
+        turn_cache = {}
+    stage_cache: dict[str, dict] = {}
+    resolved_for: str | None = None
+    if resolved_plate is not None:
+        active_plate = resolved_plate
+        resolved_for = active_plate
+    mutated = False
+    # تاییدیه‌های قبلی و مرز rowid فقط وقتی لازم‌اند که خرابی/ارزیابی
+    # ثبت شود؛ تنبل گرفته می‌شوند، درست قبل از اولین ثبت (راوند ۶۳).
+    seen_ids: set[str] | None = None
+    max_fault_rowid = max_evaluation_rowid = None
 
     all_results: list[str] = []
     # (فراخوانی، نتیجه، رد شد؟) همه دورها — برای spec گزارش‌ساز.
@@ -419,15 +463,35 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
     rounds_with_tools = 0
 
     for round_no in range(1, MAX_CHAIN_ROUNDS + 1):
-        # پلاک این دور را از اول حل کن (راوند ۴۸ — چسبندگی پلاک): پیام
-        # آخر، بعد پلاک فعال سشن، بعد شماره رهگیری، بعد آخرین پلاک
+        # پلاک این دور را حل کن (راوند ۴۸ — چسبندگی پلاک): شماره
+        # رهگیری پیام آخر، بعد پلاک پیام آخر، بعد پلاک فعال سشن، بعد
         # تاریخچه. همین پلاکِ حل‌شده قدم مجاز زنجیره و ابزار مرحله را
         # تعیین می‌کند، نه فقط پارامتر ورودی — وگرنه پیامی که پلاک را
         # صریح می‌گوید ولی active_plate ندارد، قدمش رد می‌شد.
-        resolved_plate = tool_select.resolve_plate(messages, active_plate)
-        if resolved_plate is not None:
-            active_plate = resolved_plate
-        tools = tool_select.select_tools(messages, active_plate)
+        # راوند ۶۳: فقط وقتی پلاک فعال عوض شده دوباره حل می‌شود.
+        if resolved_for != (active_plate or ""):
+            resolved_plate = tool_select.resolve_plate(
+                messages, active_plate, cache=turn_cache)
+            resolved_for = active_plate or ""
+            if resolved_plate is not None:
+                active_plate = resolved_plate
+                resolved_for = active_plate
+        stage_info = None
+        if active_plate:
+            if active_plate not in stage_cache:
+                stage_cache[active_plate] = _stage_info(active_plate)
+            stage_info = stage_cache[active_plate]
+        # انتخاب ابزار یک بار در هر دور: همان لیست هم به مدل می‌رود و
+        # هم مرز مجاز بودن اجراست (با کلید قطع، مدل همه را می‌بیند ولی
+        # اجرا همچنان به همین لیست محدود است).
+        selected = tool_select.select_tools(
+            messages, active_plate, respect_switch=False,
+            resolved_plate=resolved_plate, cache=turn_cache,
+            stage_key=stage_info["stage_key"] if stage_info else None,
+            has_open=stage_info["has_open"] if stage_info else None,
+            vehicle_known=resolved_plate is not None)
+        tools = (list(tool_select.TOOLS) if tool_select.selection_disabled()
+                 else selected)
         try:
             response = ask(messages, tools=tools)
         except Exception as exc:
@@ -462,9 +526,9 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
         # هم هست. مدل نمی‌تواند نام ابزاری خارج از فهرست همین دور را اجرا کند.
         # حتی در حالت A/B که همه ابزارها به مدل نشان داده می‌شوند، اجرای
         # سمت سرور همچنان باید به ابزارهای مجاز مرحله محدود بماند.
-        allowed_names = set(tool_select.tool_names(
-            tool_select.select_tools(messages, active_plate, respect_switch=False)))
-        allowed_steps = _allowed_chain_steps(last_step, active_plate)
+        allowed_names = set(tool_select.tool_names(selected))
+        allowed_steps = _allowed_chain_steps(last_step, active_plate,
+                                             stage_info=stage_info)
         # ردشده‌ها با شناسه فراخوانی نگه داشته می‌شوند (نه با نام ابزار)
         # تا در batch خرابی فقط فراخوانی‌های ارزیابی دیگر رد شوند، نه
         # همه خرابی‌ها با هم (راوند ۴۸؛ قبلاً رد با نام بود و همه
@@ -520,6 +584,16 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
                 result = _blocked_message(name, blocked[call.id],
                                           blocked_step[call.id], allowed_steps)
             else:
+                # بستن حکم کار هم ارزیابی سیستمی + خرابی منتقل‌شده می‌سازد.
+                if name in ("register_fault", "register_evaluation",
+                            "register_repair_request",
+                            "complete_work_order") \
+                        and seen_ids is None:
+                    # مرز تاییدیه خودکار، درست قبل از اولین ثبت این دور.
+                    seen_ids = {p["confirmation_id"]
+                                for p in store.list_pending_confirmations()}
+                    max_fault_rowid = store.max_rowid("faults")
+                    max_evaluation_rowid = store.max_rowid("evaluations")
                 try:
                     print(f"[tool] {name} را صدا می‌زنم...")
                     result = run_tool(name, call.function.arguments)
@@ -532,12 +606,18 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
             all_calls.append((call, result, call.id in blocked))
             messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
             if call.id not in blocked:
+                if name not in _READ_ONLY_TOOLS:
+                    # وضعیت خودرو ممکن است عوض شده باشد: مرحله کش‌شده
+                    # دور بعد از اول حساب می‌شود و آخر دور refresh می‌خواهد.
+                    mutated = True
+                    stage_cache.clear()
                 # نتیجه جستجو فقط وقتی پلاک فعال نداریم موضوع را تعیین
                 # می‌کند؛ وگرنه عددهای داخل نتیجه (پژو 405، FB-404)
                 # پلاک خودروی بی‌ربط را می‌دزدند (راوند ۴۹).
                 found = tool_select.plate_from_tool_call(
                     name, call.function.arguments, result,
-                    allow_result_scan=active_plate is None)
+                    allow_result_scan=active_plate is None,
+                    cache=turn_cache)
                 if found is not None:
                     active_plate = found
 
@@ -552,10 +632,15 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
             # بعدش دور دیگری می‌زنیم.
             break
 
-    _auto_create_confirmations(
-        store.rows_after("faults", max_fault_rowid),
-        store.rows_after("evaluations", max_evaluation_rowid))
-    _refresh_active_plate(active_plate)
+    created_confirmation = None
+    if seen_ids is not None:
+        created_confirmation = _auto_create_confirmations(
+            store.rows_after("faults", max_fault_rowid),
+            store.rows_after("evaluations", max_evaluation_rowid))
+    # دور فقط‌خواندنی چیزی را عوض نکرده؛ refresh کانتکس (مرحله +
+    # شمارش + موارد باز) در آن دور کوئری اضافه است (راوند ۶۳).
+    if mutated or created_confirmation is not None:
+        _refresh_active_plate(active_plate)
 
     # نتیجه جستجوی داخلی بانک خرابی برای مدل است، نه کاربر: ردیف‌های
     # خودروهای دیگر نباید در جواب چت دیده شوند (وحید ۲۰۲۶-۱۲-۱۴).
@@ -610,7 +695,8 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
                                "total": entries[0]["total"]}
         break
     return {"reply": reply,
-            "pending_confirmation": _new_confirmation(seen_ids),
+            "pending_confirmation": (_new_confirmation(seen_ids)
+                                     if seen_ids is not None else None),
             "pending_work_order_grouping": last_work_order_grouping(),
             "active_plate": active_plate or "",
             "report": report_spec}
