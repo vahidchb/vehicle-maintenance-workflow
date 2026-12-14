@@ -170,7 +170,7 @@ class RandomPlatesTest(unittest.TestCase):
             [{"role": "user", "content": "پلاک رندوم بده"}],
             active_plate="123"))
         self.assertIn("assign_random_official_plates", names)
-        self.assertEqual(len(tools.TOOLS), 51)  # راوند ۶۴: ویرایش ردیف دستمزد/قطعه هم اضافه شد
+        self.assertEqual(len(tools.TOOLS), 52)  # راوند ۶۸: build_chart هم اضافه شد
 
     def test_06_update_dashless_stored_plate_really_changes(self):
         """پلاک بی‌خط ذخیره‌شده واقعاً خط‌دار می‌شود (نه گزارش دروغکی)."""

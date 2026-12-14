@@ -301,6 +301,24 @@
                 <span class="tool">🔧 از ابزار workflow استفاده شد</span>
               }
               <span class="message-time">{{ messageTime(msg.ts) }}</span>
+              @if (msg.chart) {
+                <!-- راوند ۶۸: کارت نمودار رنگی + دانلود PNG/PDF با توقف -->
+                <div class="chart-card">
+                  @if (msg.chartImg) {
+                    <img class="chart-img" [src]="msg.chartImg" [alt]="msg.chart.title" />
+                  } @else {
+                    <div class="report-progress">در حال ساخت نمودار…</div>
+                  }
+                  <button class="report-download" type="button" [disabled]="chartDownloading()" (click)="downloadChart(msg, 'png')">⬇ دانلود PNG نمودار</button>
+                  <button class="report-download" type="button" [disabled]="chartDownloading()" (click)="downloadChart(msg, 'pdf')">⬇ دانلود PDF نمودار</button>
+                  @if (isChartActive(msg)) {
+                    <div class="report-progress">در حال ساخت… <button class="report-stop" type="button" (click)="stopChartDownload()">⏹ توقف</button></div>
+                  }
+                  @if (msg.chartError) {
+                    <div class="report-error">⚠ {{ msg.chartError }}</div>
+                  }
+                </div>
+              }
               @if (msg.report) {
                 <!-- راوند ۳۶: جاب آماده → لینک مستقیم فایل؛ در حال ساخت → دکمه غیرفعال + پیشرفت؛ وگرنه دکمه معمولی. -->
                 @if (msg.reportJob?.status === 'ready' && msg.reportJob?.file_url) {
@@ -400,6 +418,24 @@
                 <span class="tool">🔧 از ابزار سرچ مقاله استفاده شد</span>
               }
               <span class="message-time">{{ messageTime(msg.ts) }}</span>
+              @if (msg.chart) {
+                <!-- راوند ۶۸: کارت نمودار رنگی + دانلود PNG/PDF با توقف -->
+                <div class="chart-card">
+                  @if (msg.chartImg) {
+                    <img class="chart-img" [src]="msg.chartImg" [alt]="msg.chart.title" />
+                  } @else {
+                    <div class="report-progress">در حال ساخت نمودار…</div>
+                  }
+                  <button class="report-download" type="button" [disabled]="chartDownloading()" (click)="downloadChart(msg, 'png')">⬇ دانلود PNG نمودار</button>
+                  <button class="report-download" type="button" [disabled]="chartDownloading()" (click)="downloadChart(msg, 'pdf')">⬇ دانلود PDF نمودار</button>
+                  @if (isChartActive(msg)) {
+                    <div class="report-progress">در حال ساخت… <button class="report-stop" type="button" (click)="stopChartDownload()">⏹ توقف</button></div>
+                  }
+                  @if (msg.chartError) {
+                    <div class="report-error">⚠ {{ msg.chartError }}</div>
+                  }
+                </div>
+              }
               @if (msg.report) {
                 <!-- راوند ۳۶: جاب آماده → لینک مستقیم فایل؛ در حال ساخت → دکمه غیرفعال + پیشرفت؛ وگرنه دکمه معمولی. -->
                 @if (msg.reportJob?.status === 'ready' && msg.reportJob?.file_url) {

@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiService, ModuleInfo, PendingConfirmation, PendingWorkOrderGrouping, ReportJob, ReportSpec, StageInfo, VehicleHistory } from './api.service';
+import { ApiService, ChartSpec, ModuleInfo, PendingConfirmation, PendingWorkOrderGrouping, ReportJob, ReportSpec, StageInfo, VehicleHistory } from './api.service';
 import { CarViewerComponent } from './car-viewer';
 import { FormsComponent } from './forms/forms';
 import { LoginComponent } from './login/login';
@@ -41,6 +41,11 @@ interface ChatMessage {
   // Excel؛ خطایش هم جدا است تا دانلودها همدیگر را پاک نکنند.
   xlsxJob?: ReportJob;
   xlsxError?: string;
+  // نمودار همین پیام (راوند ۶۸): spec + عکس PNG ساخته‌شده برای نمایش
+  // در کارت چت + خطای دانلودش.
+  chart?: ChartSpec;
+  chartImg?: string;
+  chartError?: string;
 }
 
 // یک گروه از سوابق یک خودرو، برای مودال گاراژ
@@ -301,6 +306,10 @@ export class App {
   private activeReportSetJob: ((job: ReportJob | undefined) => void) | null = null;
   private activeReportSetError: ((text: string | undefined) => void) | null = null;
   private reportCancelled = false;
+  // راوند ۶۸ — دانلود نمودار فعال برای دکمه «توقف» (مثل گزارش، راوند ۶۷).
+  chartDownloading = signal(false);
+  private activeChartSpec: ChartSpec | null = null;
+  private activeChartSub: { unsubscribe(): void } | null = null;
   tokens = signal(0);
   maxTokens = signal(4000);
   sessionId: string | null = null;
@@ -488,7 +497,7 @@ export class App {
         this.maxTokens.set(res.max_tokens);
         this.messages.update((list) => [
           ...list,
-          { role: 'bot', text: res.reply, usedTool: res.used_tool, ts: nowIso(), report: res.report ?? undefined },
+          { role: 'bot', text: res.reply, usedTool: res.used_tool, ts: nowIso(), report: res.report ?? undefined, chart: res.chart ?? undefined },
         ]);
         // اگر درخواست تعمیراتی آماده شده باشد، مودال تایید را باز کن
         if (res.pending_confirmation) {
@@ -499,6 +508,7 @@ export class App {
         if (res.pending_work_order_grouping) {
           this.openGrouping(res.pending_work_order_grouping, res.session_id);
         }
+        if (res.chart) this.loadChartImage(res.chart, true);
         this.loading.set(false);
       },
       error: () => {
@@ -528,7 +538,7 @@ export class App {
         this.articleMaxTokens.set(res.max_tokens);
         this.articleMessages.update((list) => [
           ...list,
-          { role: 'bot', text: res.reply, usedTool: res.used_tool, ts: nowIso(), report: res.report ?? undefined },
+          { role: 'bot', text: res.reply, usedTool: res.used_tool, ts: nowIso(), report: res.report ?? undefined, chart: res.chart ?? undefined },
         ]);
         // مودال تایید مثل چت اصلی کار می‌کند
         if (res.pending_confirmation) {
@@ -539,6 +549,7 @@ export class App {
         if (res.pending_work_order_grouping) {
           this.openGrouping(res.pending_work_order_grouping, res.session_id);
         }
+        if (res.chart) this.loadChartImage(res.chart, false);
         this.articleLoading.set(false);
       },
       error: () => {
@@ -549,6 +560,77 @@ export class App {
         this.articleLoading.set(false);
       },
     });
+  }
+
+  // راوند ۶۸ — عکس نمودار را بگیر و در کارت همان پیام نشان بده.
+  private loadChartImage(spec: ChartSpec, inMain: boolean) {
+    this.api.downloadChart(spec, 'png').subscribe({
+      next: (res) => {
+        const url = URL.createObjectURL(res.body ?? new Blob());
+        const update = (list: ChatMessage[]) =>
+          list.map((m) => (m.chart === spec ? { ...m, chartImg: url } : m));
+        if (inMain) this.messages.update(update);
+        else this.articleMessages.update(update);
+      },
+      error: () => {
+        const update = (list: ChatMessage[]) =>
+          list.map((m) => (m.chart === spec ? { ...m, chartError: 'ساخت نمودار ناموفق بود.' } : m));
+        if (inMain) this.messages.update(update);
+        else this.articleMessages.update(update);
+      },
+    });
+  }
+
+  isChartActive(msg: ChatMessage): boolean {
+    return this.chartDownloading() && msg.chart === this.activeChartSpec;
+  }
+
+  // دانلود نمودار (PNG/PDF) با دکمه توقف راوند ۶۷: unsubscribe
+  // درخواست را همان لحظه abort می‌کند و UI آماده می‌شود.
+  downloadChart(msg: ChatMessage, format: 'png' | 'pdf') {
+    const spec = msg.chart;
+    if (!spec || this.chartDownloading()) return;
+    const inMain = this.messages().includes(msg);
+    const setError = (text: string | undefined) => {
+      const update = (list: ChatMessage[]) =>
+        list.map((m) => (m.chart === spec ? { ...m, chartError: text } : m));
+      if (inMain) this.messages.update(update);
+      else this.articleMessages.update(update);
+    };
+    setError(undefined);
+    this.chartDownloading.set(true);
+    this.activeChartSpec = spec;
+    this.activeChartSub = this.api.downloadChart(spec, format).subscribe({
+      next: (res) => {
+        const url = URL.createObjectURL(res.body ?? new Blob());
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = this.reportFileName(res.headers.get('Content-Disposition')) || `chart.${format}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        this.chartDownloading.set(false);
+        this.activeChartSpec = null;
+      },
+      error: () => {
+        setError('دانلود نمودار ناموفق بود.');
+        this.chartDownloading.set(false);
+        this.activeChartSpec = null;
+      },
+    });
+  }
+
+  stopChartDownload(): void {
+    if (!this.chartDownloading()) return;
+    this.activeChartSub?.unsubscribe();
+    const spec = this.activeChartSpec;
+    const update = (list: ChatMessage[]) =>
+      list.map((m) => (m.chart === spec ? { ...m, chartError: 'دانلود نمودار متوقف شد.' } : m));
+    this.messages.update(update);
+    this.articleMessages.update(update);
+    this.chartDownloading.set(false);
+    this.activeChartSpec = null;
   }
 
   // دانلود PDF همان گزارشی که بات نشان داده (دکمه زیر پیام).

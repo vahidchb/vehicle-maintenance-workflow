@@ -16,7 +16,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from maintenance import (config, deletion, last_report, pdf_report, query_log,
+from maintenance import (chart_report, config, deletion, last_report,
+                         pdf_report, query_log,
                          report_builder, report_jobs, session_memory, store,
                          tool_select, vehicle_context)
 from maintenance.chat import SYSTEM_PROMPT, chat_one_turn
@@ -112,6 +113,9 @@ class ChatResponse(BaseModel):
     # اگر در این دور گزارش‌ساز اجرا شد، spec آن — فرانت‌اند از رویش
     # دکمه «دانلود PDF گزارش» را زیر پیام نشان می‌دهد
     report: dict | None = None
+    # اگر در این دور نمودار ساخته شد، spec آن — فرانت کارت نمودار و
+    # دکمه دانلود PNG/PDF را زیر پیام نشان می‌دهد (راوند ۶۸)
+    chart: dict | None = None
 
 
 class ReportFilter(BaseModel):
@@ -217,6 +221,7 @@ def chat(req: ChatRequest):
         pending_confirmation=result["pending_confirmation"],
         pending_work_order_grouping=result.get("pending_work_order_grouping"),
         report=report,
+        chart=result.get("chart"),
     )
 
 
@@ -384,6 +389,53 @@ def download_report_xlsx(spec: ReportSpec):
         return JSONResponse(status_code=200, content=status)
     except report_builder.ReportError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+class ChartSpec(BaseModel):
+    chart_type: str = "bar"
+    entity: str
+    dimension: str
+    measure: str = "count"
+    series: str | None = None
+    filters: list[ReportFilter] = []
+    title: str = ""
+
+
+def _chart_file(spec: ChartSpec, fmt: str):
+    """نمودار را فوری بساز (یک تجمیع + رندر) و فایل دانلود بده.
+
+    نمودار برخلاف گزارش لیستی جاب پس‌زمینه نمی‌خواهد: تجمیع روی
+    دیتابیس بزرگ هم یک کوئری گروه‌بندی است و رندرش میلی‌ثانیه‌ای.
+    توقف سمت فرانت با unsubscribe درخواست را abort می‌کند (راوند ۶۷).
+    """
+    try:
+        data = chart_report.aggregate(spec.model_dump())
+        if fmt == "png":
+            payload = chart_report.render_png(spec.model_dump(), data)
+            media = "image/png"
+        else:
+            payload = chart_report.make_chart_pdf(spec.model_dump(), data)
+            media = "application/pdf"
+    except chart_report.ChartError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    filename = f"نمودار-{data['spec']['title']}-{today_shamsi()}.{fmt}"
+    return StreamingResponse(
+        io.BytesIO(payload), media_type=media,
+        headers={"Content-Disposition":
+                 f"attachment; filename=\"chart.{fmt}\"; "
+                 f"filename*=UTF-8''{quote(filename)}"})
+
+
+@app.post("/api/charts/png")
+def download_chart_png(spec: ChartSpec):
+    """نمودار رنگی PNG — برای نمایش در کارت چت و دانلود (راوند ۶۸)."""
+    return _chart_file(spec, "png")
+
+
+@app.post("/api/charts/pdf")
+def download_chart_pdf(spec: ChartSpec):
+    """نمودار در PDF تک‌صفحه‌ای با عنوان/تاریخ/فیلترها (راوند ۶۸)."""
+    return _chart_file(spec, "pdf")
 
 
 @app.post("/api/confirm-repair-request", response_model=ConfirmResponse)

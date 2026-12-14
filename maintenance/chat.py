@@ -16,7 +16,8 @@ from . import (config, report_builder, session_memory, store, tool_select,
                vehicle_context, workflow)
 from .llm import ask
 from .memory import count_messages_tokens
-from .tools import (clear_build_report_entries, clear_work_order_grouping,
+from .tools import (clear_build_chart_entries, clear_build_report_entries,
+                    clear_work_order_grouping, last_build_chart_entries,
                     last_build_report_entries, last_work_order_grouping,
                     run_tool)
 
@@ -39,7 +40,7 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 تاریخ‌ها شمسی‌اند («YYYY/MM/DD»)؛ تاریخ نداد امروز سیستم می‌خورد. ثبت‌کننده پیش‌فرض «شما» است (تا لاگین بیاید). حذف و ویرایش: هر رکورد شماره رهگیری دارد و با delete_*/edit_* همان موجودیت حذف/ویرایش می‌شود؛ حذف فقط برای رکورد بی‌اتصال است، وصل بود ابزار اتصال‌ها و دلیل را می‌گوید و همان را بگو، حذف آبشاری نداریم؛ خرابی هم همین قانون را دارد (داخل درخواست/حکم کار حذف نمی‌شود؛ با بستن حکم «رفع شده»/«منتقل شده» می‌شود). در هر مرحله شماره رهگیری را بده. سوال درباره قطعه/جزء: search_articles بعد read_article و نشان‌دادن متن.
 دیتای بدون فیلد را همان‌جا در extra ذخیره کن ({"سطح روغن": "کم"}؛ کلید و مقدار رشته کوتاه؛ فیلددارها را در extra نگذار).
 
-گزارش و لیست: لیست/فهرست/گرید خواست («لیست بده»، «بیار») build_report بزن؛ در چت فقط یک خط (نام + تعداد واقعی)، لیست کامل فقط در PDF با دکمه «دانلود PDF گزارش»؛ هیچ ردیفی در چت نشان نده، جستجو فقط رکورد مشخص است. «گزارشش کن»/«دانلود کن» یعنی دوباره build_report (یا run_report) بزن، فقط به پیام قبلی ارجاع نده. دکمه را فقط وقتی نام ببر که همین دور ابزار گزارش را صدا زده‌ای؛ وگرنه دکمه‌ای نیست و بگو «گزارشش کن» بگوید. «بگو» یعنی جواب در چت؛ آمار و تجمیع هم در چت‌اند. گزارش کلی run_report؛ اول گزارش آماده را امتحان کن، فقط اگر جواب نداد sql با یک SELECT (فقط خواندنی؛ INSERT و UPDATE و DELETE ممنوع است). جدول‌ها (پلاک فقط در equipment است؛ با JOIN از equipment_id/زنجیره برس؛ هر جدول extra_data JSON دارد، با json_extract(extra_data,'$.کلید')):
+گزارش و لیست: لیست/فهرست/گرید خواست («لیست بده»، «بیار») build_report بزن؛ در چت فقط یک خط (نام + تعداد واقعی)، لیست کامل فقط در PDF با دکمه «دانلود PDF گزارش»؛ هیچ ردیفی در چت نشان نده، جستجو فقط رکورد مشخص است. «گزارشش کن»/«دانلود کن» یعنی دوباره build_report (یا run_report) بزن، فقط به پیام قبلی ارجاع نده. دکمه را فقط وقتی نام ببر که همین دور ابزار گزارش را صدا زده‌ای؛ وگرنه دکمه‌ای نیست و بگو «گزارشش کن» بگوید. «بگو» یعنی جواب در چت؛ آمار و تجمیع هم در چت‌اند. نمودار خواست («نمودار…»، «چارت…») build_chart بزن؛ نمودار رنگی در چت با دکمه دانلود PNG/PDF می‌آید و در چت فقط همان یک خط ابزار را بگو، عددی از خودت نساز و دسته‌ها را لیست نکن. گزارش کلی run_report؛ اول گزارش آماده را امتحان کن، فقط اگر جواب نداد sql با یک SELECT (فقط خواندنی؛ INSERT و UPDATE و DELETE ممنوع است). جدول‌ها (پلاک فقط در equipment است؛ با JOIN از equipment_id/زنجیره برس؛ هر جدول extra_data JSON دارد، با json_extract(extra_data,'$.کلید')):
 equipment(tracking,plate,name,kind,unit_code,date) evaluations(equipment_id,subsystem,note,date,created_by,summary,readiness,status) faults(evaluation_id,description,subsystem,status,severity,impact,bank_id) repair_requests(evaluation_id,fault_id,status,date) request_faults(request_id,fault_id) work_orders(request_id,shop,garage_id,status,date,end_date) work_order_faults(work_order_id,fault_id) work_order_mechanics(work_order_id,personnel_code,hours_normal,hours_overtime) work_order_parts(work_order_id,part_name,quantity,unit_price) fault_bank(vehicle_name,subsystem,title) units(code,name) garages(name,city,province,unit_code,manager_name,manager_phone) personnel(code,national_id,first_name,last_name,phone,unit_code,role,specialty,hourly_rate,overtime_rate,start_date,active)
 """
 
@@ -279,7 +280,7 @@ _READ_ONLY_TOOLS = {
     "search_vehicle", "search_evaluation", "search_repair_request",
     "search_work_order", "search_unit", "search_garage",
     "search_personnel", "search_fault_bank", "search_articles",
-    "read_article", "run_report", "build_report",
+    "read_article", "run_report", "build_report", "build_chart",
 }
 
 
@@ -377,6 +378,7 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None,
     # کانال spec+total گزارش‌ساز را پاک کن تا مقدار دور قبلِ همین نخ
     # (نخ‌های threadpool بازیافت می‌شوند) به این دور نشت نکند.
     clear_build_report_entries()
+    clear_build_chart_entries()
     clear_work_order_grouping()
     # کش یک دور چت (راوند ۶۳): حل پلاک و مرحله خودرو یک بار حساب و در
     # دورهای زنجیره دوباره استفاده می‌شوند؛ فقط وقتی ابزار تغییردهنده
@@ -545,7 +547,7 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None,
                 except Exception as exc:
                     print(f"[tool-error] {name}: {type(exc).__name__}: {exc}")
                     result = f"اجرای ابزار {name} با خطای داخلی مواجه شد؛ جزئیات در لاگ سرور ثبت شد."
-                if name in ("build_report", "run_report"):
+                if name in ("build_report", "run_report", "build_chart"):
                     report_ran = True
             all_results.append(result)
             all_calls.append((call, result, call.id in blocked))
@@ -639,9 +641,14 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None,
                 report_spec = {**entries[0]["spec"],
                                "total": entries[0]["total"]}
         break
+    # نمودار موفق این دور (راوند ۶۸): spec نرمال‌شده از کانال
+    # thread-local می‌آید تا API کارت نمودار را به فرانت بدهد.
+    chart_entries = last_build_chart_entries()
+    chart_spec = chart_entries[0]["spec"] if chart_entries else None
     return {"reply": reply,
             "pending_confirmation": (_new_confirmation(seen_ids)
                                      if seen_ids is not None else None),
             "pending_work_order_grouping": last_work_order_grouping(),
             "active_plate": active_plate or "",
-            "report": report_spec}
+            "report": report_spec,
+            "chart": chart_spec}

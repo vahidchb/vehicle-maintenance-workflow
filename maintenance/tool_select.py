@@ -632,6 +632,10 @@ def select_tools(messages: list[dict], active_plate: str | None = None,
     hinted = _hint_text(user_text)
     if any(hint in hinted for hint in _SEARCH_HINTS) or _TRACKING_RE.search(user_text):
         names.update(SEARCH_TOOLS)
+    # نمودار (راوند ۶۸): «نمودار/چارت/گراف» ابزار نمودار را می‌آورد؛
+    # در core نیست تا هر پیام توکنش را ندهد.
+    if any(word in hinted for word in ("نمودار", "چارت", "گراف")):
+        names.add("build_chart")
     has_domain = False
     for word, search_tool in _DOMAIN_SEARCH_TOOLS.items():
         if word in hinted:

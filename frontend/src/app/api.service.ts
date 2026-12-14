@@ -33,6 +33,8 @@ export interface ChatReply {
   pending_work_order_grouping: PendingWorkOrderGrouping | null;
   // اگر در این دور گزارش‌ساز اجرا شد، spec آن — دکمه دانلود PDF زیر پیام می‌آید
   report: ReportSpec | null;
+  // اگر در این دور نمودار ساخته شد، spec آن — کارت نمودار زیر پیام (راوند ۶۸)
+  chart: ChartSpec | null;
 }
 
 // spec گزارش‌ساز — همان چیزی که ابزار build_report گرفت؛ دکمه دانلود PDF
@@ -41,6 +43,18 @@ export interface ReportFilter {
   field: string;
   op: string;
   value: string | number | null;
+}
+
+// spec نمودار (راوند ۶۸) — همان چیزی که ابزار build_chart گرفت؛
+// کارت چت از رویش PNG می‌گیرد و دکمه دانلود PNG/PDF دارد.
+export interface ChartSpec {
+  chart_type: string;
+  entity: string;
+  dimension: string;
+  measure: string;
+  series: string | null;
+  filters: ReportFilter[];
+  title: string;
 }
 
 export interface ReportSpec {
@@ -236,6 +250,14 @@ export class ApiService {
   // سرور، نه blob؛ مرورگر و IDM مستقیم دانلودش می‌کنند (resume هم دارد).
   reportJobFileUrl(jobId: string): string {
     return `${this.base}/reports/jobs/${jobId}/file`;
+  }
+
+  // نمودار رنگی PNG/PDF (راوند ۶۸) — فوری ساخته می‌شود، blob برمی‌گردد.
+  downloadChart(spec: ChartSpec, format: 'png' | 'pdf'): Observable<HttpResponse<Blob>> {
+    return this.http.post(`${this.base}/charts/${format}`, spec, {
+      observe: 'response',
+      responseType: 'blob',
+    });
   }
 
   // تایید یا رد درخواست تعمیراتی آماده‌شده (از مودال تایید)

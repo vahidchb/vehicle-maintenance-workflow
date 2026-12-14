@@ -11,7 +11,8 @@
 import json
 import threading
 
-from . import config, deletion, editing, report_builder, reports, store, workflow
+from . import (chart_report, config, deletion, editing, report_builder,
+               reports, store, workflow)
 from .plates import normalize_plate
 
 # معرفی ابزارها به مدل، با فرمت OpenAI function calling
@@ -807,6 +808,26 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "build_chart",
+            "description": "نمودار رنگی بساز («نمودار هزینه تعمیرگاه‌ها»، «سهم وضعیت خودروها»، «تعداد خرابی به تفکیک ماه»): تجمیع واقعی سمت سرور روی نماهای گزارش‌ساز؛ نمودار در چت نشان داده می‌شود و دکمه دانلود PNG/PDF دارد. در چت فقط یک خط برمی‌گرداند؛ عددی از خودت نساز. dimension ستون متنی/تاریخی نما یا month (ماه)؛ measure یعنی count یا sum:<ستون عددی> یا avg:<ستون عددی>؛ series فقط برای stacked_bar (بُعد دوم). نماها و فیلدها همان build_report است. مثال: هزینه تعمیرگاه=work_orders/garage/sum:total_cost؛ آمادگی یگان‌ها=equipment/unit/avg:readiness؛ خرابی ماهانه=faults/month/count؛ سهم وضعیت=equipment/status/count با donut.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "chart_type": {"type": "string", "description": "bar میله‌ای، line خطی، donut دونات، pie دایره‌ای، stacked_bar انباشته"},
+                    "entity": {"type": "string", "description": "نما: equipment ،evaluations ،faults ،requests ،work_orders"},
+                    "dimension": {"type": "string", "description": "بُعد گروه‌بندی: ستون متنی نما (garage/unit/status/subsystem/vehicle…) یا month"},
+                    "measure": {"type": "string", "description": "count یا sum:total_cost یا avg:readiness و مانند آن"},
+                    "series": {"type": "string", "description": "بُعد دوم فقط برای stacked_bar، مثلا status یا severity"},
+                    "filters": {"type": "array", "description": "فیلترها {field, op, value} مثل build_report؛ خالی یعنی همه", "items": {"type": "object", "properties": {"field": {"type": "string"}, "op": {"type": "string"}, "value": {}}, "required": ["field", "op", "value"]}},
+                    "title": {"type": "string", "description": "عنوان فارسی نمودار؛ خالی یعنی خودکار"},
+                },
+                "required": ["chart_type", "entity", "dimension", "measure"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "search_articles",
             "description": "مقاله وب پیدا کن: سوال قطعه/جزء، یا اجزا و خرابی‌های احتمالی زیرمجموعه برای انتخاب کاربر.",
             "parameters": {
@@ -1371,6 +1392,45 @@ def build_report(entity: str = "", filters=None, sort_by: str = "",
     return text
 
 
+# کانال spec نمودار برای کارت چت (راوند ۶۸): مثل کانال گزارش‌ساز،
+# spec نرمال‌شده نمودار موفق این دور را به chat.py می‌دهد تا کارت
+# نمودار + دکمه دانلود PNG/PDF زیر پیام بیاید.
+_chart_context = threading.local()
+
+
+def _note_build_chart(spec: dict) -> None:
+    entries = getattr(_chart_context, "entries", None)
+    if entries is None:
+        entries = _chart_context.entries = []
+    entries.append({"spec": spec})
+
+
+def last_build_chart_entries() -> list[dict]:
+    """نمودارهای موفق این دور (به ترتیب اجرا) — برای chat.py."""
+    return list(getattr(_chart_context, "entries", []) or [])
+
+
+def clear_build_chart_entries() -> None:
+    _chart_context.entries = []
+
+
+def build_chart(chart_type: str = "bar", entity: str = "",
+                dimension: str = "", measure: str = "count",
+                series: str = "", filters=None, title: str = "") -> str:
+    """نمودار رنگی از تجمیع واقعی بساز؛ فقط یک خط به مدل برمی‌گردد و
+    خود نمودار با دکمه دانلود PNG/PDF در کارت چت می‌آید (راوند ۶۸).
+    خطا با پیشوند ERROR_PREFIX برمی‌گردد تا کارت نمودار نیاید."""
+    try:
+        spec = {"chart_type": chart_type, "entity": entity,
+                "dimension": dimension, "measure": measure,
+                "series": series, "filters": filters, "title": title}
+        data = chart_report.aggregate(spec)
+    except chart_report.ChartError as exc:
+        return f"{chart_report.ERROR_PREFIX} {exc}"
+    _note_build_chart(data["spec"])
+    return chart_report.format_chart_summary(data)
+
+
 # --- ابزارهای جستجو در حافظه (راوند ۲۹: SQL + سقف نتیجه) ---
 # قبلاً هر چهار جستجو کل جدول را با list_* می‌خواندند و در پایتون فیلتر
 # می‌کردند. حالا اول پلاک دقیق با lookup ایندکس‌دار چک می‌شود، بعد
@@ -1663,6 +1723,8 @@ def run_tool(name: str, arguments: str) -> str:
         return run_report(report=args.get("report", ""), plate=args.get("plate", ""), work_order=args.get("work_order", ""), sql=args.get("sql", ""))
     if name == "build_report":
         return build_report(entity=args.get("entity", ""), filters=args.get("filters"), sort_by=args.get("sort_by", ""), sort_dir=args.get("sort_dir", "asc"))
+    if name == "build_chart":
+        return build_chart(chart_type=args.get("chart_type", "bar"), entity=args.get("entity", ""), dimension=args.get("dimension", ""), measure=args.get("measure", "count"), series=args.get("series", ""), filters=args.get("filters"), title=args.get("title", ""))
     if name == "search_repair_request":
         return search_repair_request(args.get("query", ""))
     if name == "search_evaluation":
