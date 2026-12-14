@@ -271,6 +271,17 @@ CREATE TABLE IF NOT EXISTS request_faults (
     fault_id TEXT NOT NULL,
     PRIMARY KEY (request_id, fault_id)
 );
+-- work_order_faults (راوند ۵۴): هر حکم کار خرابی‌های خودش را دارد
+-- (واسط حکم کار–خرابی). درخواست چندخرابی با مودال گروه‌بندی به چند
+-- حکم کار تقسیم می‌شود؛ هر خرابی در دقیقاً یک حکم کار باز است و با
+-- اتمام همان حکم «رفع شده» می‌شود، نه همه خرابی‌های درخواست.
+-- حکم کار لغوشده ردیف‌هایش را نگه می‌دارد (سابقه) ولی خرابی‌هایش
+-- «بدون حکم» حساب می‌شوند تا در گروه‌بندی بعدی دوباره انتخاب شوند.
+CREATE TABLE IF NOT EXISTS work_order_faults (
+    work_order_id TEXT NOT NULL REFERENCES work_orders(tracking),
+    fault_id TEXT NOT NULL REFERENCES faults(tracking),
+    PRIMARY KEY (work_order_id, fault_id)
+);
 -- work_order_mechanics: تعمیرکاران یک حکم کار + ساعت عادی و اضافه‌کاری.
 CREATE TABLE IF NOT EXISTS work_order_mechanics (
     work_order_id TEXT NOT NULL,
@@ -317,6 +328,8 @@ CREATE INDEX IF NOT EXISTS idx_garage_mechanics_garage ON garage_mechanics(garag
 CREATE INDEX IF NOT EXISTS idx_garage_mechanics_personnel ON garage_mechanics(personnel_code);
 CREATE INDEX IF NOT EXISTS idx_request_faults_request ON request_faults(request_id);
 CREATE INDEX IF NOT EXISTS idx_request_faults_fault ON request_faults(fault_id);
+CREATE INDEX IF NOT EXISTS idx_wo_faults_wo ON work_order_faults(work_order_id);
+CREATE INDEX IF NOT EXISTS idx_wo_faults_fault ON work_order_faults(fault_id);
 CREATE INDEX IF NOT EXISTS idx_wo_mechanics_wo ON work_order_mechanics(work_order_id);
 CREATE INDEX IF NOT EXISTS idx_wo_parts_wo ON work_order_parts(work_order_id);
 CREATE INDEX IF NOT EXISTS idx_equipment_unit ON equipment(unit_code);
@@ -587,7 +600,43 @@ def _migrate_equipment_fk(conn: sqlite3.Connection) -> None:
           f" تاییدیه {counts['pending_confirmations']}.", flush=True)
 
 
-def migrate(conn: sqlite3.Connection) -> None:
+def _backfill_work_order_faults(conn: sqlite3.Connection) -> None:
+    """مهاجرت راوند ۵۴: حکم کارهای قدیمی همه خرابی‌های درخواستشان را بگیرند.
+
+    قبل از راوند ۵۴ حکم کار خرابیِ خودش را نداشت و با اتمامش همه
+    خرابی‌های درخواست رفع می‌شدند؛ بک‌فیل همان رفتار را برای داده
+    قدیمی حفظ می‌کند. فقط وقتی جدول work_order_faults تازه ساخته
+    شده صدا زده می‌شود (connect تشخیصش می‌دهد) تا روی دیتابیس بزرگ
+    هر استارت اسکن میلیونی نزند و حکم‌های گروه‌بندی‌شده (زیرمجموعه
+    خرابی) دوباره همه خرابی‌های درخواست را نگیرند.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS work_order_faults ("
+        " work_order_id TEXT NOT NULL REFERENCES work_orders(tracking),"
+        " fault_id TEXT NOT NULL REFERENCES faults(tracking),"
+        " PRIMARY KEY (work_order_id, fault_id))")
+    cursor = conn.execute(
+        "INSERT OR IGNORE INTO work_order_faults (work_order_id, fault_id)"
+        " SELECT w.tracking, rf.fault_id FROM work_orders w"
+        " JOIN request_faults rf ON rf.request_id = w.request_id")
+    linked = cursor.rowcount
+    # درخواست خیلی قدیمی واسط ندارد؛ fault_id تکی‌اش را وصل کن.
+    cursor = conn.execute(
+        "INSERT OR IGNORE INTO work_order_faults (work_order_id, fault_id)"
+        " SELECT w.tracking, r.fault_id FROM work_orders w"
+        " JOIN repair_requests r ON r.tracking = w.request_id"
+        " JOIN faults f ON f.tracking = r.fault_id"
+        " WHERE r.fault_id != ''")
+    linked += cursor.rowcount
+    if linked:
+        print("[migrate] راوند ۵۴: جدول work_order_faults ساخته شد و"
+              f" {linked} خرابی به حکم کارهای قدیمی وصل شد"
+              " (رفتار قبلی: هر حکم همه خرابی‌های درخواستش را دارد).",
+              flush=True)
+
+
+def migrate(conn: sqlite3.Connection,
+            work_order_faults_new: bool = False) -> None:
     """دیتابیس قدیمی را به اسکیمای جدید برسان؛ داده‌ها دست نمی‌خورند.
 
     - اگر ستون extra_data نباشد، اضافه‌اش می‌کند (ALTER TABLE).
@@ -777,6 +826,16 @@ def migrate(conn: sqlite3.Connection) -> None:
         finally:
             conn.execute("PRAGMA foreign_keys = ON")
     _migrate_equipment_fk(conn)
+    # راوند ۵۴: جدول واسط حکم کار–خرابی؛ بک‌فیل فقط بار اول
+    # (وقتی جدول تازه ساخته شده) تا رفتار داده قدیمی حفظ شود.
+    if work_order_faults_new:
+        _backfill_work_order_faults(conn)
+    else:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS work_order_faults ("
+            " work_order_id TEXT NOT NULL REFERENCES work_orders(tracking),"
+            " fault_id TEXT NOT NULL REFERENCES faults(tracking),"
+            " PRIMARY KEY (work_order_id, fault_id))")
     conn.executescript(INDEXES)
 
 
@@ -808,8 +867,15 @@ def connect():
         conn.execute("PRAGMA foreign_keys = ON")
         try:
             if str(path) not in _initialized:
+                # راوند ۵۴: نبودن جدول واسط یعنی دیتابیس قبل از این
+                # راوند است؛ migrate باید خرابی‌های حکم‌های قدیمی را
+                # بک‌فیل کند. بعد از SCHEMA جدول همیشه هست، پس
+                # تشخیص باید قبل از آن باشد.
+                wo_faults_new = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                    " AND name = 'work_order_faults'").fetchone() is None
                 conn.executescript(SCHEMA)
-                migrate(conn)
+                migrate(conn, work_order_faults_new=wo_faults_new)
                 conn.commit()
                 _initialized.add(str(path))
             # بعد از ساخته‌شدن جدول‌ها، اتصال ردیابی‌شده بده تا هر SQL

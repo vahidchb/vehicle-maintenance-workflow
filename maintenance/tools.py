@@ -212,16 +212,16 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "register_work_order",
-            "description": "برای یک درخواست تاییدشده، حکم کار ثبت کن. نام تعمیرگاه را بگیر؛ اگر تعمیرگاه نبود با حداقل اطلاعات ساخته می‌شود.",
+            "description": "برای یک درخواست تاییدشده یا در حال انجام، صدور حکم کار را شروع کن: مودال گروه‌بندی خرابی‌ها باز می‌شود و کاربر خودش انتخاب می‌کند هر دسته خرابی در کدام حکم کار مشترک باشد؛ صدور واقعی با دکمه «تبدیل به حکم کار» در همان مودال است. تعمیرگاه اختیاری است و اگر کاربر گفت، پیش‌فرض گروه اول مودال می‌شود؛ برای تعمیرگاه نپرس.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "request_id": {"type": "string", "description": "شماره رهگیری درخواست تاییدشده، مثلا 'REQ-001'"},
-                    "garage": {"type": "string", "description": "نام تعمیرگاه، مثلا 'شهید همت'"},
+                    "garage": {"type": "string", "description": "نام تعمیرگاه، مثلا 'شهید همت' — اختیاری است؛ اگر کاربر نگفت خالی بگذار"},
                     "date": {"type": "string", "description": "تاریخ شمسی «YYYY/MM/DD» — اختیاری است؛ اگر ندادی امروز می‌خورد"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
-                "required": ["request_id", "garage"],
+                "required": ["request_id"],
             },
         },
     },
@@ -341,13 +341,13 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "register_personnel",
-            "description": "یک پرسنل (تعمیرکار) ثبت کن: نام، کد ملی، تلفن، یگان، سمت/تخصص و نرخ ساعت عادی و اضافه‌کاری. کد پرسنلی خودکار می‌گیرد.",
+            "description": "یک پرسنل (تعمیرکار) ثبت کن: نام، نام خانوادگی و کد ملی هر سه اجباری‌اند (جلوگیری از دیتای تکراری)؛ تلفن، یگان، سمت/تخصص و نرخ ساعت عادی و اضافه‌کاری هم می‌شود داد. اگر کد ملی را نداری اول از کاربر بپرس و ثبت نکن. همان کد ملی دوباره یعنی همان پرونده به‌روز می‌شود (مثلا نرخ‌ها)، نه پرسنل تازه. کد پرسنلی خودکار می‌گیرد.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "first_name": {"type": "string", "description": "نام"},
                     "last_name": {"type": "string", "description": "نام خانوادگی"},
-                    "national_id": {"type": "string", "description": "کد ملی (۱۰ رقم) — اختیاری است؛ اگر تکراری بود همان پرونده قبلی برمی‌گردد"},
+                    "national_id": {"type": "string", "description": "کد ملی ۱۰ رقمی — اجباری است؛ اگر کاربر نداده اول بپرس. تکراری یعنی همان پرونده قبلی به‌روز می‌شود"},
                     "phone": {"type": "string", "description": "تلفن همراه"},
                     "unit": {"type": "string", "description": "نام یگان، مثلا 'یگان اصفهان' — اختیاری است"},
                     "role": {"type": "string", "description": "سمت، مثلا 'مکانیک'"},
@@ -357,7 +357,7 @@ TOOLS = [
                     "start_date": {"type": "string", "description": "تاریخ شروع به کار شمسی «YYYY/MM/DD» — اختیاری است"},
                     "extra": {"type": "object", "description": "دیتای اضافی بدون فیلد"},
                 },
-                "required": ["first_name", "last_name"],
+                "required": ["first_name", "last_name", "national_id"],
             },
         },
     },
@@ -644,10 +644,18 @@ def cancel_work_order(work_order_id: str, reason: str = "") -> str:
     return workflow.cancel_work_order_step(work_order_id, reason)["message"]
 
 
-def register_work_order(request_id: str, garage: str, date: str | None = None,
+def register_work_order(request_id: str, garage: str = "", date: str | None = None,
                         extra: dict | None = None) -> str:
-    """قدم 6 workflow: حکم کار ثبت کن."""
-    return workflow.register_work_order_step(request_id, garage, date=date, extra=extra)["message"]
+    """قدم 6 workflow (چت): مودال گروه‌بندی خرابی‌ها را باز کن (راوند ۵۴).
+
+    صدور واقعی حکم کارها با انتخاب کاربر در مودال است؛ payload
+    گروه‌بندی در کانال thread-local می‌رود تا chat.py آن را به
+    فرانت‌اند بدهد (مثل spec گزارش‌ساز).
+    """
+    result = workflow.prepare_work_order_grouping_step(request_id, garage)
+    if result.get("needs_grouping"):
+        _note_work_order_grouping(result["pending_work_order_grouping"])
+    return result["message"]
 
 
 def add_mechanic_to_work_order(work_order_id: str, personnel: str,
@@ -717,14 +725,29 @@ def register_personnel(first_name: str, last_name: str, national_id: str = "",
                        specialty: str = "", hourly_rate: float = 0,
                        overtime_rate: float = 0, start_date: str | None = None,
                        extra: dict | None = None) -> str:
-    """پرسنل را ثبت کن."""
-    record = store.add_personnel(first_name, last_name, national_id, phone, unit,
+    """پرسنل را ثبت کن؛ کد ملی اجباری است (قانون وحید ۲۰۲۶-۱۲-۱۴).
+
+    بدون کد ملی معتبر (۱۰ رقم) هیچ ثبتی نمی‌شود و از کاربر خواسته
+    می‌شود. همان کد ملی دوباره یعنی پرونده قبلی به‌روز می‌شود
+    (نرخ‌ها و بقیه فیلدهای داده‌شده) و پیام «به‌روز شد» می‌آید.
+    """
+    if not (first_name or "").strip() or not (last_name or "").strip():
+        return "نام و نام خانوادگی پرسنل را کامل بگو؛ بدون آن‌ها ثبت نمی‌کنم."
+    national = store.normalize_national_id(national_id)
+    if national is None:
+        return ("کد ملی پرسنل را هم بگو (۱۰ رقم)؛ ثبت پرسنل بدون کد ملی "
+                "نمی‌شود تا دیتای تکراری ساخته نشود.")
+    record = store.add_personnel(first_name, last_name, national, phone, unit,
                                  role, specialty, hourly_rate, overtime_rate,
                                  start_date, extra=extra)
-    return (f"پرسنل ثبت شد. کد پرسنلی: {record['code']} | "
+    verb = "به‌روز شد" if record.get("_updated") else "ثبت شد"
+    return (f"پرسنل {verb}. کد پرسنلی: {record['code']} | "
             f"{record['first_name']} {record['last_name']}"
-            + (f" | تخصص: {specialty}" if specialty else "")
-            + (f" | نرخ عادی: {hourly_rate:,.0f}" if hourly_rate else ""))
+            + (f" | تخصص: {record['specialty']}" if record.get("specialty") else "")
+            + (f" | نرخ عادی: {record['hourly_rate']:,.0f}"
+               if record.get("hourly_rate") else "")
+            + (f" | نرخ اضافه‌کاری: {record['overtime_rate']:,.0f}"
+               if record.get("overtime_rate") else ""))
 
 
 def search_personnel(query: str) -> str:
@@ -775,6 +798,26 @@ def last_build_report_entries() -> list[dict]:
 
 def clear_build_report_entries() -> None:
     _report_context.entries = []
+
+
+# کانال payload مودال گروه‌بندی حکم کار (راوند ۵۴): ابزار
+# register_work_order فقط متن را به مدل برمی‌گرداند، ولی chat.py
+# برای باز کردن مودال به لیست خرابی‌های درخواست نیاز دارد.
+# thread-local است و chat_one_turn در شروع هر دور پاکش می‌کند.
+_grouping_context = threading.local()
+
+
+def _note_work_order_grouping(payload: dict) -> None:
+    _grouping_context.payload = payload
+
+
+def last_work_order_grouping() -> dict | None:
+    """payload گروه‌بندی این دور (اگر ابزار صدور حکم کار صدا زده شد)."""
+    return getattr(_grouping_context, "payload", None)
+
+
+def clear_work_order_grouping() -> None:
+    _grouping_context.payload = None
 
 
 # لیست‌های بی‌قیدِ بزرگ که از گزارش آماده می‌آیند — راوند ۳۳ به‌جای
@@ -885,9 +928,18 @@ def search_vehicle(query: str) -> str:
             status_line = "  وضعیت ارزیابی: هنوز ارزیابی ثبت نشده است\n"
         cycle = workflow.last_completed_stage(v["plate"])
         cycle_name = workflow.CYCLE_STAGE_NAMES[cycle] if cycle >= 0 else "ثبت تجهیز"
+        # راوند ۵۴ (پیگیری): حکم کارهای باز تجهیز با وضعیتشان.
+        open_orders = store.open_work_orders_for_plate(v["plate"])
+        if open_orders:
+            orders_text = "، ".join(
+                f"{w['tracking']} ({w['status']})" for w in open_orders)
+            orders_line = f"  حکم کارهای باز: {orders_text}\n"
+        else:
+            orders_line = "  حکم کار باز: ندارد\n"
         lines.append(
             f"- {v['tracking']} | پلاک: {v['plate']} | {v['name']} | یگان: {unit_name}\n"
             f"{status_line}"
+            f"{orders_line}"
             f"  آخرین مرحله چرخه: {cycle_name}\n"
             f"  مرحله فعلی: {stage['stage_name']} — {stage['next_step']}"
         )
@@ -916,8 +968,13 @@ def search_repair_request(query: str) -> str:
     for r in found:
         faults = store.faults_for_request(r["tracking"])
         fault_text = "، ".join(f["description"] for f in faults) if faults else "—"
+        # راوند ۵۴ (پیگیری): حکم کارهای درخواست با وضعیت هر کدام.
+        orders = store.work_orders_for_request(r["tracking"])
+        orders_text = ("، ".join(f"{w['tracking']} ({w['status']})" for w in orders)
+                       if orders else "ندارد")
         lines.append(f"- {r['tracking']} | پلاک: {r['plate']} | وضعیت: {r['status']} | "
-                     f"تاریخ: {r.get('date') or '—'} | خرابی‌ها: {fault_text} | {r['description']}")
+                     f"تاریخ: {r.get('date') or '—'} | خرابی‌ها: {fault_text} | "
+                     f"حکم کارها: {orders_text} | {r['description']}")
     if truncated:
         lines.append(_truncated_note())
     return "\n".join(lines)

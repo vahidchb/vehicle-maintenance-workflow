@@ -16,7 +16,9 @@ from . import (config, report_builder, session_memory, store, tool_select,
                vehicle_context, workflow)
 from .llm import ask
 from .memory import count_messages_tokens
-from .tools import clear_build_report_entries, last_build_report_entries, run_tool
+from .tools import (clear_build_report_entries, clear_work_order_grouping,
+                    last_build_report_entries, last_work_order_grouping,
+                    run_tool)
 
 SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهیزات خودرویی هستی. کوتاه، واضح و به فارسی جواب بده.
 
@@ -29,8 +31,8 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 3. ثبت خرابی برای یک ارزیابی — یک ارزیابی و یک درخواست می‌توانند چند خرابی داشته باشند.
 4. ثبت درخواست تعمیراتی
 5. تایید یا رد درخواست
-6. ثبت حکم کار — تعمیرگاه را بگیر؛ بعد تعمیرکاران و ساعت‌هاشان و قطعات دستی را اضافه کن؛ هزینه = قطعات + دستمزد. حکم کار باز را می‌شود لغو کرد.
-7. بستن حکم کار — خرابی‌هایش «رفع شده» می‌شوند و یک ارزیابی سیستمی جدید با خرابی‌های باقی‌مانده ساخته می‌شود؛ روال از قدم 2 دوباره شروع می‌شود.
+6. ثبت حکم کار — register_work_order مودال گروه‌بندی را باز می‌کند؛ کاربر دسته‌های خرابی و تعمیرگاه هر گروه (اختیاری) را انتخاب می‌کند، برای تعمیرگاه نپرس. بعد تعمیرکار/قطعه اضافه کن؛ هزینه = قطعات + دستمزد. لغو حکم یعنی خرابی‌هایش بدون حکم می‌شوند.
+7. بستن حکم کار — فقط خرابی‌های همان حکم رفع و ارزیابی سیستمی با باقی‌مانده‌ها ساخته می‌شود؛ درخواست با اتمام همه حکم‌هایش «اتمام شده»، تا آن وقت «در حال انجام» است.
 
 از حرف کاربر بفهم در کدام مرحله هستیم و قدم بعدی را خودت انجام بده؛
 مثلا اگر گفت «فلان خودرو فلان خرابی دارد»، اول خودرو را جستجو کن،
@@ -91,10 +93,10 @@ SYSTEM_PROMPT = """تو چت‌بات نگهداری و تعمیرات تجهی�
 {"سطح روغن": "کم"} — کلید و مقدار هر دو رشته کوتاه باشند؛ چیزهایی که
 فیلد دارند (پلاک، زیرمجموعه و...) را در extra نگذار.
 
-گزارش‌گیری و لیست: هر وقت کاربر لیست/فهرست/گرید چیزی را خواست — «لیست بده»، «لیست کن»، «بده»، «بیار» (مثلا لیست تجهیزات، خرابی‌ها را بیاور) — build_report را صدا بزن (نما و فیلدها و عملگرها در توضیح ابزار است). build_report فقط یک خط می‌دهد (نام لیست + تعداد واقعی ردیف)؛ لیست کامل فقط در PDF است و دکمه «دانلود PDF گزارش» زیر پیام می‌آید. هیچ ردیفی در چت نشان نده — حتی «لیست را نشان بده» هم یعنی PDF، نه چت. «گزارشش کن» / «دانلود کن» / «پی‌دی‌افش کن» یعنی دوباره build_report (یا run_report) را صدا بزن تا دکمه زیر همین پیام هم بیاید؛ فقط به پیام قبلی ارجاع نده. دکمه دانلود را فقط وقتی در متن نام ببر که همین دور ابزار گزارش را صدا زده‌ای؛ اگر نزدی، دکمه‌ای نیست — از کاربر بخواه گزارش را دوباره بخواهد («گزارشش کن») تا دکمه زیر همان پیام بیاید. برای لیست از ابزارهای جستجو استفاده نکن؛ جستجو فقط برای پیدا کردن یک خودرو/درخواست/ارزیابی مشخص است. «بگو» یعنی جواب در چت: «سوابق پلاک ۱۲۳ را بگو» را با run_report یا جستجو جواب بده و ردیف‌ها در چت می‌مانند. یک خودرو، یک حکم کار، یک عدد، یا آمار و تجمیع (تعداد، میانگین، آمادگی ٪) هم در چت جواب داده می‌شوند؛ فقط لیست چندردیفه PDF است. وقتی گزارش یا آمار کلی خواست (بدون فیلتر خاص)، run_report را صدا بزن؛ اول گزارش آماده را امتحان کن (نام‌ها در توضیح ابزار است). فقط وقتی هیچ‌کدام جواب نداد، با sql یک کوئری SELECT بنویس (فقط خواندنی؛ INSERT و UPDATE و DELETE ممنوع است). جدول‌ها:
+گزارش‌گیری و لیست: هر وقت کاربر لیست/فهرست/گرید خواست («لیست بده»، «بیار»، حتی «لیست را نشان بده») build_report را صدا بزن؛ فقط یک خط (نام لیست + تعداد واقعی) در چت می‌آید و لیست کامل فقط در PDF است، دکمه «دانلود PDF گزارش» زیر پیام. هیچ ردیفی در چت نشان نده و برای لیست از جستجو استفاده نکن؛ جستجو فقط برای یک خودرو/درخواست/ارزیابی مشخص است. «گزارشش کن»/«دانلود کن» یعنی دوباره build_report (یا run_report) را صدا بزن؛ فقط به پیام قبلی ارجاع نده. دکمه را فقط وقتی نام ببر که همین دور ابزار گزارش را صدا زده‌ای؛ وگرنه دکمه‌ای نیست و از کاربر بخواه «گزارشش کن» بگوید. «بگو» یعنی جواب در چت («سوابق پلاک ۱۲۳ را بگو» با run_report یا جستجو)؛ یک خودرو/حکم کار/عدد و آمار و تجمیع هم در چت‌اند. گزارش یا آمار کلی بدون فیلتر: run_report؛ اول گزارش آماده را امتحان کن (نام‌ها در توضیح ابزار است). فقط اگر هیچ‌کدام جواب نداد، با sql یک SELECT بنویس (فقط خواندنی؛ INSERT و UPDATE و DELETE ممنوع است). جدول‌ها:
 equipment(tracking, plate, name, kind, unit_code, date) | evaluations(equipment_id, subsystem, note, date, created_by, summary, readiness, status) | faults(evaluation_id, description, subsystem, status, severity, impact, bank_id)
 repair_requests(evaluation_id, fault_id, status, date) | request_faults(request_id, fault_id)
-work_orders(request_id, shop, garage_id, status, date, end_date) — پلاک فقط در equipment است؛ با JOIN از equipment_id/زنجیره به آن برس. work_order_mechanics(work_order_id, personnel_code, hours_normal, hours_overtime) | work_order_parts(work_order_id, part_name, quantity, unit_price)
+work_orders(request_id, shop, garage_id, status, date, end_date) | work_order_faults(work_order_id, fault_id) — پلاک فقط در equipment است؛ با JOIN از equipment_id/زنجیره به آن برس. work_order_mechanics(work_order_id, personnel_code, hours_normal, hours_overtime) | work_order_parts(work_order_id, part_name, quantity, unit_price)
 fault_bank(vehicle_name, subsystem, title) | units(code, name) | garages(name, city, province, unit_code, manager_name, manager_phone) | personnel(code, national_id, first_name, last_name, phone, unit_code, role, specialty, hourly_rate, overtime_rate, start_date, active)
 هر جدول extra_data (JSON) دارد؛ با json_extract(extra_data, '$.کلید') خوانده می‌شود.
 """
@@ -397,6 +399,7 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
     # کانال spec+total گزارش‌ساز را پاک کن تا مقدار دور قبلِ همین نخ
     # (نخ‌های threadpool بازیافت می‌شوند) به این دور نشت نکند.
     clear_build_report_entries()
+    clear_work_order_grouping()
     # تاییدیه‌های قبلی را نگه دار تا فقط تاییدیه «جدید» این دور را برگردانیم
     seen_ids = {p["confirmation_id"] for p in store.list_pending_confirmations()}
 
@@ -439,6 +442,7 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
                                   "LLM_BASE_URL و LLM_MODEL را در فایل .env بررسی کن "
                                   "و بک‌اند را ری‌استارت کن."),
                         "pending_confirmation": None,
+                        "pending_work_order_grouping": None,
                         "active_plate": active_plate or ""}
             # دورهای بعد: قدم‌های انجام‌شده می‌مانند؛ خطا را به جواب
             # اضافه می‌کنیم و حلقه را می‌بندیم.
@@ -540,6 +544,10 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
 
         if round_step is not None:
             last_step = round_step
+        if last_work_order_grouping() is not None:
+            # مودال گروه‌بندی باز شده؛ صدور واقعی انتخاب کاربر است و
+            # زنجیره همین‌جا تمام می‌شود تا مدل حکم کار خیالی نسازد.
+            break
         if report_ran:
             # گزارش تک‌مرحله‌ای است: نه با تغییری زنجیره می‌شود، نه
             # بعدش دور دیگری می‌زنیم.
@@ -604,5 +612,6 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
         break
     return {"reply": reply,
             "pending_confirmation": _new_confirmation(seen_ids),
+            "pending_work_order_grouping": last_work_order_grouping(),
             "active_plate": active_plate or "",
             "report": report_spec}

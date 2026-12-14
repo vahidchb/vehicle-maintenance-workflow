@@ -677,6 +677,62 @@
     </div>
   }
 
+  <!-- مودال گروه‌بندی خرابی‌ها برای صدور حکم کار (راوند ۵۴) — کاربر
+       انتخاب می‌کند هر دسته خرابی در کدام حکم کار مشترک باشد -->
+  @if (pendingGrouping()) {
+    <div class="modal-overlay">
+      <div class="modal gw-modal">
+        <div class="modal-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+        </div>
+        <h2>گروه‌بندی خرابی‌ها برای حکم کار</h2>
+        <p class="modal-sub">درخواست {{ pendingGrouping()!.request_id }} (پلاک {{ pendingGrouping()!.plate }}) — انتخاب کن هر خرابی در کدام حکم کار مشترک قرار بگیرد؛ به تعداد گروه‌ها حکم کار صادر می‌شود و درخواست تا اتمام همه حکم‌ها «در حال انجام» می‌ماند.</p>
+        <div class="gw-faults">
+          @for (fault of pendingGrouping()!.faults; track fault.tracking) {
+            <div class="gw-fault-row">
+              <div class="gw-fault-info">
+                <span class="tracking">{{ fault.tracking }}</span>
+                <span class="gw-fault-desc">{{ fault.description }}</span>
+                @if (fault.severity) {
+                  <span class="gw-fault-meta">{{ fault.severity }}@if (fault.impact !== null && fault.impact !== undefined) { · تاثیر {{ fault.impact }}٪ }</span>
+                }
+              </div>
+              <label class="gw-select-label">
+                حکم کار
+                <select class="gw-select"
+                        [value]="groupingFaultGroup()[fault.tracking] || 1"
+                        (change)="setFaultGroup(fault.tracking, +$any($event.target).value)">
+                  @for (group of groupingGroupNumbers(); track group) {
+                    <option [value]="group">حکم کار {{ group }}</option>
+                  }
+                </select>
+              </label>
+            </div>
+          }
+        </div>
+        <button type="button" class="gw-add-btn" (click)="addGroupingGroup()">+ حکم کار جدید</button>
+        <div class="gw-shops">
+          @for (group of groupingGroupNumbers(); track group) {
+            <label class="gw-shop-label">
+              تعمیرگاه حکم کار {{ group }} (اختیاری)
+              <input type="text" class="gw-shop-input"
+                     [value]="groupingShops()[group - 1]"
+                     (input)="setGroupingShop(group, $any($event.target).value)"
+                     placeholder="نام تعمیرگاه" />
+            </label>
+          }
+        </div>
+        @if (groupingError()) {
+          <p class="error" style="padding:0 0 14px">{{ groupingError() }}</p>
+        }
+        <div class="modal-actions">
+          <button class="btn-confirm" (click)="submitGrouping()" [disabled]="groupingSubmitting() || !groupingReady()">تبدیل به حکم کار</button>
+          <button class="btn-reject" (click)="cancelGrouping()" [disabled]="groupingSubmitting()">انصراف</button>
+        </div>
+      </div>
+    </div>
+  }
+
   <!-- لوگوی «نت» سه‌بعدی چرخان — همان لوگوی صفحه ورود، گوشه پایین-چپ صفحه.
        دو لایه عکس پشت‌به‌پشت (جلو و پشت) داخل صحنه perspective تا در چرخش
        سه‌بعدی (X/Y/Z) لوگو از هر دو طرف درست خوانده شود؛ فقط CSS. -->

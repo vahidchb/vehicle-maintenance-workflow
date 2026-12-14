@@ -16,7 +16,7 @@ from pathlib import Path
 # ریشه پروژه را به sys.path اضافه کن تا maintenance ایمپورت شود.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from maintenance import dates, db, reports, store, tool_select, workflow
+from maintenance import dates, db, reports, store, tool_select, tools, workflow
 from maintenance.seed import seed_demo_data
 from maintenance.tools import run_tool, search_fault_bank
 
@@ -195,15 +195,26 @@ class Round16Test(unittest.TestCase):
         self.assertEqual(report["rows"][-1]["هزینه"], 1700000)
 
     def test_register_work_order_tool_new_signature(self):
-        """ابزار حکم کار با نام تعمیرگاه کار می‌کند (دیگر قطعات نمی‌گیرد)."""
+        """ابزار حکم کار مودال گروه‌بندی را باز می‌کند (راوند ۵۴).
+
+        قبلاً ابزار مستقیم حکم صادر می‌کرد؛ حالا صدور از چت با انتخاب
+        کاربر در مودال گروه‌بندی است و تعمیرگاه گفته‌شده پیش‌فرض گروه
+        اول می‌شود. صدور مستقیم مسیر فرم‌هاست
+        (workflow.register_work_order_step).
+        """
         ev, flt1, _ = self._make_two_faults()
         pending = workflow.register_repair_request_step(ev, [flt1])
         req = workflow.confirm_repair_request_step(pending["confirmation_id"], True)["tracking"]
         # تایید مودال درخواست را ثبت و تایید کرده است (راوند ۵۲)
+        tools.clear_work_order_grouping()
         result = run_tool("register_work_order", json.dumps(
             {"request_id": req, "garage": "شهید همت"}))
-        self.assertIn("WO-001", result)
-        self.assertIn("شهید همت", result)
+        self.assertIn("مودال گروه‌بندی", result)
+        payload = tools.last_work_order_grouping()
+        self.assertEqual(payload["request_id"], req)
+        self.assertEqual(payload["default_shop"], "شهید همت")
+        self.assertEqual([f["tracking"] for f in payload["faults"]], [flt1])
+        self.assertEqual(store.work_orders_for_request(req), [])
 
     # --- بستن حکم کار و ارزیابی سیستمی ---
     def _make_approved_work_order(self):

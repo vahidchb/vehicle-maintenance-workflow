@@ -91,7 +91,7 @@ header .subtitle { color: var(--muted); font-size: 13px; margin: 0; }
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 .hero-sub { color: #d4d4d8; font-size: 15.5px; line-height: 1.9; margin: 0 0 24px; }
-.hero-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+.hero-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 
 /* گردونه سه‌بعدی: صحنه با پرسپکتیو، عکس‌ها روی هم با کراس‌فید */
 .turntable {
@@ -136,7 +136,7 @@ header .subtitle { color: var(--muted); font-size: 13px; margin: 0; }
 
 /* نوار آمار */
 .stats-strip {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 16px;
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 16px;
 }
 .stat {
   background: linear-gradient(180deg, #122036, #0c1729);
@@ -150,7 +150,7 @@ header .subtitle { color: var(--muted); font-size: 13px; margin: 0; }
 .home-section { margin-top: 44px; }
 .home-section h2 { font-size: 21px; color: var(--text); margin: 0 0 6px; }
 .section-sub { color: var(--muted); font-size: 13.5px; margin: 0 0 18px; line-height: 1.8; }
-.steps-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.steps-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .how-card {
   background: linear-gradient(180deg, #122036, #0c1729);
   border: 1px solid var(--line); border-radius: 16px; padding: 20px 16px;
@@ -164,7 +164,7 @@ header .subtitle { color: var(--muted); font-size: 13px; margin: 0; }
 }
 .how-card h3 { font-size: 15.5px; color: var(--text); margin: 0 0 6px; }
 .how-card p { font-size: 13px; color: var(--muted); line-height: 1.8; margin: 0 0 12px; min-height: 46px; }
-.features-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.features-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .feature-card {
   background: linear-gradient(180deg, #122036, #0c1729);
   border: 1px solid var(--line); border-radius: 16px; padding: 20px;
@@ -193,7 +193,7 @@ header .subtitle { color: var(--muted); font-size: 13px; margin: 0; }
 .garage-showcase-text h1 { font-size: 28px; margin: 0 0 6px; color: var(--text); }
 .garage-showcase-text p { color: #d4d4d8; font-size: 13.5px; margin: 0; }
 .garage-add { position: relative; z-index: 1; margin: 0 0 26px 28px; flex-shrink: 0; }
-.vehicle-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.vehicle-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .vehicle-card {
   background: linear-gradient(180deg, #122036, #0c1729);
   border: 1px solid var(--line); border-radius: 16px; padding: 18px;
@@ -259,7 +259,7 @@ header .subtitle { color: var(--muted); font-size: 13px; margin: 0; }
 .garage-search-clear:hover { background: rgba(37, 99, 235, 0.25); color: var(--text); }
 
 /* پیجینگ گاراژ (راوند ۱۸) */
-.garage-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 20px 4px 4px; }
+.garage-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 20px 4px 4px; }
 .garage-count { font-family: 'Vazirmatn', Tahoma, sans-serif; font-size: 13px; color: var(--muted); }
 .garage-pages { display: flex; gap: 6px; }
 .garage-pages button { min-width: 36px; height: 36px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line); background: transparent; color: var(--text); font-size: 13.5px; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
@@ -359,13 +359,13 @@ tbody tr.selected { background: rgba(37, 99, 235, 0.1); }
 .empty-state .btn-primary { margin-top: 14px; }
 
 .detail { margin-top: 20px; border: 1px solid var(--line); border-radius: 16px; padding: 18px; background: #101f38; }
-.detail-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.detail-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .detail-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .detail-title h2 { font-size: 16px; margin: 0; color: var(--text); }
 .close { border: none; background: rgba(255, 255, 255, 0.08); color: var(--text); cursor: pointer; font-size: 14px; width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0; }
 .close:hover { background: rgba(37, 99, 235, 0.25); }
 .detail dl { margin: 12px 0 0; }
-.detail-row { display: flex; gap: 12px; padding: 7px 0; border-top: 1px solid rgba(255, 255, 255, 0.07); }
+.detail-row { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid rgba(255, 255, 255, 0.07); }
 .detail-row dt { color: var(--muted); font-size: 13px; min-width: 120px; }
 .detail-row dd { margin: 0; font-size: 13px; color: var(--text); }
 
@@ -471,6 +471,24 @@ tbody tr.selected { background: rgba(37, 99, 235, 0.1); }
 .btn-reject:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); }
 .btn-confirm:disabled, .btn-reject:disabled { opacity: 0.55; cursor: default; }
 
+/* مودال گروه‌بندی خرابی‌ها (راوند ۵۴) — شیشه‌ای، هم‌تم مودال تایید */
+.gw-modal { max-width: 560px; text-align: right; }
+.gw-faults, .gw-shops { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.gw-fault-row { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 14px; border-radius: 14px; border: 1px solid var(--line2);
+ }
+.gw-fault-info { display: flex; flex-direction: column; min-width: 0; }
+.gw-fault-desc { color: var(--text); font-weight: bold; }
+.gw-fault-meta, .gw-select-label, .gw-shop-label { color: var(--muted); font-size: 12.5px; }
+.gw-select-label { display: flex; align-items: center; gap: 8px; }
+.gw-select, .gw-shop-input { font: inherit; color: var(--text);
+  background: rgba(4,10,24,.55); border: 1px solid rgba(125,211,252,.4);
+  border-radius: 10px; padding: 8px 10px; }
+.gw-add-btn { width: 100%; padding: 10px; margin-bottom: 14px; cursor: pointer;
+  font: inherit; color: #bfdbfe; background: rgba(37,99,235,.14);
+  border: 1px dashed rgba(125,211,252,.55); border-radius: 99px; }
+.gw-shop-label { display: flex; flex-direction: column; }
+
 /* لوگوی «نت» سه‌بعدی چرخان — همان لوگوی صفحه ورود، گوشه پایین-چپ صفحه.
    فقط CSS: دو لایه عکس پشت‌به‌پشت با فاصله عمق (translateZ) داخل صحنه
    perspective که روی هر سه محور X و Y و Z می‌چرخد؛ backface-visibility
@@ -521,7 +539,7 @@ tbody tr.selected { background: rgba(37, 99, 235, 0.1); }
 }
 
 @media (max-width: 720px) {
-  .topbar { padding: 10px 14px; gap: 12px; }
+  .topbar { padding: 10px 14px; gap: 10px; }
   .brand-name { display: none; }
   .main { padding: 12px; }
   .card { border-radius: 16px; padding: 16px; }

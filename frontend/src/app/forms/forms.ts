@@ -434,6 +434,8 @@ export class FormsComponent {
 
   statusClass(value: unknown): string {
     if (value === 'تایید شده') return 'badge badge-ok';
+    if (value === 'در حال انجام') return 'badge badge-wait';
+    if (value === 'اتمام شده') return 'badge badge-ok';
     if (value === 'در انتظار تایید') return 'badge badge-wait';
     if (value === 'رد شده') return 'badge badge-bad';
     if (value === 'لغو شده') return 'badge badge-info';
@@ -527,7 +529,7 @@ export class FormsComponent {
     const h = this.history();
     if (!h) return [];
     return [...h.requests]
-      .filter((r) => r['status'] === 'تایید شده')
+      .filter((r) => r['status'] === 'تایید شده' || r['status'] === 'در حال انجام')
       .sort((a, b) => trackNum(b['tracking']) - trackNum(a['tracking']));
   }
 
@@ -696,7 +698,19 @@ export class FormsComponent {
     });
   }
 
+  // قانون وحید (۲۰۲۶-۱۲-۱۴): ثبت پرسنل نام، نام خانوادگی و کد ملی
+  // ۱۰ رقمی اجباری دارد تا دیتای تکراری ساخته نشود.
+  personnelValid(): boolean {
+    const digits = this.personnel.nationalId
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/[\s-]/g, '');
+    return this.personnel.firstName.trim().length > 0
+      && this.personnel.lastName.trim().length > 0
+      && /^\d{10}$/.test(digits);
+  }
+
   submitPersonnel(): void {
+    if (!this.personnelValid()) return;
     this.submit('personnel', {
       first_name: this.personnel.firstName, last_name: this.personnel.lastName,
       national_id: this.personnel.nationalId, phone: this.personnel.phone,

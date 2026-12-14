@@ -28,6 +28,9 @@ export interface ChatReply {
   used_tool: boolean;
   // اگر در این دور درخواست تعمیراتی آماده شده باشد، با این اطلاعات مودال تایید باز می‌شود
   pending_confirmation: PendingConfirmation | null;
+  // اگر کاربر صدور حکم کار خواسته باشد، مودال گروه‌بندی خرابی‌ها با
+  // این اطلاعات باز می‌شود (راوند ۵۴)
+  pending_work_order_grouping: PendingWorkOrderGrouping | null;
   // اگر در این دور گزارش‌ساز اجرا شد، spec آن — دکمه دانلود PDF زیر پیام می‌آید
   report: ReportSpec | null;
 }
@@ -69,6 +72,35 @@ export interface PendingConfirmation {
 export interface ConfirmResult {
   ok: boolean;
   tracking: string | null;
+  message: string;
+}
+
+// مودال گروه‌بندی خرابی‌ها برای صدور حکم کار (راوند ۵۴): خرابی‌های
+// بدون حکم درخواست؛ کاربر هر کدام را به یک گروه (حکم کار) می‌دهد.
+export interface PendingWorkOrderGrouping {
+  request_id: string;
+  plate: string;
+  request_status: string;
+  // تعمیرگاهی که کاربر در چت گفته؛ پیش‌فرض گروه اول (اختیاری)
+  default_shop: string;
+  faults: {
+    tracking: string;
+    description: string;
+    severity: string;
+    impact: number | null;
+    subsystem: string;
+  }[];
+}
+
+export interface WorkOrderGroupInput {
+  fault_ids: string[];
+  shop: string;
+}
+
+export interface WorkOrderGroupingResult {
+  ok: boolean;
+  tracking: string | null;
+  trackings: string[];
   message: string;
 }
 
@@ -185,6 +217,19 @@ export class ApiService {
     return this.http.post<ConfirmResult>(`${this.base}/confirm-repair-request`, {
       confirmation_id: confirmationId,
       confirmed,
+      session_id: sessionId,
+    });
+  }
+
+  // انتخاب مودال گروه‌بندی را به حکم کارها تبدیل کن (راوند ۵۴)
+  submitWorkOrderGrouping(
+    requestId: string,
+    groups: WorkOrderGroupInput[],
+    sessionId: string | null,
+  ): Observable<WorkOrderGroupingResult> {
+    return this.http.post<WorkOrderGroupingResult>(`${this.base}/work-order-grouping`, {
+      request_id: requestId,
+      groups,
       session_id: sessionId,
     });
   }

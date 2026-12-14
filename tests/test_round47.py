@@ -62,10 +62,15 @@ class OptionalSubsystemTest(unittest.TestCase):
         self.assertIn("زیرمجموعه: —", result["message"])
 
     def test_02_evaluation_without_summary_still_rejected(self):
-        """خلاصه خالی هنوز خطای تمیز می‌دهد (قرارداد قبلی حفظ شده)."""
+        """خلاصه خالی هم ثبت می‌شود (قانون راوند ۵۳ وحید).
+
+        قبلاً خلاصه اجباری بود؛ از راوند ۵۳ «ارزیابی ثبت کن» کافی
+        است و خلاصه خالی «ارزیابی» می‌شود.
+        """
         result = workflow.register_evaluation_step("12ب345-67", summary="   ")
-        self.assertFalse(result["ok"])
-        self.assertIsNone(result["tracking"])
+        self.assertTrue(result["ok"], result)
+        ev = store.get_evaluation(result["tracking"])
+        self.assertEqual(ev["summary"], "ارزیابی")
 
     def test_03_tool_call_without_subsystem(self):
         """مسیر ابزار مدل (run_tool) بدون subsystem هم ارزیابی می‌سازد."""

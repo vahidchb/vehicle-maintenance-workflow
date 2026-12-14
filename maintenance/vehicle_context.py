@@ -138,6 +138,24 @@ def _open_items_for_plate(plate: str) -> list[dict]:
                     "tracking": request["tracking"],
                     "text": "تایید شده؛ در انتظار حکم کار است",
                 })
+        elif request["status"] == "در حال انجام":
+            # راوند ۵۴: تا اتمام همه حکم‌هایش باز است.
+            open_orders = [w for w in store.work_orders_for_request(request["tracking"])
+                           if w.get("status") not in ("بسته شده", "لغو شده")]
+            unassigned = store.unassigned_faults_for_request(request["tracking"])
+            parts = []
+            if open_orders:
+                parts.append("حکم کارهای باز: "
+                             + "، ".join(w["tracking"] for w in open_orders))
+            if unassigned:
+                parts.append("خرابی بدون حکم کار: "
+                             + "، ".join(f["tracking"] for f in unassigned))
+            items.append({
+                "kind": "request",
+                "tracking": request["tracking"],
+                "text": "در حال انجام است"
+                        + ("؛ " + "؛ ".join(parts) if parts else ""),
+            })
     for confirmation in pending:
         label = confirmation["fault"] or confirmation["description"] or "خرابی"
         items.append({

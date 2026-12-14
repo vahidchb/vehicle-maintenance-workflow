@@ -94,22 +94,41 @@ def current_stage(plate: str) -> dict:
                       and r.get("evaluation_id") == latest_evaluation["tracking"]]
     if plate_requests:
         latest_request = plate_requests[-1]
-        if latest_request["status"] != "تایید شده":
+        if latest_request["status"] == "در انتظار تایید":
             return {"stage_key": "repair_request", "stage_name": "ثبت درخواست تعمیراتی",
                     "next_step": f"درخواست {latest_request['tracking']} در انتظار تایید است؛ "
                                  "آن را تایید یا رد کن."}
         # حکم کارهای لغوشده حساب نمی‌شوند — انگار حکمی صادر نشده است.
         plate_orders = [w for w in store.work_orders_for_request(latest_request["tracking"])
                         if w.get("status") != "لغو شده"]
-        if not plate_orders:
+        if latest_request["status"] == "تایید شده" and not plate_orders:
             return {"stage_key": "approval", "stage_name": "تایید درخواست",
                     "next_step": f"درخواست {latest_request['tracking']} تایید شده؛ "
-                                 "حالا حکم کار را ثبت کن (تعمیرگاه) یا درخواست را رد کن."}
-        latest_order = plate_orders[-1]
-        if latest_order["status"] != "بسته شده":
-            return {"stage_key": "work_order", "stage_name": "ثبت حکم کار",
-                    "next_step": f"حکم کار {latest_order['tracking']} ثبت شده؛ "
-                                 "تعمیرکار و قطعه اضافه کن، آن را ببند یا لغوش کن."}
+                                 "حالا حکم کار صادر کن (مودال گروه‌بندی خرابی‌ها باز می‌شود) "
+                                 "یا درخواست را رد کن."}
+        if latest_request["status"] in ("تایید شده", "در حال انجام"):
+            # راوند ۵۴: درخواست چندحکمی تا اتمام همه حکم‌هایش در
+            # مرحله حکم کار می‌ماند؛ خرابی بدون حکم (مثلا بعد از لغو)
+            # هم با گروه‌بندی دوباره حکم می‌گیرد.
+            open_orders = [w for w in plate_orders
+                           if w.get("status") != "بسته شده"]
+            unassigned = store.unassigned_faults_for_request(
+                latest_request["tracking"])
+            if open_orders or unassigned:
+                parts = []
+                if open_orders:
+                    ids = "، ".join(w["tracking"] for w in open_orders)
+                    parts.append(f"حکم کارهای باز: {ids}؛ تعمیرکار و قطعه "
+                                 "اضافه کن، ببندشان یا لغوشان کن")
+                if unassigned:
+                    ids = "، ".join(f["tracking"] for f in unassigned)
+                    parts.append(f"خرابی‌های بدون حکم کار: {ids}؛ برایشان "
+                                 "حکم کار صادر کن (مودال گروه‌بندی)")
+                return {"stage_key": "work_order", "stage_name": "ثبت حکم کار",
+                        "next_step": f"درخواست {latest_request['tracking']} "
+                                     f"{latest_request['status']} است؛ "
+                                     + "؛ ".join(parts) + "."}
+        # «اتمام شده» یعنی چرخه تمام است؛ به ارزیابی برمی‌گردیم.
 
     return {"stage_key": "evaluation", "stage_name": "ثبت ارزیابی",
             "next_step": "ارزیابی ثبت شده. اگر خرابی هست، ثبت خرابی کن؛ "
@@ -134,6 +153,12 @@ def last_completed_stage(plate: str) -> int:
     if not evaluations:
         return 0
     latest = evaluations[-1]
+    # راوند ۵۴: درخواست «در حال انجام» با حکم کار باز، حتی بعد از
+    # ارزیابی سیستمی اتمام یک حکم، هنوز مرحله حکم کار چرخه است.
+    if has_open_work_order(plate) or any(
+            r.get("status") == "در حال انجام"
+            for r in store.requests_for_plate(plate)):
+        return 4
     requests = [r for r in store.requests_for_plate(plate)
                 if r.get("status") != "رد شده"
                 and r.get("evaluation_id") == latest["tracking"]]
@@ -498,6 +523,10 @@ def approve_request_step(request_id: str) -> dict:
         return {"ok": False, "tracking": request["tracking"],
                 "message": f"درخواست {request['tracking']} قبلاً تایید شده است.\n"
                            "مرحله بعدی: ثبت حکم کار"}
+    if request["status"] in ("در حال انجام", "اتمام شده"):
+        return {"ok": False, "tracking": request["tracking"],
+                "message": f"درخواست {request['tracking']} «{request['status']}» است؛ "
+                           "تایید دوباره لازم ندارد."}
     if request["status"] == "رد شده":
         return {"ok": False, "tracking": request["tracking"],
                 "message": f"درخواست {request['tracking']} رد شده است؛ "
@@ -533,6 +562,10 @@ def reject_request_step(request_id: str, reason: str = "") -> dict:
     if request["status"] == "رد شده":
         return {"ok": False, "tracking": request["tracking"],
                 "message": f"درخواست {request['tracking']} قبلاً رد شده است."}
+    if request["status"] == "اتمام شده":
+        return {"ok": False, "tracking": request["tracking"],
+                "message": f"درخواست {request['tracking']} اتمام شده است؛ "
+                           "درخواست تمام‌شده را نمی‌شود رد کرد."}
     open_order = _open_work_order_for_request(request["tracking"])
     if open_order is not None:
         return {"ok": False, "tracking": request["tracking"],
@@ -549,43 +582,179 @@ def reject_request_step(request_id: str, reason: str = "") -> dict:
 def register_work_order_step(request_id: str, garage: str = "",
                              date: str | None = None, created_by: str = "شما",
                              extra: dict | None = None) -> dict:
-    """قدم 6: حکم کار ثبت کن؛ اول باید درخواست تایید شده باشد.
+    """قدم 6 (صدور مستقیم، فرم‌ها): یک حکم کار برای همه خرابی‌های بدون حکم.
 
     garage نام تعمیرگاه است؛ اگر تعمیرگاه نبود، با حداقل اطلاعات
-    ساخته می‌شود (مشخصاتش را بعداً کامل کن).
+    ساخته می‌شود (مشخصاتش را بعداً کامل کن). صدور از چت از مودال
+    گروه‌بندی می‌گذرد (prepare_work_order_grouping_step) تا کاربر
+    خودش انتخاب کند هر دسته خرابی در کدام حکم کار مشترک باشد
+    (راوند ۵۴)؛ این مسیر مستقیم برای فرم‌ها و seed می‌ماند.
     """
     request = store.get_request(request_id)
     if request is None:
         return {"ok": False, "tracking": None,
                 "message": f"درخواستی با شماره {request_id} پیدا نشد؛ "
                            "اول مرحله «ثبت درخواست تعمیراتی» را انجام بده."}
-    if request["status"] != "تایید شده":
+    if request["status"] not in ("تایید شده", "در حال انجام"):
         return {"ok": False, "tracking": None,
                 "message": f"نمی‌توانم حکم کار ثبت کنم؛ درخواست {request['tracking']} "
-                           "هنوز تایید نشده است. اول مرحله «تایید درخواست» را انجام بده."}
+                           f"وضعیت «{request['status']}» دارد و هنوز تایید نشده است. "
+                           "اول مرحله «تایید درخواست» را انجام بده."}
     if not (garage or "").strip():
         return {"ok": False, "tracking": None,
                 "message": "نام تعمیرگاه را بگو؛ حکم کار بدون تعمیرگاه ثبت نمی‌شود."}
     existing_garage = store.get_garage_by_name(garage)
     garage_record = existing_garage or store.get_or_create_garage(garage)
-    record = store.add_work_order(request_id, shop=garage_record["name"],
-                                  garage_id=garage_record["tracking"],
-                                  date=date, created_by=created_by, extra=extra)
+    try:
+        record = store.add_work_order(request_id, shop=garage_record["name"],
+                                      garage_id=garage_record["tracking"],
+                                      date=date, created_by=created_by, extra=extra)
+    except ValueError as exc:
+        return {"ok": False, "tracking": None, "message": str(exc)}
     new_note = "" if existing_garage is not None else (
         f"تعمیرگاه «{garage_record['name']}» تازه ثبت شد؛ مشخصاتش (شهر، مدیر، تلفن) را بعداً کامل کن.\n")
     return {"ok": True, "tracking": record["tracking"],
             "message": f"حکم کار ثبت شد. شماره رهگیری: {record['tracking']} | "
-                       f"تعمیرگاه: {garage_record['name']} | تاریخ: {record['date']}\n"
+                       f"تعمیرگاه: {garage_record['name']} | تاریخ: {record['date']} | "
+                       f"خرابی‌ها: {len(record.get('fault_ids') or [])}\n"
                        f"{new_note}"
+                       f"درخواست {request['tracking']} «در حال انجام» شد.\n"
                        "مرحله بعدی: تعمیرکار و قطعات را اضافه کن، بعد حکم کار را ببند."}
+
+
+def prepare_work_order_grouping_step(request_id: str,
+                                     garage: str = "") -> dict:
+    """قدم 6 (چت): مودال گروه‌بندی خرابی‌ها را آماده کن، حکم صادر نکن.
+
+    قانون وحید (راوند ۵۴): وقتی کاربر تولید حکم کار خواست، مودال باز
+    می‌شود و خودش انتخاب می‌کند هر دسته خرابی در کدام حکم کار مشترک
+    قرار بگیرد؛ صدور واقعی با create_grouped_work_orders_step و
+    انتخاب کاربر در مودال است. garage اگر کاربر در چت گفته باشد،
+    پیش‌فرض تعمیرگاه گروه اول مودال می‌شود (اختیاری است).
+    """
+    request = store.get_request(request_id)
+    if request is None:
+        return {"ok": False, "tracking": None,
+                "message": f"درخواستی با شماره {request_id} پیدا نشد؛ "
+                           "اول مرحله «ثبت درخواست تعمیراتی» را انجام بده."}
+    if request["status"] not in ("تایید شده", "در حال انجام"):
+        return {"ok": False, "tracking": None,
+                "message": f"نمی‌توانم حکم کار صادر کنم؛ درخواست {request['tracking']} "
+                           f"وضعیت «{request['status']}» دارد. "
+                           "فقط درخواست تاییدشده یا در حال انجام به حکم کار تبدیل می‌شود."}
+    faults = store.unassigned_faults_for_request(request["tracking"])
+    if not faults:
+        open_orders = [w for w in store.work_orders_for_request(request["tracking"])
+                       if w.get("status") not in ("بسته شده", "لغو شده")]
+        if open_orders:
+            ids = "، ".join(w["tracking"] for w in open_orders)
+            return {"ok": False, "tracking": request["tracking"],
+                    "message": f"همه خرابی‌های درخواست {request['tracking']} در حکم کارهای "
+                               f"باز هستند ({ids})؛ خرابی بدون حکم کاری برای صدور نمانده است."}
+        return {"ok": False, "tracking": request["tracking"],
+                "message": f"درخواست {request['tracking']} خرابی بازی ندارد؛ "
+                           "حکم کاری برای صدور نیست."}
+    payload = {
+        "request_id": request["tracking"],
+        "plate": request.get("plate") or "",
+        "request_status": request["status"],
+        "default_shop": (garage or "").strip(),
+        "faults": [{"tracking": f["tracking"],
+                    "description": f["description"],
+                    "severity": f.get("severity") or "",
+                    "impact": f.get("impact"),
+                    "subsystem": f.get("subsystem") or ""}
+                   for f in faults],
+    }
+    fault_lines = "\n".join(
+        f"- {f['tracking']} — {f['description']}" for f in payload["faults"])
+    return {"ok": True, "tracking": request["tracking"],
+            "needs_grouping": True,
+            "pending_work_order_grouping": payload,
+            "message": "مودال گروه‌بندی خرابی‌ها باز می‌شود؛ انتخاب کن هر دسته "
+                       "خرابی در کدام حکم کار مشترک قرار بگیرد، بعد «تبدیل به "
+                       "حکم کار» را بزن تا به تعداد گروه‌ها حکم کار صادر شود.\n"
+                       f"درخواست: {request['tracking']} (پلاک {payload['plate']})\n"
+                       f"خرابی‌های بدون حکم کار ({len(faults)}):\n{fault_lines}"}
+
+
+def create_grouped_work_orders_step(request_id: str, groups: list[dict],
+                                    date: str | None = None,
+                                    created_by: str = "شما") -> dict:
+    """انتخاب مودال گروه‌بندی را به حکم کارها تبدیل کن (راوند ۵۴).
+
+    هر گروه یک حکم کار می‌شود؛ تعمیرگاه هر گروه اختیاری است و اگر
+    نامش داده شد و نبود، با حداقل اطلاعات ساخته می‌شود (مثل صدور
+    مستقیم). درخواست «در حال انجام» می‌شود تا اتمام همه حکم‌هایش.
+    """
+    request = store.get_request(request_id)
+    if request is None:
+        return {"ok": False, "tracking": None, "trackings": [],
+                "message": f"درخواستی با شماره {request_id} پیدا نشد."}
+    # اول اعتبارسنجی سبک تا تعمیرگاه بی‌خود ساخته نشود؛ اعتبارسنجی
+    # کامل و اتمیک در store.create_grouped_work_orders است.
+    unassigned_ids = {f["tracking"] for f in
+                      store.unassigned_faults_for_request(request["tracking"])}
+    seen: set[str] = set()
+    for group in groups or []:
+        for fault_id in group.get("fault_ids") or []:
+            fault_id = (fault_id or "").strip().upper()
+            if fault_id in seen:
+                return {"ok": False, "tracking": None, "trackings": [],
+                        "message": f"خرابی {fault_id} در دو گروه آمده است؛ "
+                                   "هر خرابی فقط در یک حکم کار باشد."}
+            seen.add(fault_id)
+            if fault_id not in unassigned_ids:
+                return {"ok": False, "tracking": None, "trackings": [],
+                        "message": f"خرابی {fault_id} باز و بدون حکم کار نیست "
+                                   "(یا رفع شده یا در حکم کار باز دیگری است)."}
+    resolved_groups = []
+    new_garages = []
+    for group in groups or []:
+        shop = (group.get("shop") or "").strip()
+        garage_id = (group.get("garage_id") or "").strip()
+        if shop and not garage_id:
+            existing = store.get_garage_by_name(shop)
+            garage_record = existing or store.get_or_create_garage(shop)
+            garage_id = garage_record["tracking"]
+            shop = garage_record["name"]
+            if existing is None:
+                new_garages.append(shop)
+        resolved_groups.append({"fault_ids": group.get("fault_ids") or [],
+                                "shop": shop, "garage_id": garage_id})
+    try:
+        records = store.create_grouped_work_orders(
+            request["tracking"], resolved_groups, date=date,
+            created_by=created_by)
+    except ValueError as exc:
+        return {"ok": False, "tracking": None, "trackings": [],
+                "message": str(exc)}
+    lines = []
+    for record in records:
+        fault_ids = "، ".join(record["fault_ids"])
+        shop_text = f" | تعمیرگاه: {record['shop']}" if record["shop"] else ""
+        lines.append(f"حکم کار ثبت شد. شماره رهگیری: {record['tracking']}{shop_text} | "
+                     f"تاریخ: {record['date']} | خرابی‌ها: {fault_ids}")
+    if new_garages:
+        lines.append("تعمیرگاه تازه ثبت شد: " + "، ".join(new_garages)
+                     + "؛ مشخصاتشان را بعداً کامل کن.")
+    lines.append(f"درخواست {request['tracking']} «در حال انجام» شد؛ "
+                 "تا اتمام همه حکم کارهایش بسته نمی‌شود.")
+    lines.append("مرحله بعدی: تعمیرکار و قطعات هر حکم کار را اضافه کن، "
+                 "بعد حکم کارها را ببند.")
+    return {"ok": True, "tracking": records[0]["tracking"],
+            "trackings": [r["tracking"] for r in records],
+            "message": "\n".join(lines)}
 
 
 def cancel_work_order_step(work_order_id: str, reason: str = "") -> dict:
     """قدم 6 (جایگزین بستن): حکم کار باز را لغو کن.
 
     حکم کار بسته‌شده را نمی‌شود لغو کرد (خرابی‌هایش رفع شده‌اند و
-    ارزیابی سیستمی ساخته شده است). بعد از لغو، درخواست «تایید شده»
-    می‌ماند و می‌شود حکم کار تازه ثبت کرد یا درخواست را رد کرد.
+    ارزیابی سیستمی ساخته شده است). بعد از لغو، خرابی‌هایش بدون حکم
+    می‌شوند (راوند ۵۴) و درخواست تا صدور و اتمام حکم تازه برای
+    آن‌ها «در حال انجام» می‌ماند و اتمام نمی‌شود؛ یا درخواست رد
+    می‌شود (اگر حکم کار باز دیگری نداشته باشد).
     """
     order = store.get_work_order(work_order_id)
     if order is None:
@@ -598,12 +767,18 @@ def cancel_work_order_step(work_order_id: str, reason: str = "") -> dict:
     if order.get("status") == "لغو شده":
         return {"ok": False, "tracking": order["tracking"],
                 "message": f"حکم کار {order['tracking']} قبلاً لغو شده است."}
+    fault_ids = store.fault_ids_for_work_order(order["tracking"])
     store.cancel_work_order(order["tracking"], reason)
     request_id = order["request_id"]
+    request = store.get_request(request_id)
+    status_text = request["status"] if request else "در حال انجام"
+    fault_text = ("خرابی‌هایش (" + "، ".join(fault_ids) + ") بدون حکم کار شدند؛ "
+                  if fault_ids else "")
     return {"ok": True, "tracking": order["tracking"],
             "message": f"حکم کار {order['tracking']} لغو شد.\n"
-                       f"درخواست {request_id} هنوز تاییدشده است؛ "
-                       "می‌شود حکم کار تازه ثبت کرد یا درخواست را رد کرد."}
+                       f"{fault_text}درخواست {request_id} «{status_text}» می‌ماند و "
+                       "تا صدور و اتمام حکم کار تازه برای آن خرابی‌ها اتمام نمی‌شود؛ "
+                       "می‌شود حکم کار تازه صادر کرد (مودال گروه‌بندی) یا درخواست را رد کرد."}
 
 
 def _resolve_personnel(personnel: str) -> dict | None:
@@ -726,15 +901,31 @@ def complete_work_order_step(work_order_id: str, end_date: str | None = None) ->
     readiness_note = f"آمادگی فعلی: {evaluation['readiness']}٪ · وضعیت: {evaluation['status']}. "
     if result["remaining_count"]:
         remaining_note = (f"ارزیابی سیستمی {evaluation['tracking']} با "
-                          f"{result['remaining_count']} خرابی باقی‌مانده ثبت شد؛ {readiness_note}"
-                          "روال از ثبت درخواست ادامه دارد.")
+                          f"{result['remaining_count']} خرابی باقی‌مانده ثبت شد؛ {readiness_note}")
     else:
         remaining_note = (f"ارزیابی سیستمی {evaluation['tracking']} بدون خرابی ثبت شد؛ "
-                          f"{readiness_note}روال این خودرو کامل شد.")
+                          f"{readiness_note}")
+    # راوند ۵۴: درخواست فقط با اتمام همه حکم‌هایش اتمام می‌شود.
+    if result.get("request_completed"):
+        request_note = (f"درخواست {result['request_id']} «اتمام شده» شد؛ "
+                        "روال این خودرو کامل شد.")
+    else:
+        open_ids = result.get("open_work_order_ids") or []
+        unassigned = store.unassigned_faults_for_request(result["request_id"])
+        parts = []
+        if open_ids:
+            parts.append(f"{len(open_ids)} حکم کار باز مانده است "
+                         f"({'، '.join(open_ids)})")
+        if unassigned:
+            parts.append(f"{len(unassigned)} خرابی بدون حکم کار مانده است "
+                         f"({'، '.join(f['tracking'] for f in unassigned)})؛ "
+                         "برای آن‌ها حکم کار صادر کن")
+        request_note = (f"درخواست {result['request_id']} هنوز «در حال انجام» است؛ "
+                        + "؛ ".join(parts) + ".")
     return {"ok": True, "tracking": order["tracking"],
             "message": f"حکم کار {order['tracking']} بسته شد. تاریخ پایان: {order['end_date']} | "
                        f"خرابی‌های رفع‌شده: {len(result['fixed_ids'])} | هزینه نهایی: {cost['total']:,.0f}\n"
-                       f"{remaining_note}"}
+                       f"{remaining_note}{request_note}"}
 
 
 def work_order_cost_step(work_order_id: str) -> dict:

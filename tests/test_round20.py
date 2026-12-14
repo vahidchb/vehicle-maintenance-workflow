@@ -118,7 +118,8 @@ class Round20Test(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn(wo, result["message"])
         self.assertIn("لغو", result["message"])
-        self.assertEqual(store.get_request(req)["status"], "تایید شده")
+        # راوند ۵۴: با صدور حکم کار درخواست «در حال انجام» است
+        self.assertEqual(store.get_request(req)["status"], "در حال انجام")
 
     def test_reject_twice_fails(self):
         """درخواست ردشده دوباره رد نمی‌شود."""

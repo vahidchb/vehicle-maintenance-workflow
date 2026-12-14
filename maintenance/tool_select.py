@@ -86,7 +86,10 @@ _STAGE_TOOLS = {
     "fault": ["register_fault", "register_repair_request"],
     "repair_request": ["approve_request", "reject_request"],
     "approval": ["register_work_order", "register_garage", "reject_request"],
-    "work_order": ["add_mechanic_to_work_order", "add_part_to_work_order",
+    # راوند ۵۴: در مرحله حکم کار، صدور حکم تازه برای خرابی‌های بدون
+    # حکم (مثلا بعد از لغو یک حکم) هم ممکن است — همان مودال گروه‌بندی.
+    "work_order": ["register_work_order", "register_garage",
+                   "add_mechanic_to_work_order", "add_part_to_work_order",
                    "complete_work_order", "register_personnel",
                    "add_mechanic_to_garage", "cancel_work_order"],
 }

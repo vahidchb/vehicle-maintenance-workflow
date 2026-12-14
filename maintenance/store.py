@@ -134,6 +134,7 @@ def reset() -> None:
                 "pending_confirmations",
                 "work_order_parts",
                 "work_order_mechanics",
+                "work_order_faults",
                 "request_faults",
                 "garage_mechanics",
                 "work_orders",
@@ -1011,7 +1012,22 @@ def get_record(key: str, tracking_id: str) -> dict | None:
             row = conn.execute(
                 f"SELECT * FROM {table} WHERE UPPER({id_col}) = UPPER(?)",
                 (tid,)).fetchone()
-    return _record(row) if row is not None else None
+    if row is None:
+        return None
+    record = _record(row)
+    # راوند ۵۴ (پیگیری): جزئیات درخواست حکم کارهایش را با وضعیت هر
+    # کدام دارد؛ جزئیات حکم کار هم خرابی‌های خودش را.
+    if key == "requests":
+        record["work_orders"] = [
+            {"tracking": w["tracking"], "status": w["status"],
+             "shop": w.get("shop") or "", "garage_id": w.get("garage_id") or "",
+             "date": w.get("date") or "", "end_date": w.get("end_date") or "",
+             "fault_ids": fault_ids_for_work_order(w["tracking"])}
+            for w in work_orders_for_request(record["tracking"])]
+        record["fault_ids"] = fault_ids_for_request(record["tracking"])
+    elif key == "work_orders":
+        record["fault_ids"] = fault_ids_for_work_order(record["tracking"])
+    return record
 
 
 def vehicle_history(plate: str) -> dict | None:
@@ -1805,7 +1821,23 @@ def confirm_pending_confirmation(confirmation_id: str, confirmed: bool) -> dict 
 
 
 def complete_work_order_and_rollover(tracking: str, end_date: str | None = None) -> dict | None:
-    """بستن حکم، رفع خرابی‌های درخواست و انتقال باقی‌مانده‌ها را یکجا commit کن."""
+    """حکم کار را ببند؛ فقط خرابی‌های خودش رفع و باقی‌مانده‌ها منتقل شوند.
+
+    راوند ۵۴ (قانون وحید): با اتمام هر حکم کار فقط خرابی‌های همان
+    حکم «رفع شده» می‌شوند و یک ارزیابی سیستمی تازه ثبت می‌شود که
+    خرابی‌های بازِ باقی‌مانده تویش هستند (خرابی‌های این حکم تویش
+    نیستند)؛ آمادگی و وضعیت عملیاتی از روی همان‌ها حساب می‌شود.
+    خرابی‌های باقی‌مانده مثل قبل کپی می‌شوند و ردیف قدیمی‌شان
+    «منتقل شده» می‌شود، ولی اتصال‌هایشان (request_faults و
+    work_order_faults حکم‌های دیگر) به ردیف تازه منتقل می‌شود تا
+    پیگیری درخواست و حکم‌های باز دیگر قطع نشود.
+    درخواست وقتی «اتمام شده» می‌شود که همه خرابی‌هایش رفع شده و
+    هیچ حکم کار بازی نداشته باشد؛ تا آن وقت «در حال انجام» می‌ماند
+    (خرابی حکم لغوشده هم تا صدور و اتمام حکم تازه، درخواست را نگه
+    می‌دارد).
+    حکم قدیمی بدون اتصال خرابی (قبل از بک‌فیل راوند ۵۴) رفتار قبلی
+    را دارد: همه خرابی‌های درخواستش رفع می‌شوند.
+    """
     with db.lock:
         order = get_work_order(tracking)
         if order is None or order.get("status") in ("بسته شده", "لغو شده"):
@@ -1813,12 +1845,30 @@ def complete_work_order_and_rollover(tracking: str, end_date: str | None = None)
         request = get_request(order["request_id"])
         if request is None:
             raise ValueError("درخواست متصل به حکم کار پیدا نشد؛ حکم کار بسته نشد.")
-        if request.get("status") != "تایید شده":
+        if request.get("status") not in ("تایید شده", "در حال انجام"):
             raise ValueError("درخواست حکم کار تایید نشده است؛ حکم کار بسته نشد.")
         evaluation = get_evaluation(request["evaluation_id"])
         if evaluation is None:
             raise ValueError("ارزیابی درخواست پیدا نشد؛ حکم کار بسته نشد.")
-        fault_ids = fault_ids_for_request(request["tracking"])
+        linked_ids = fault_ids_for_work_order(order["tracking"])
+        # حکم بدون اتصال = داده قدیمی؛ رفتار قبلی: همه خرابی‌های درخواست.
+        fixed_ids = linked_ids or fault_ids_for_request(request["tracking"])
+        # ارزیابی‌هایی که خرابی بازشان باید به ارزیابی سیستمی بیاید:
+        # ارزیابی درخواست، ارزیابی خرابی‌های همین حکم (بعد از اولین
+        # انتقال، خرابی‌ها در ارزیابی سیستمی قبلی‌اند) و آخرین
+        # ارزیابی خودرو (آمادگی فعلی از آن خوانده می‌شود). خرابی باز
+        # ارزیابی‌های قدیمی‌ترِ بی‌ربط عمدا نمی‌آید تا ناگهان در
+        # آمادگی ظاهر نشود.
+        source_evaluation_ids = {evaluation["tracking"]}
+        for fault_id in fixed_ids:
+            fault = get_fault(fault_id)
+            if fault is not None:
+                source_evaluation_ids.add(fault["evaluation_id"])
+        plate = order.get("plate") or request.get("plate") or ""
+        if plate:
+            latest = latest_evaluation_for_plate(plate)
+            if latest is not None:
+                source_evaluation_ids.add(latest["tracking"])
         # شناسه‌ها پیش از باز کردن تراکنش اصلی و زیر همان قفل سراسری تخصیص می‌یابند.
         end = dates.or_today(end_date)
         new_evaluation_id = next_tracking("EV")
@@ -1827,17 +1877,14 @@ def complete_work_order_and_rollover(tracking: str, end_date: str | None = None)
                                    (order["tracking"],)).fetchone()
             if current is None or current["status"] in ("بسته شده", "لغو شده"):
                 return None
-            # خرابی‌های درخواست باید متعلق به ارزیابی همین درخواست باشند.
-            for fault_id in fault_ids:
-                row = conn.execute("SELECT evaluation_id FROM faults WHERE tracking = ?", (fault_id,)).fetchone()
-                if row is None or row["evaluation_id"] != evaluation["tracking"]:
-                    raise ValueError(f"خرابی {fault_id} با ارزیابی درخواست سازگار نیست؛ هیچ تغییری ثبت نشد.")
-            if fault_ids:
-                placeholders = ",".join("?" for _ in fault_ids)
-                conn.execute(f"UPDATE faults SET status = 'رفع شده' WHERE tracking IN ({placeholders})", tuple(fault_ids))
+            if fixed_ids:
+                placeholders = ",".join("?" for _ in fixed_ids)
+                conn.execute(f"UPDATE faults SET status = 'رفع شده' WHERE tracking IN ({placeholders})", tuple(fixed_ids))
+            placeholders = ",".join("?" for _ in source_evaluation_ids)
             remaining_rows = conn.execute(
-                "SELECT * FROM faults WHERE evaluation_id = ? AND status = 'باز' ORDER BY rowid",
-                (evaluation["tracking"],),
+                f"SELECT * FROM faults WHERE evaluation_id IN ({placeholders})"
+                " AND status = 'باز' ORDER BY rowid",
+                tuple(source_evaluation_ids),
             ).fetchall()
             remaining = [dict(row) for row in remaining_rows]
             readiness = 100
@@ -1851,13 +1898,9 @@ def complete_work_order_and_rollover(tracking: str, end_date: str | None = None)
             readiness = max(0, readiness)
             if status == "غیر عملیاتی":
                 readiness = min(readiness, NON_OPERATIONAL_READINESS_CAP)
-            if remaining:
-                placeholders = ",".join("?" for _ in remaining)
-                # شناسه‌های FLT هم در همین قفل تخصیص می‌یابند؛ برای جلوگیری از
-                # چند اتصال داخل تراکنش، شمارنده را قبل از INSERT محاسبه می‌کنیم.
-                new_fault_ids = [next_tracking("FLT") for _ in remaining]
-            else:
-                new_fault_ids = []
+            # شناسه‌های FLT هم در همین قفل تخصیص می‌یابند؛ برای جلوگیری از
+            # چند اتصال داخل تراکنش، شمارنده را قبل از INSERT محاسبه می‌کنیم.
+            new_fault_ids = [next_tracking("FLT") for _ in remaining]
             conn.execute(
                 "UPDATE work_orders SET status = 'بسته شده', end_date = ? WHERE tracking = ?",
                 (end, order["tracking"]),
@@ -1881,13 +1924,55 @@ def complete_work_order_and_rollover(tracking: str, end_date: str | None = None)
                 )
                 conn.execute("UPDATE faults SET status = 'منتقل شده' WHERE tracking = ?",
                              (fault["tracking"],))
+                # اتصال‌ها دنبال خرابی می‌آیند: درخواست و حکم‌های دیگر
+                # (باز یا لغوشده) حالا به ردیف تازه اشاره می‌کنند.
+                # INSERT OR IGNORE + DELETE به‌جای UPDATE تا اگر مقصد
+                # از قبل بود، کلید اصلی واسط خطا ندهد.
+                conn.execute(
+                    "INSERT OR IGNORE INTO request_faults (request_id, fault_id)"
+                    " SELECT request_id, ? FROM request_faults WHERE fault_id = ?",
+                    (new_fault_id, fault["tracking"]))
+                conn.execute("DELETE FROM request_faults WHERE fault_id = ?",
+                             (fault["tracking"],))
+                conn.execute(
+                    "INSERT OR IGNORE INTO work_order_faults (work_order_id, fault_id)"
+                    " SELECT work_order_id, ? FROM work_order_faults WHERE fault_id = ?",
+                    (new_fault_id, fault["tracking"]))
+                conn.execute("DELETE FROM work_order_faults WHERE fault_id = ?",
+                             (fault["tracking"],))
+            # وضعیت درخواست: اتمام فقط وقتی همه خرابی‌هایش رفع شده و
+            # حکم کار بازی ندارد؛ وگرنه در حال انجام می‌ماند.
+            request_fault_rows = conn.execute(
+                "SELECT f.status FROM request_faults rf"
+                " JOIN faults f ON f.tracking = rf.fault_id"
+                " WHERE rf.request_id = ?", (request["tracking"],)).fetchall()
+            if not request_fault_rows and request.get("fault_id"):
+                row = conn.execute(
+                    "SELECT status FROM faults WHERE tracking = ?",
+                    (request["fault_id"],)).fetchone()
+                request_fault_rows = [row] if row is not None else []
+            open_orders = [row[0] for row in conn.execute(
+                "SELECT tracking FROM work_orders WHERE request_id = ?"
+                " AND status NOT IN ('بسته شده', 'لغو شده') ORDER BY rowid",
+                (request["tracking"],)).fetchall()]
+            all_fixed = all(row[0] == "رفع شده" for row in request_fault_rows)
+            request_completed = bool(all_fixed and not open_orders)
+            request_status = "اتمام شده" if request_completed else "در حال انجام"
+            conn.execute(
+                "UPDATE repair_requests SET status = ? WHERE tracking = ?",
+                (request_status, request["tracking"]))
         return {"order": {**order, "status": "بسته شده", "end_date": end},
                 "evaluation": {"tracking": new_evaluation_id,
                                "equipment_id": evaluation.get("equipment_id"),
                                "plate": order["plate"],
                                "readiness": readiness, "status": status,
                                "subsystem": evaluation.get("subsystem") or ""},
-                "fixed_ids": fault_ids, "remaining_count": len(remaining)}
+                "fixed_ids": fixed_ids, "remaining_count": len(remaining),
+                "request_id": request["tracking"],
+                "request_status": request_status,
+                "request_completed": request_completed,
+                "open_work_order_ids": open_orders}
+
 
 
 def approve_request(tracking: str) -> dict | None:
@@ -2024,15 +2109,26 @@ def add_work_order(request_id: str, shop: str = "", parts: str = "",
     garage_id: تعمیرگاه حکم کار (shop نام همان تعمیرگاه است و برای
     نمایش می‌ماند). parts متن آزاد قدیمی است؛ قطعات جدید خط‌به‌خط در
     work_order_parts ثبت می‌شوند.
+
+    راوند ۵۴: صدور مستقیم (فرم‌ها/seed) همه خرابی‌های بازِ بدون حکم
+    درخواست را به همین حکم وصل می‌کند و درخواست «در حال انجام»
+    می‌شود؛ گروه‌بندی چندحکمی از مودال و create_grouped_work_orders
+    می‌آید. اگر درخواست خرابی دارد ولی همه‌شان در حکم‌های بازند،
+    حکم تازه‌ای صادر نمی‌شود (خرابی‌ای برایش نمی‌ماند).
     """
     with db.lock:
         request = get_request(request_id)
         if request is None:
             raise ValueError(f"درخواست {request_id} وجود ندارد؛ حکم کار ثبت نمی‌شود.")
-        if request.get("status") != "تایید شده":
+        if request.get("status") not in ("تایید شده", "در حال انجام"):
             raise ValueError("فقط برای درخواست تاییدشده می‌توان حکم کار ثبت کرد.")
         if garage_id and get_garage(garage_id) is None:
             raise ValueError(f"تعمیرگاه {garage_id} وجود ندارد.")
+        unassigned = unassigned_faults_for_request(request["tracking"])
+        if fault_ids_for_request(request["tracking"]) and not unassigned:
+            raise ValueError(
+                "همه خرابی‌های این درخواست در حکم کارهای باز هستند؛ "
+                "حکم کار تازه‌ای برای صدور نمانده است.")
         record = {
             "tracking": next_tracking("WO"),
             "request_id": request_id.strip().upper(),
@@ -2045,6 +2141,7 @@ def add_work_order(request_id: str, shop: str = "", parts: str = "",
             "end_date": "",
             "created_by": created_by or "شما",
             "extra": _load_extra(_dump_extra(extra)),
+            "fault_ids": [f["tracking"] for f in unassigned],
         }
         with db.connect() as conn:
             conn.execute(
@@ -2057,6 +2154,15 @@ def add_work_order(request_id: str, shop: str = "", parts: str = "",
                  record["garage_id"], record["date"], record["end_date"],
                  record["created_by"], _dump_extra(extra)),
             )
+            for fault in unassigned:
+                conn.execute(
+                    "INSERT OR IGNORE INTO work_order_faults"
+                    " (work_order_id, fault_id) VALUES (?, ?)",
+                    (record["tracking"], fault["tracking"]),
+                )
+            conn.execute(
+                "UPDATE repair_requests SET status = 'در حال انجام'"
+                " WHERE tracking = ?", (record["request_id"],))
         return record
 
 
@@ -2086,8 +2192,11 @@ def cancel_work_order(tracking: str, reason: str = "") -> dict | None:
 
     وضعیت «لغو شده» می‌شود و دلیل (اگر داده شد) در extra می‌ماند.
     تعمیرکاران و قطعات ثبت‌شده‌اش به‌عنوان سابقه می‌مانند؛ خرابی‌هایش
-    «باز» می‌مانند چون هنوز رفع نشده‌اند. درخواستش «تایید شده» می‌ماند،
-    پس می‌شود حکم کار تازه ثبت کرد یا درخواست را رد کرد.
+    «باز» و بدون حکم می‌شوند (راوند ۵۴) چون هنوز رفع نشده‌اند.
+    اگر هیچ حکم غیرلغوشده‌ای برای درخواست نماند، درخواست به
+    «تایید شده» برمی‌گردد تا صدور دوباره یا ردش ممکن بماند؛ وگرنه
+    «در حال انجام» می‌ماند و تا اتمام حکم تازه برای خرابی‌های
+    آزادشده اتمام نمی‌شود.
     """
     with db.lock:
         record = get_work_order(tracking)
@@ -2102,6 +2211,15 @@ def cancel_work_order(tracking: str, reason: str = "") -> dict | None:
                 " WHERE tracking = ?",
                 (_dump_extra(extra), tracking.strip().upper()),
             )
+            remaining = conn.execute(
+                "SELECT COUNT(*) FROM work_orders WHERE request_id = ?"
+                " AND status != 'لغو شده'",
+                (record["request_id"],)).fetchone()[0]
+            if remaining == 0:
+                conn.execute(
+                    "UPDATE repair_requests SET status = 'تایید شده'"
+                    " WHERE tracking = ? AND status = 'در حال انجام'",
+                    (record["request_id"],))
         record["status"] = "لغو شده"
         record["extra"] = extra
         return record
@@ -2273,6 +2391,145 @@ def work_orders_for_request(request_id: str) -> list[dict]:
             (request_id.strip().upper(),),
         ).fetchall()
     return [_record(r) for r in rows]
+
+
+# --- خرابی‌های یک حکم کار (راوند ۵۴: گروه‌بندی درخواست چندخرابی) ---
+def fault_ids_for_work_order(work_order_id: str) -> list[str]:
+    """شماره رهگیری خرابی‌های یک حکم کار را برگردان."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT fault_id FROM work_order_faults"
+            " WHERE work_order_id = ? ORDER BY rowid",
+            (work_order_id.strip().upper(),),
+        ).fetchall()
+    return [row[0] for row in rows]
+
+
+def faults_for_work_order(work_order_id: str) -> list[dict]:
+    """رکورد خرابی‌های یک حکم کار را برگردان."""
+    faults = []
+    for fault_id in fault_ids_for_work_order(work_order_id):
+        fault = get_fault(fault_id)
+        if fault is not None:
+            faults.append(fault)
+    return faults
+
+
+def unassigned_faults_for_request(request_id: str) -> list[dict]:
+    """خرابی‌های باز درخواست که در هیچ حکم کار بازی نیستند.
+
+    همین‌ها در مودال گروه‌بندی انتخاب می‌شوند: خرابی حکم کار لغوشده
+    هم اینجاست (لغو یعنی خرابی آزاد شد) و خرابی رفع‌شده نیست.
+    «حکم کار باز» یعنی نه بسته‌شده نه لغوشده.
+    """
+    assigned: set[str] = set()
+    for order in work_orders_for_request(request_id):
+        if order.get("status") not in ("بسته شده", "لغو شده"):
+            assigned.update(fault_ids_for_work_order(order["tracking"]))
+    return [f for f in faults_for_request(request_id)
+            if f.get("status", "باز") == "باز"
+            and f["tracking"] not in assigned]
+
+
+def open_work_orders_for_plate(plate: str) -> list[dict]:
+    """حکم کارهای باز یک پلاک (نه بسته، نه لغوشده)، به ترتیب ثبت.
+
+    برای پیگیری وضعیت تجهیز: «این تجهیز چه حکم کارهای بازی دارد؟»
+    """
+    orders = []
+    for request in requests_for_plate(plate):
+        for order in work_orders_for_request(request["tracking"]):
+            if order.get("status") not in ("بسته شده", "لغو شده"):
+                orders.append(order)
+    return orders
+
+
+def create_grouped_work_orders(request_id: str, groups: list[dict],
+                               date: str | None = None,
+                               created_by: str = "شما") -> list[dict]:
+    """از گروه‌بندی مودال، به تعداد گروه‌ها حکم کار صادر کن (اتمیک).
+
+    groups: [{"fault_ids": [...], "shop": نام تعمیرگاه (اختیاری),
+              "garage_id": شماره تعمیرگاه (اختیاری)}]
+    قانون‌ها (وحید ۲۰۲۶-۱۲-۱۴): درخواست باید «تایید شده» یا «در حال
+    انجام» باشد؛ هر خرابی مال همین درخواست و «باز» باشد، در دقیقاً
+    یک گروه بیاید و در حکم کار باز دیگری نباشد. با صدور اولین حکم،
+    وضعیت درخواست «در حال انجام» می‌شود و تا اتمام همه حکم‌هایش
+    (و رفع همه خرابی‌هایش) «اتمام شده» نمی‌شود.
+    """
+    request_id = (request_id or "").strip().upper()
+    with db.lock:
+        request = get_request(request_id)
+        if request is None:
+            raise ValueError(f"درخواست {request_id} وجود ندارد؛ حکم کار صادر نمی‌شود.")
+        if request.get("status") not in ("تایید شده", "در حال انجام"):
+            raise ValueError(
+                f"درخواست {request_id} وضعیت «{request.get('status')}» دارد؛ "
+                "فقط درخواست تاییدشده یا در حال انجام به حکم کار تبدیل می‌شود.")
+        clean_groups: list[dict] = []
+        seen: set[str] = set()
+        for group in groups or []:
+            fault_ids = list(dict.fromkeys(
+                f.strip().upper() for f in (group.get("fault_ids") or [])
+                if (f or "").strip()))
+            if not fault_ids:
+                raise ValueError("یک گروه بدون خرابی است؛ هر حکم کار دست‌کم یک خرابی می‌خواهد.")
+            for fault_id in fault_ids:
+                if fault_id in seen:
+                    raise ValueError(f"خرابی {fault_id} در دو گروه آمده است؛ هر خرابی فقط در یک حکم کار باشد.")
+                seen.add(fault_id)
+            clean_groups.append({
+                "fault_ids": fault_ids,
+                "shop": (group.get("shop") or "").strip(),
+                "garage_id": (group.get("garage_id") or "").strip().upper(),
+            })
+        if not clean_groups:
+            raise ValueError("هیچ گروهی انتخاب نشده است؛ خرابی‌ها را گروه‌بندی کن.")
+        request_fault_ids = set(fault_ids_for_request(request_id))
+        unassigned_ids = {f["tracking"]
+                          for f in unassigned_faults_for_request(request_id)}
+        for fault_id in seen:
+            if fault_id not in request_fault_ids:
+                raise ValueError(f"خرابی {fault_id} متعلق به درخواست {request_id} نیست.")
+            if fault_id not in unassigned_ids:
+                raise ValueError(
+                    f"خرابی {fault_id} باز و بدون حکم کار نیست "
+                    "(یا رفع شده یا در حکم کار باز دیگری است).")
+        for group in clean_groups:
+            if group["garage_id"] and get_garage(group["garage_id"]) is None:
+                raise ValueError(f"تعمیرگاه {group['garage_id']} وجود ندارد.")
+        order_date = dates.or_today(date)
+        records = []
+        with db.connect() as conn:
+            for group in clean_groups:
+                tracking = next_tracking("WO")
+                conn.execute(
+                    "INSERT INTO work_orders"
+                    " (tracking, request_id, shop, parts, status,"
+                    "  garage_id, date, end_date, created_by, extra_data)"
+                    " VALUES (?, ?, ?, '', 'ثبت شده', ?, ?, '', ?, '{}')",
+                    (tracking, request_id, group["shop"],
+                     group["garage_id"], order_date, created_by or "شما"),
+                )
+                for fault_id in group["fault_ids"]:
+                    conn.execute(
+                        "INSERT INTO work_order_faults"
+                        " (work_order_id, fault_id) VALUES (?, ?)",
+                        (tracking, fault_id),
+                    )
+                records.append({
+                    "tracking": tracking, "request_id": request_id,
+                    "plate": request.get("plate") or "",
+                    "shop": group["shop"], "parts": "",
+                    "status": "ثبت شده", "garage_id": group["garage_id"],
+                    "date": order_date, "end_date": "",
+                    "created_by": created_by or "شما", "extra": {},
+                    "fault_ids": group["fault_ids"],
+                })
+            conn.execute(
+                "UPDATE repair_requests SET status = 'در حال انجام'"
+                " WHERE tracking = ?", (request_id,))
+        return records
 
 
 # --- یگان ---
@@ -2533,15 +2790,37 @@ def list_garages() -> list[dict]:
 
 
 # --- پرسنل نت ---
+def normalize_national_id(text: str) -> str | None:
+    """کد ملی را یکدست کن: ارقام فارسی/عربی به لاتین، فاصله و خط‌تیره حذف.
+
+    فقط کد ملی ۱۰ رقمی معتبر است (قانون وحید ۲۰۲۶-۱۲-۱۴: ثبت پرسنل
+    از هرجا کد ملی اجباری دارد)؛ نامعتبر یعنی None.
+    """
+    digits = (text or "").strip().translate(
+        str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    digits = digits.replace(" ", "").replace("-", "").replace("‌", "")
+    return digits if len(digits) == 10 and digits.isdigit() else None
+
+
 def add_personnel(first_name: str, last_name: str, national_id: str = "",
                   phone: str = "", unit: str = "", role: str = "",
                   specialty: str = "", hourly_rate: float = 0,
                   overtime_rate: float = 0, start_date: str | None = None,
                   extra: dict | None = None) -> dict:
-    """یک پرسنل ثبت کن؛ کد پرسنلی خودکار (PER-001 ...) می‌گیرد.
+    """یک پرسنل ثبت کن؛ اگر همان شخص بود، پرونده‌اش را به‌روز کن.
 
-    کد ملی اگر داده شد باید یکتا باشد (دوباره ثبت نمی‌شود)؛ اگر خالی
-    بود، خالی می‌ماند. یگان با نام داده می‌شود (اگر نبود ساخته می‌شود).
+    آپسرت (راوند ۵۵): تطابق اول با کد ملی (اگر داده شد)، وگرنه با
+    نام کامل دقیق (نرمال‌شده). قبلاً بدون کد ملی هر بار کد پرسنلی
+    تازه ساخته می‌شد؛ نرخ ساعت روی پرونده تازه می‌نشست ولی حکم
+    کارها به کدهای قبلی با نرخ صفر وصل بودند و هزینه دستمزد صفر
+    می‌ماند (لاگ وحید ۲۰۲۶-۱۲-۱۴). حالا همان کد قبلی برمی‌گردد و
+    فیلدهای داده‌شده به‌روز می‌شوند: نرخ‌ها وقتی بزرگ‌تر از صفرند،
+    تلفن/نقش/تخصص/یگان/تاریخ شروع وقتی خالی نیستند و کد ملی وقتی
+    داده شده و روی پرونده خالی است. رکورد برگشتی پرچم داخلی
+    _updated دارد تا پیام «به‌روز شد» از «ثبت شد» جدا شود؛ این
+    پرچم در دیتابیس نیست و در DTO خواندن‌ها نمی‌آید.
+    هم‌نام با کد ملی متفاوت، شخص دیگری است و پرونده جدا می‌گیرد.
+    یگان با نام داده می‌شود (اگر نبود ساخته می‌شود).
     """
     with db.lock:
         try:
@@ -2552,14 +2831,64 @@ def add_personnel(first_name: str, last_name: str, national_id: str = "",
         if (not math.isfinite(normal_rate) or not math.isfinite(overtime_rate_value)
                 or normal_rate < 0 or overtime_rate_value < 0):
             raise ValueError("نرخ ساعت عادی و اضافه‌کاری باید عدد متناهی و نامنفی باشند.")
-        national = (national_id or "").strip()
+        # کد ملی داده‌شده یکدست می‌شود؛ اجباری بودنش در لایه ورود
+        # (ابزار چت/فرم API) اعمال می‌شود تا seed و تست‌های داخلی
+        # که مستقیم صدا می‌زنند نشکنند.
+        national = normalize_national_id(national_id) or (national_id or "").strip()
+        existing = None
         if national:
             existing = get_personnel_by_national_id(national)
-            if existing is not None:
-                return existing
+        if existing is None:
+            full_name = _normalize_name(f"{first_name} {last_name}")
+            for candidate in list_personnel():
+                if _normalize_name(
+                        f"{candidate['first_name']} {candidate['last_name']}") != full_name:
+                    continue
+                if national and candidate.get("national_id") \
+                        and candidate["national_id"] != national:
+                    continue  # هم‌نام با کد ملی دیگر = شخص دیگر
+                existing = candidate
+                break
         unit_code = ""
         if (unit or "").strip():
             unit_code = get_or_create_unit(unit)["code"]
+        if existing is not None:
+            updates: dict = {}
+            if (first_name or "").strip():
+                updates["first_name"] = first_name.strip()
+            if (last_name or "").strip():
+                updates["last_name"] = last_name.strip()
+            if national and not existing.get("national_id"):
+                updates["national_id"] = national
+            if (phone or "").strip():
+                updates["phone"] = phone.strip()
+            if unit_code:
+                updates["unit_code"] = unit_code
+            if (role or "").strip():
+                updates["role"] = role.strip()
+            if (specialty or "").strip():
+                updates["specialty"] = specialty.strip()
+            if normal_rate > 0:
+                updates["hourly_rate"] = normal_rate
+            if overtime_rate_value > 0:
+                updates["overtime_rate"] = overtime_rate_value
+            normalized_start = dates.normalize_shamsi_date(start_date)
+            if normalized_start:
+                updates["start_date"] = normalized_start
+            merged_extra = dict(existing.get("extra") or {})
+            if extra:
+                merged_extra.update(_load_extra(_dump_extra(extra)))
+                updates["extra_data"] = _dump_extra(merged_extra)
+            if updates:
+                assignments = ", ".join(f"{column} = ?" for column in updates)
+                with db.connect() as conn:
+                    conn.execute(
+                        f"UPDATE personnel SET {assignments} WHERE code = ?",
+                        (*updates.values(), existing["code"]),
+                    )
+            record = get_personnel(existing["code"]) or existing
+            record["_updated"] = True
+            return record
         record = {
             "code": next_tracking("PER"),
             "national_id": national or None,
@@ -2574,6 +2903,7 @@ def add_personnel(first_name: str, last_name: str, national_id: str = "",
             "start_date": dates.normalize_shamsi_date(start_date),
             "active": 1,
             "extra": _load_extra(_dump_extra(extra)),
+            "_updated": False,
         }
         with db.connect() as conn:
             conn.execute(

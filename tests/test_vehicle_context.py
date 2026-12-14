@@ -80,9 +80,13 @@ class VehicleContextTest(unittest.TestCase):
             "REQ-001", "تعمیرگاه تست", "قطعه تست")["ok"])
         row = vehicle_context.refresh_vehicle_context("123")
         self.assertEqual(row["stage"], "ثبت حکم کار")
-        # دیگر درخواست بازی نیست
+        # راوند ۵۴: درخواست «در حال انجام» تا اتمام همه حکم‌هایش
+        # مورد باز است و حکم بازش در متن می‌آید
         kinds = {(i["kind"], i["tracking"]) for i in row["open_items"]}
-        self.assertNotIn(("request", "REQ-001"), kinds)
+        self.assertIn(("request", "REQ-001"), kinds)
+        item = next(i for i in row["open_items"]
+                    if i["tracking"] == "REQ-001")
+        self.assertIn("در حال انجام", item["text"])
 
     def test_unknown_plate_has_no_row_or_block(self):
         """پلاک ثبت‌نشده ردیف نمی‌گیرد و بلوکی ندارد."""

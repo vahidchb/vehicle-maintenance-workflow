@@ -434,14 +434,14 @@
 
         @if (selectedTopic()!.form === 'personnel') {
           <div class="form-grid">
-            <label class="field">نام
-              <input [(ngModel)]="personnel.firstName" placeholder="مثال: علی" />
+            <label class="field">نام (اجباری)
+              <input [(ngModel)]="personnel.firstName" placeholder="مثال: علی" required />
             </label>
-            <label class="field">نام خانوادگی
-              <input [(ngModel)]="personnel.lastName" placeholder="مثال: رضایی" />
+            <label class="field">نام خانوادگی (اجباری)
+              <input [(ngModel)]="personnel.lastName" placeholder="مثال: رضایی" required />
             </label>
-            <label class="field">کد ملی
-              <input [(ngModel)]="personnel.nationalId" placeholder="مثال: 0012345678" />
+            <label class="field">کد ملی (اجباری، ۱۰ رقم)
+              <input [(ngModel)]="personnel.nationalId" placeholder="مثال: 0012345678" required inputmode="numeric" maxlength="14" />
             </label>
             <label class="field">موبایل
               <input [(ngModel)]="personnel.phone" placeholder="مثال: 09123456789" />
@@ -465,7 +465,10 @@
               <input [(ngModel)]="personnel.startDate" placeholder="مثال: 1405/01/01" />
             </label>
           </div>
-          <button type="button" class="btn-primary" (click)="submitPersonnel()" [disabled]="formBusy()">ثبت پرسنل</button>
+          <button type="button" class="btn-primary" (click)="submitPersonnel()" [disabled]="formBusy() || !personnelValid()">ثبت پرسنل</button>
+          @if (!personnelValid()) {
+            <p class="hint">نام، نام خانوادگی و کد ملی ۱۰ رقمی اجباری‌اند؛ همان کد ملی دوباره یعنی پرونده قبلی به‌روز می‌شود، نه پرسنل تازه.</p>
+          }
         }
 
         @if (formResult()) {

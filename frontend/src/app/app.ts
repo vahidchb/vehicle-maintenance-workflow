@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiService, ModuleInfo, PendingConfirmation, ReportJob, ReportSpec, StageInfo, VehicleHistory } from './api.service';
+import { ApiService, ModuleInfo, PendingConfirmation, PendingWorkOrderGrouping, ReportJob, ReportSpec, StageInfo, VehicleHistory } from './api.service';
 import { CarViewerComponent } from './car-viewer';
 import { FormsComponent } from './forms/forms';
 import { LoginComponent } from './login/login';
@@ -155,6 +155,8 @@ const FIELD_LABELS: Record<string, string> = {
   evaluation_id: 'ارزیابی',
   description: 'شرح',
   fault_id: 'خرابی',
+  fault_ids: 'خرابی‌ها',
+  work_orders: 'حکم کارها',
   request_id: 'درخواست',
   status: 'وضعیت',
   readiness: 'آمادگی ٪',
@@ -306,6 +308,16 @@ export class App {
   confirming = signal(false);
   // جلسه چتی که تاییدیه از آن آمده (چت اصلی یا سرچ مقاله)
   confirmationSessionId: string | null = null;
+
+  // --- مودال گروه‌بندی خرابی‌ها برای صدور حکم کار (راوند ۵۴) ---
+  pendingGrouping = signal<PendingWorkOrderGrouping | null>(null);
+  groupingSubmitting = signal(false);
+  groupingSessionId: string | null = null;
+  // گروه هر خرابی (۱..N)؛ پیش‌فرض همه گروه ۱ تا همه انتخاب شده باشند
+  groupingFaultGroup = signal<Record<string, number>>({});
+  // تعمیرگاه هر گروه (اختیاری)، به ترتیب شماره گروه
+  groupingShops = signal<string[]>(['']);
+  groupingError = signal('');
 
   // --- گاراژ: فقط صفحه فعلی تجهیزها از سرور (راوند ۲۴) ---
   // قبلاً loadGarage با forkJoin هر شش جدول را کامل می‌خواند؛ با ۵۰۰ هزار
@@ -471,6 +483,10 @@ export class App {
           this.confirmationSessionId = res.session_id;
           this.pendingConfirmation.set(res.pending_confirmation);
         }
+        // اگر صدور حکم کار خواسته شده باشد، مودال گروه‌بندی را باز کن
+        if (res.pending_work_order_grouping) {
+          this.openGrouping(res.pending_work_order_grouping, res.session_id);
+        }
         this.loading.set(false);
       },
       error: () => {
@@ -506,6 +522,10 @@ export class App {
         if (res.pending_confirmation) {
           this.confirmationSessionId = res.session_id;
           this.pendingConfirmation.set(res.pending_confirmation);
+        }
+        // اگر صدور حکم کار خواسته شده باشد، مودال گروه‌بندی را باز کن
+        if (res.pending_work_order_grouping) {
+          this.openGrouping(res.pending_work_order_grouping, res.session_id);
         }
         this.articleLoading.set(false);
       },
@@ -1065,6 +1085,94 @@ export class App {
     });
   }
 
+  // --- مودال گروه‌بندی خرابی‌ها (راوند ۵۴) ---
+  // باز کردن مودال: همه خرابی‌ها پیش‌فرض گروه ۱ (همه انتخاب‌شده) و
+  // تعمیرگاه گفته‌شده در چت، پیش‌فرض گروه اول.
+  openGrouping(grouping: PendingWorkOrderGrouping, sessionId: string) {
+    this.groupingSessionId = sessionId;
+    const faultGroup: Record<string, number> = {};
+    for (const fault of grouping.faults) faultGroup[fault.tracking] = 1;
+    this.groupingFaultGroup.set(faultGroup);
+    this.groupingShops.set([grouping.default_shop || '']);
+    this.groupingError.set('');
+    this.pendingGrouping.set(grouping);
+  }
+
+  // شماره گروه‌های موجود (۱..تعداد گروه‌ها) برای انتخاب هر خرابی
+  groupingGroupNumbers(): number[] {
+    return this.groupingShops().map((_, i) => i + 1);
+  }
+
+  addGroupingGroup() {
+    this.groupingShops.update((shops) => [...shops, '']);
+  }
+
+  setFaultGroup(faultTracking: string, group: number) {
+    this.groupingFaultGroup.update((map) => ({ ...map, [faultTracking]: group }));
+  }
+
+  setGroupingShop(group: number, shop: string) {
+    this.groupingShops.update((shops) =>
+      shops.map((s, i) => (i === group - 1 ? shop : s)));
+  }
+
+  // گروه‌های خالی صادر نمی‌شوند؛ همه خرابی‌ها باید گروه داشته باشند
+  // (پیش‌فرض گروه ۱ است، پس همیشه انتخاب شده‌اند).
+  groupingReady(): boolean {
+    const grouping = this.pendingGrouping();
+    if (!grouping || grouping.faults.length === 0) return false;
+    const map = this.groupingFaultGroup();
+    return grouping.faults.every((f) => (map[f.tracking] ?? 0) >= 1);
+  }
+
+  submitGrouping() {
+    const grouping = this.pendingGrouping();
+    if (!grouping || this.groupingSubmitting() || !this.groupingReady()) return;
+    const map = this.groupingFaultGroup();
+    const groups = this.groupingGroupNumbers()
+      .map((group) => ({
+        fault_ids: grouping.faults
+          .filter((f) => map[f.tracking] === group)
+          .map((f) => f.tracking),
+        shop: (this.groupingShops()[group - 1] || '').trim(),
+      }))
+      .filter((g) => g.fault_ids.length > 0);
+    this.groupingSubmitting.set(true);
+    this.groupingError.set('');
+    this.api.submitWorkOrderGrouping(grouping.request_id, groups, this.groupingSessionId).subscribe({
+      next: (res) => {
+        this.groupingSubmitting.set(false);
+        if (res.ok) {
+          // پیام نتیجه در چت می‌آید و ویزارد مرحله حکم کار را نشان می‌دهد
+          this.addGroupingResult(res.message);
+          this.pendingGrouping.set(null);
+          this.groupingSessionId = null;
+        } else {
+          this.groupingError.set(res.message);
+        }
+      },
+      error: () => {
+        this.groupingSubmitting.set(false);
+        this.groupingError.set('خطا: نتوانستم حکم کارها را صادر کنم؛ API پایتون را چک کن.');
+      },
+    });
+  }
+
+  cancelGrouping() {
+    if (this.groupingSubmitting()) return;
+    this.pendingGrouping.set(null);
+    this.groupingSessionId = null;
+  }
+
+  // نتیجه گروه‌بندی را به همان چتی اضافه کن که مودال از آن آمده بود
+  private addGroupingResult(text: string) {
+    if (this.groupingSessionId !== null && this.groupingSessionId === this.articleSessionId) {
+      this.articleMessages.update((list) => [...list, { role: 'bot', text, ts: nowIso() }]);
+    } else {
+      this.messages.update((list) => [...list, { role: 'bot', text, ts: nowIso() }]);
+    }
+  }
+
   // نتیجه تایید را به همان چتی اضافه کن که تاییدیه از آن آمده بود
   private addConfirmationResult(text: string) {
     if (this.confirmationSessionId !== null && this.confirmationSessionId === this.articleSessionId) {
@@ -1123,6 +1231,8 @@ export class App {
   // کلاس بج وضعیت، بر اساس مقدار فیلد status
   statusClass(value: unknown): string {
     if (value === 'تایید شده') return 'badge badge-ok';
+    if (value === 'در حال انجام') return 'badge badge-wait';
+    if (value === 'اتمام شده') return 'badge badge-ok';
     if (value === 'در انتظار تایید') return 'badge badge-wait';
     if (value === 'رد شده') return 'badge badge-bad';
     if (value === 'لغو شده') return 'badge badge-info';
@@ -1206,7 +1316,13 @@ export class App {
     if (!rec) return [];
     return Object.entries(rec).map(([key, value]) => ({
       label: FIELD_LABELS[key] ?? key,
-      value: String(value ?? ''),
+      // راوند ۵۴: حکم کارهای درخواست و خرابی‌های حکم کار لیست‌اند
+      value: Array.isArray(value)
+        ? value.map((item) =>
+            item !== null && typeof item === 'object'
+              ? `${(item as Record<string, unknown>)['tracking'] ?? ''} (${(item as Record<string, unknown>)['status'] ?? ''})`
+              : String(item)).join('، ')
+        : String(value ?? ''),
     }));
   }
 

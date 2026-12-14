@@ -28,6 +28,7 @@ from maintenance.workflow import (
     add_part_to_work_order_step, approve_request_step,
     assign_mechanic_to_garage_step, cancel_work_order_step,
     complete_work_order_step, confirm_repair_request_step,
+    create_grouped_work_orders_step,
     register_evaluation_step, register_equipment_step, register_fault_step,
     register_repair_request_step, register_work_order_step,
     reject_request_step, work_order_cost_step,
@@ -105,6 +106,9 @@ class ChatResponse(BaseModel):
     used_tool: bool
     # اگر در این دور درخواست تعمیراتی آماده شده باشد، پنجره تایید با این اطلاعات باز می‌شود
     pending_confirmation: dict | None = None
+    # اگر کاربر صدور حکم کار خواسته باشد، مودال گروه‌بندی خرابی‌ها با
+    # این اطلاعات باز می‌شود (راوند ۵۴)
+    pending_work_order_grouping: dict | None = None
     # اگر در این دور گزارش‌ساز اجرا شد، spec آن — فرانت‌اند از رویش
     # دکمه «دانلود PDF گزارش» را زیر پیام نشان می‌دهد
     report: dict | None = None
@@ -207,6 +211,7 @@ def chat(req: ChatRequest):
         max_tokens=config.MAX_TOKENS,
         used_tool=used_tool,
         pending_confirmation=result["pending_confirmation"],
+        pending_work_order_grouping=result.get("pending_work_order_grouping"),
         report=report,
     )
 
@@ -386,6 +391,53 @@ def confirm_repair_request(req: ConfirmRequest):
     return ConfirmResponse(
         ok=outcome["ok"],
         tracking=outcome["tracking"],
+        message=outcome["message"],
+    )
+
+
+class WorkOrderGroup(BaseModel):
+    fault_ids: list[str]
+    # تعمیرگاه هر گروه اختیاری است (نام آزاد؛ اگر بود وصل، اگر نبود ساخته می‌شود)
+    shop: str = ""
+    garage_id: str = ""
+
+
+class WorkOrderGroupingRequest(BaseModel):
+    request_id: str
+    groups: list[WorkOrderGroup]
+    date: str | None = None
+    # جلسه چتی که مودال از آن آمده؛ نتیجه به مکالمه‌اش اضافه می‌شود
+    session_id: str | None = None
+
+
+class WorkOrderGroupingResponse(BaseModel):
+    ok: bool
+    tracking: str | None = None
+    trackings: list[str] = []
+    message: str
+
+
+@app.post("/api/work-order-grouping", response_model=WorkOrderGroupingResponse)
+def work_order_grouping(req: WorkOrderGroupingRequest):
+    """انتخاب مودال گروه‌بندی را به حکم کارها تبدیل کن (راوند ۵۴).
+
+    به تعداد گروه‌ها حکم کار صادر می‌شود، هر حکم با خرابی‌های خودش؛
+    درخواست «در حال انجام» می‌شود تا اتمام همه حکم‌هایش.
+    """
+    request = store.get_request(req.request_id)
+    outcome = create_grouped_work_orders_step(
+        req.request_id, [g.model_dump() for g in req.groups], date=req.date)
+    if request is not None:
+        vehicle_context.refresh_vehicle_context(request["plate"])
+    if req.session_id:
+        session_memory.append_system_note(
+            req.session_id,
+            f"[نتیجه گروه‌بندی و صدور حکم کار] {outcome['message']}",
+        )
+    return WorkOrderGroupingResponse(
+        ok=outcome["ok"],
+        tracking=outcome["tracking"],
+        trackings=outcome.get("trackings") or [],
         message=outcome["message"],
     )
 
@@ -681,16 +733,32 @@ def forms_garage(req: GarageForm):
 
 @app.post("/api/forms/personnel", response_model=FormResult)
 def forms_personnel(req: PersonnelForm):
+    # قانون وحید (۲۰۲۶-۱۲-۱۴): ثبت پرسنل از هرجا کد ملی اجباری دارد
+    # و نام و نام خانوادگی کامل؛ تا دیتای تکراری ساخته نشود. همان
+    # کد ملی دوباره یعنی پرونده قبلی به‌روز می‌شود.
+    if not req.first_name.strip() or not req.last_name.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="نام و نام خانوادگی پرسنل را کامل وارد کن.")
+    national = store.normalize_national_id(req.national_id)
+    if national is None:
+        raise HTTPException(
+            status_code=400,
+            detail="کد ملی پرسنل اجباری است و باید ۱۰ رقم باشد.")
     record = store.add_personnel(
-        req.first_name, req.last_name, req.national_id, req.phone, req.unit,
+        req.first_name, req.last_name, national, req.phone, req.unit,
         req.role, req.specialty, req.hourly_rate, req.overtime_rate,
         req.start_date)
+    verb = "به‌روز شد" if record.get("_updated") else "ثبت شد"
     return FormResult(
         ok=True, tracking=record["code"],
-        message=(f"پرسنل ثبت شد. کد پرسنلی: {record['code']} | "
+        message=(f"پرسنل {verb}. کد پرسنلی: {record['code']} | "
                  f"{record['first_name']} {record['last_name']}"
-                 + (f" | تخصص: {req.specialty}" if req.specialty else "")
-                 + (f" | نرخ عادی: {req.hourly_rate:,.0f}" if req.hourly_rate else "")))
+                 + (f" | تخصص: {record['specialty']}" if record.get("specialty") else "")
+                 + (f" | نرخ عادی: {record['hourly_rate']:,.0f}"
+                    if record.get("hourly_rate") else "")
+                 + (f" | نرخ اضافه‌کاری: {record['overtime_rate']:,.0f}"
+                    if record.get("overtime_rate") else "")))
 
 
 @app.post("/api/forms/assign-mechanic-to-garage", response_model=FormResult)
