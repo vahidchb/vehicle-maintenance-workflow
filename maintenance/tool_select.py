@@ -477,6 +477,12 @@ def select_tools(messages: list[dict], active_plate: str | None = None,
             names.update(_STAGE_TOOLS["work_order"])
         elif prefix == "EV":
             names.update(_STAGE_TOOLS["fault"])
+    # حذف ردیف حکم کار بدون شماره رهگیری هم باید ابزار داشته باشد
+    # (وحید ۲۰۲۶-۱۲-۱۴: «ردیف تکراری رو حذف کن» ابزار نداشت).
+    if ("حذف" in hinted or "پاک" in hinted) and any(
+            word in hinted for word in ("ردیف", "دستمزد", "قطعه", "تعمیرکار")):
+        names.update(("remove_mechanic_from_work_order",
+                      "remove_part_from_work_order"))
     if ("قطعه" in hinted or "تعمیرکار" in hinted) and \
             any(verb in hinted for verb in _SETUP_VERBS):
         names.update(("add_part_to_work_order", "add_mechanic_to_work_order",

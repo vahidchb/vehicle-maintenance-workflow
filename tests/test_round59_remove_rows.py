@@ -60,6 +60,12 @@ class Round59RemoveRowsTest(unittest.TestCase):
         self.assertTrue(result["ok"], result["message"])
         self.assertEqual(store.list_work_order_parts(self.wo), [])
 
+    def test_delete_row_without_wo_code_brings_remove_tools(self):
+        for text in ("ردیف تکراری رو حذف کن", "تمام رکورد های تعمیرکار های این حکم کار رو حذف کن"):
+            names = tool_names(select_tools(
+                [{"role": "user", "content": text}], active_plate=None))
+            self.assertIn("remove_mechanic_from_work_order", names, text)
+
     def test_wo_code_brings_remove_tools(self):
         names = tool_names(select_tools(
             [{"role": "user", "content": "ردیف دستمزد را از WO-001 حذف کن"}],
