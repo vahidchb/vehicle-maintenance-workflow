@@ -864,6 +864,168 @@ def add_mechanic_to_work_order_step(work_order_id: str, personnel: str,
                        f"هزینه حکم کار تا اینجا: {cost['total']:,.0f} (قطعات {cost['parts_total']:,.0f} + دستمزد {cost['labor_total']:,.0f})"}
 
 
+# ارقام فارسی/عربی → لاتین، برای عددهایی که مدل/کاربر رشته‌ای می‌فرستد.
+_FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+
+
+def _parse_row_number(value, label: str) -> float:
+    """عدد ردیف حکم کار را بخوان؛ ارقام فارسی و جداکننده هزارگان قبول است."""
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"{label} باید عدد معتبر باشد.")
+    if isinstance(value, str):
+        text = (value.strip().translate(_FA_DIGITS)
+                .replace(",", "").replace("٬", "").replace("٫", ".")
+                .replace(" ", ""))
+        try:
+            return float(text)
+        except ValueError:
+            raise ValueError(f"{label} باید عدد معتبر باشد.") from None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{label} باید عدد معتبر باشد.") from None
+
+
+def _mechanic_rows(work_order_id: str, personnel: str) -> list[dict]:
+    """ردیف‌های دستمزد حکم کار که با کد پرسنلی یا نام جورند."""
+    mechanics = store.list_work_order_mechanics(work_order_id)
+    text = (personnel or "").strip()
+    if text.upper().startswith("PER-"):
+        return [m for m in mechanics
+                if m["personnel_code"].upper() == text.upper()]
+    return [m for m in mechanics
+            if text and text in f"{m.get('first_name') or ''} {m.get('last_name') or ''}"]
+
+
+def _part_rows(work_order_id: str, part: str) -> list[dict]:
+    """ردیف‌های قطعه حکم کار که با شناسه PART-<id> یا نام جورند."""
+    parts = store.list_work_order_parts(work_order_id)
+    text = (part or "").strip()
+    if text.upper().startswith("PART-") and text[5:].isdigit():
+        return [p for p in parts if p["id"] == int(text[5:])]
+    return [p for p in parts if text and p["part_name"] == text]
+
+
+def _open_work_order_or_error(work_order_id: str, row_label: str):
+    """حکم کار باز را برگردان؛ نبود/بسته/لغوشده یعنی (None, نتیجه خطا)."""
+    order = store.get_work_order(work_order_id)
+    if order is None:
+        return None, {"ok": False, "tracking": None,
+                      "message": f"حکم کاری با شماره {work_order_id} پیدا نشد."}
+    if order.get("status") in ("بسته شده", "لغو شده"):
+        return None, {"ok": False, "tracking": None,
+                      "message": f"حکم کار {order['tracking']} {order.get('status')} است؛ "
+                                 f"{row_label} ویرایش نمی‌شود."}
+    return order, None
+
+
+def _cost_line(work_order_id: str) -> str:
+    cost = store.work_order_cost(work_order_id)
+    return (f"هزینه حکم کار تا اینجا: {cost['total']:,.0f} "
+            f"(قطعات {cost['parts_total']:,.0f} + دستمزد {cost['labor_total']:,.0f})")
+
+
+def edit_mechanic_hours_step(work_order_id: str, personnel: str,
+                             normal_hours=None, overtime_hours=None) -> dict:
+    """ساعت‌های ردیف دستمزد را ویرایش کن (راوند ۶۴، وحید).
+
+    فقط ساعتی که گفته شده عوض می‌شود؛ نام تکراری بین ردیف‌های حکم
+    یعنی کد پرسنلی خواسته می‌شود (مثل حذف ردیف). هزینه ردیف از
+    نرخ‌های پرونده پرسنل دوباره حساب می‌شود.
+    """
+    order, error = _open_work_order_or_error(work_order_id, "ردیف دستمزدش")
+    if error is not None:
+        return error
+    if normal_hours is None and overtime_hours is None:
+        return {"ok": False, "tracking": None,
+                "message": "ساعت تازه را بگو: ساعت عادی، اضافه‌کاری، یا هر دو."}
+    try:
+        normal = (None if normal_hours is None
+                  else _parse_row_number(normal_hours, "ساعت عادی"))
+        overtime = (None if overtime_hours is None
+                    else _parse_row_number(overtime_hours, "ساعت اضافه‌کاری"))
+    except ValueError as exc:
+        return {"ok": False, "tracking": None, "message": str(exc)}
+    rows = _mechanic_rows(order["tracking"], personnel)
+    if not rows:
+        return {"ok": False, "tracking": None,
+                "message": f"«{personnel}» در تعمیرکاران حکم کار {order['tracking']} نیست."}
+    if len(rows) > 1:
+        listing = "، ".join(
+            f"{m['personnel_code']} (نرخ عادی {m.get('hourly_rate') or 0:,.0f}، "
+            f"نرخ اضافه‌کاری {m.get('overtime_rate') or 0:,.0f}، "
+            f"{m['hours_normal']:g} ساعت عادی + {m['hours_overtime']:g} ساعت اضافه‌کاری)"
+            for m in rows)
+        return {"ok": False, "tracking": None,
+                "message": f"چند ردیف با این نام در حکم هست: {listing}؛ "
+                           "کد پرسنلی ردیفی را که باید ویرایش شود بگو."}
+    row = rows[0]
+    try:
+        result = store.update_work_order_mechanic_hours(
+            order["tracking"], row["personnel_code"], normal, overtime)
+    except ValueError as exc:
+        return {"ok": False, "tracking": None, "message": str(exc)}
+    old, new = result["old"], result["new"]
+    row_cost = (new["hours_normal"] * (row.get("hourly_rate") or 0)
+                + new["hours_overtime"] * (row.get("overtime_rate") or 0))
+    return {"ok": True, "tracking": order["tracking"],
+            "message": f"ساعت‌های ردیف دستمزد ویرایش شد: "
+                       f"{row.get('first_name') or ''} {row.get('last_name') or ''} "
+                       f"({row['personnel_code']}) در حکم کار {order['tracking']} — "
+                       f"عادی {old['hours_normal']:g} ← {new['hours_normal']:g} ساعت، "
+                       f"اضافه‌کاری {old['hours_overtime']:g} ← {new['hours_overtime']:g} ساعت؛ "
+                       f"هزینه این ردیف: {row_cost:,.0f}.\n"
+                       f"{_cost_line(order['tracking'])}"}
+
+
+def edit_part_in_work_order_step(work_order_id: str, part: str,
+                                 quantity=None, unit_price=None,
+                                 name: str | None = None) -> dict:
+    """ردیف قطعه را ویرایش کن: تعداد/قیمت واحد/نام (راوند ۶۴).
+
+    فقط فیلد گفته‌شده عوض می‌شود؛ شناسه PART-<id> دقیقاً همان ردیف
+    است و نام تکراری یعنی شناسه ردیف خواسته می‌شود.
+    """
+    order, error = _open_work_order_or_error(work_order_id, "ردیف قطعه‌اش")
+    if error is not None:
+        return error
+    if quantity is None and unit_price is None and name is None:
+        return {"ok": False, "tracking": None,
+                "message": "مقدار تازه را بگو: تعداد، قیمت واحد، یا نام قطعه."}
+    try:
+        clean_quantity = (None if quantity is None
+                          else _parse_row_number(quantity, "تعداد قطعه"))
+        clean_price = (None if unit_price is None
+                       else _parse_row_number(unit_price, "قیمت واحد قطعه"))
+    except ValueError as exc:
+        return {"ok": False, "tracking": None, "message": str(exc)}
+    rows = _part_rows(order["tracking"], part)
+    if not rows:
+        return {"ok": False, "tracking": None,
+                "message": f"قطعه «{part}» در حکم کار {order['tracking']} نیست."}
+    if len(rows) > 1:
+        listing = "، ".join(
+            f"PART-{p['id']} ({p['quantity']:g} عدد × {p['unit_price']:,.0f})"
+            for p in rows)
+        return {"ok": False, "tracking": None,
+                "message": f"چند ردیف با این نام در حکم هست: {listing}؛ "
+                           "شناسه ردیفی را که باید ویرایش شود بگو."}
+    row = rows[0]
+    try:
+        result = store.update_work_order_part(
+            order["tracking"], row["id"], clean_quantity, clean_price, name)
+    except ValueError as exc:
+        return {"ok": False, "tracking": None, "message": str(exc)}
+    old, new = result["old"], result["new"]
+    return {"ok": True, "tracking": order["tracking"],
+            "message": f"ردیف قطعه ویرایش شد: PART-{new['id']} در حکم کار "
+                       f"{order['tracking']} — نام «{old['part_name']}» ← «{new['part_name']}»، "
+                       f"تعداد {old['quantity']:g} ← {new['quantity']:g}، "
+                       f"قیمت واحد {old['unit_price']:,.0f} ← {new['unit_price']:,.0f}؛ "
+                       f"هزینه این ردیف: {new['quantity'] * new['unit_price']:,.0f}.\n"
+                       f"{_cost_line(order['tracking'])}"}
+
+
 def remove_mechanic_from_work_order_step(work_order_id: str, personnel: str) -> dict:
     """ردیف دستمزد تعمیرکار را از حکم کار حذف کن (راوند ۵۹، وحید).
 
@@ -878,14 +1040,7 @@ def remove_mechanic_from_work_order_step(work_order_id: str, personnel: str) -> 
         return {"ok": False, "tracking": None,
                 "message": f"حکم کار {order['tracking']} {order.get('status')} است؛ "
                            "ردیف دستمزدش حذف نمی‌شود."}
-    mechanics = store.list_work_order_mechanics(order["tracking"])
-    text = (personnel or "").strip()
-    if text.upper().startswith("PER-"):
-        rows = [m for m in mechanics
-                if m["personnel_code"].upper() == text.upper()]
-    else:
-        rows = [m for m in mechanics
-                if text and text in f"{m.get('first_name') or ''} {m.get('last_name') or ''}"]
+    rows = _mechanic_rows(order["tracking"], personnel)
     if not rows:
         return {"ok": False, "tracking": None,
                 "message": f"«{personnel}» در تعمیرکاران حکم کار {order['tracking']} نیست."}

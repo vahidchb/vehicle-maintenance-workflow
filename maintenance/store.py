@@ -2365,6 +2365,98 @@ def remove_work_order_part(work_order_id: str, part_name: str) -> int:
         return cur.rowcount
 
 
+def update_work_order_mechanic_hours(work_order_id: str, personnel_code: str,
+                                     hours_normal: float | None = None,
+                                     hours_overtime: float | None = None) -> dict | None:
+    """ساعت‌های ردیف دستمزد را ویرایش کن (راوند ۶۴).
+
+    فقط فیلدی که داده شده عوض می‌شود (None یعنی دست نخورد؛ صفر صریح
+    یعنی صفر شود). ردیف قبلی و جدید برگردانده می‌شوند تا پیام
+    «قدیم ← جدید» ساخته شود؛ ردیف نبود None. حکم بسته/لغوشده و
+    ساعت منفی/نامتناهی ValueError می‌دهند، مثل ثبت تعمیرکار.
+    """
+    with db.lock:
+        clean_id = work_order_id.strip().upper()
+        clean_code = personnel_code.strip().upper()
+        for value in (hours_normal, hours_overtime):
+            if value is not None and (not math.isfinite(value) or value < 0):
+                raise ValueError("ساعت عادی و اضافه‌کاری باید عدد متناهی و نامنفی باشند.")
+        with db.connect() as conn:
+            order = conn.execute(
+                "SELECT status FROM work_orders WHERE tracking = ?",
+                (clean_id,)).fetchone()
+            if order is None:
+                raise ValueError("حکم کار موردنظر وجود ندارد.")
+            if order["status"] in ("بسته شده", "لغو شده"):
+                raise ValueError("ردیف دستمزد حکم کار بسته‌شده یا لغوشده ویرایش نمی‌شود.")
+            row = conn.execute(
+                "SELECT hours_normal, hours_overtime FROM work_order_mechanics"
+                " WHERE work_order_id = ? AND personnel_code = ?",
+                (clean_id, clean_code)).fetchone()
+            if row is None:
+                return None
+            old = dict(row)
+            new = {
+                "hours_normal": old["hours_normal"] if hours_normal is None else float(hours_normal),
+                "hours_overtime": old["hours_overtime"] if hours_overtime is None else float(hours_overtime),
+            }
+            conn.execute(
+                "UPDATE work_order_mechanics SET hours_normal = ?,"
+                " hours_overtime = ?"
+                " WHERE work_order_id = ? AND personnel_code = ?",
+                (new["hours_normal"], new["hours_overtime"], clean_id, clean_code))
+        return {"work_order_id": clean_id, "personnel_code": clean_code,
+                "old": old, "new": new}
+
+
+def update_work_order_part(work_order_id: str, part_id: int,
+                           quantity: float | None = None,
+                           unit_price: float | None = None,
+                           part_name: str | None = None) -> dict | None:
+    """ردیف قطعه را با شناسه‌اش ویرایش کن (راوند ۶۴).
+
+    فقط فیلد داده‌شده عوض می‌شود؛ ردیف قبلی و جدید برمی‌گردند،
+    ردیف نبود None. حکم بسته/لغوشده، تعداد نامثبت، قیمت منفی و
+    نام خالی ValueError می‌دهند، مثل ثبت قطعه.
+    """
+    with db.lock:
+        clean_id = work_order_id.strip().upper()
+        if quantity is not None and (not math.isfinite(quantity) or quantity <= 0):
+            raise ValueError("تعداد قطعه باید عدد متناهی و بزرگ‌تر از صفر باشد.")
+        if unit_price is not None and (not math.isfinite(unit_price) or unit_price < 0):
+            raise ValueError("قیمت واحد قطعه باید عدد متناهی و نامنفی باشد.")
+        clean_name = None if part_name is None else (part_name or "").strip()
+        if part_name is not None and not clean_name:
+            raise ValueError("نام قطعه نمی‌تواند خالی باشد.")
+        with db.connect() as conn:
+            order = conn.execute(
+                "SELECT status FROM work_orders WHERE tracking = ?",
+                (clean_id,)).fetchone()
+            if order is None:
+                raise ValueError("حکم کار موردنظر وجود ندارد.")
+            if order["status"] in ("بسته شده", "لغو شده"):
+                raise ValueError("ردیف قطعه حکم کار بسته‌شده یا لغوشده ویرایش نمی‌شود.")
+            row = conn.execute(
+                "SELECT id, part_name, quantity, unit_price FROM work_order_parts"
+                " WHERE work_order_id = ? AND id = ?",
+                (clean_id, int(part_id))).fetchone()
+            if row is None:
+                return None
+            old = dict(row)
+            new = {
+                "id": old["id"],
+                "part_name": old["part_name"] if clean_name is None else clean_name,
+                "quantity": old["quantity"] if quantity is None else float(quantity),
+                "unit_price": old["unit_price"] if unit_price is None else float(unit_price),
+            }
+            conn.execute(
+                "UPDATE work_order_parts SET part_name = ?, quantity = ?,"
+                " unit_price = ? WHERE work_order_id = ? AND id = ?",
+                (new["part_name"], new["quantity"], new["unit_price"],
+                 clean_id, old["id"]))
+        return {"work_order_id": clean_id, "old": old, "new": new}
+
+
 def list_work_order_parts(work_order_id: str) -> list[dict]:
     """قطعات یک حکم کار را برگردان."""
     with db.connect() as conn:

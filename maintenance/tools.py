@@ -292,6 +292,41 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "edit_mechanic_hours",
+            "description": "ساعت‌های ردیف دستمزد یک تعمیرکار در حکم کار را ویرایش کن؛ فقط ساعتی را بفرست که کاربر گفت (عادی یا اضافه‌کاری یا هر دو) و بقیه دست نمی‌خورد. برای تغییر ساعت، ردیف را حذف و دوباره اضافه نکن. اگر نام تکراری بود کد پرسنلی (PER-…) را بده.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "personnel": {"type": "string", "description": "کد پرسنلی (PER-001) یا نام تعمیرکار"},
+                    "normal_hours": {"type": "number", "minimum": 0, "description": "ساعت عادی تازه؛ فقط اگر کاربر گفت بفرست"},
+                    "overtime_hours": {"type": "number", "minimum": 0, "description": "ساعت اضافه‌کاری تازه؛ فقط اگر کاربر گفت بفرست"},
+                },
+                "required": ["work_order_id", "personnel"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_part_in_work_order",
+            "description": "ردیف یک قطعه در حکم کار را ویرایش کن: تعداد، قیمت واحد یا نام؛ فقط فیلدی را بفرست که کاربر گفت. برای تغییر تعداد/قیمت، ردیف را حذف و دوباره اضافه نکن. شناسه ردیف PART-<عدد> دقیقاً همان ردیف است؛ نام هم قبول است.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "work_order_id": {"type": "string", "description": "شماره رهگیری حکم کار، مثلا 'WO-001'"},
+                    "part": {"type": "string", "description": "شناسه ردیف (PART-3) یا نام قطعه"},
+                    "quantity": {"type": "number", "exclusiveMinimum": 0, "description": "تعداد تازه — بزرگ‌تر از صفر؛ فقط اگر کاربر گفت بفرست"},
+                    "unit_price": {"type": "number", "minimum": 0, "description": "قیمت واحد تازه؛ فقط اگر کاربر گفت بفرست"},
+                    "name": {"type": "string", "description": "نام تازه قطعه؛ فقط اگر کاربر گفت بفرست"},
+                },
+                "required": ["work_order_id", "part"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "complete_work_order",
             "description": "یک حکم کار را ببند. خرابی‌هایش «رفع شده» می‌شوند و یک ارزیابی سیستمی جدید با خرابی‌های باقی‌مانده ساخته می‌شود.",
             "parameters": {
@@ -989,6 +1024,20 @@ def remove_part_from_work_order(work_order_id: str, part_name: str) -> str:
         work_order_id, part_name)["message"]
 
 
+def edit_mechanic_hours(work_order_id: str, personnel: str,
+                        normal_hours=None, overtime_hours=None) -> str:
+    """ساعت‌های ردیف دستمزد را ویرایش کن؛ فقط فیلد داده‌شده عوض می‌شود."""
+    return workflow.edit_mechanic_hours_step(
+        work_order_id, personnel, normal_hours, overtime_hours)["message"]
+
+
+def edit_part_in_work_order(work_order_id: str, part: str, quantity=None,
+                            unit_price=None, name: str | None = None) -> str:
+    """ردیف قطعه را ویرایش کن؛ فقط فیلد داده‌شده عوض می‌شود."""
+    return workflow.edit_part_in_work_order_step(
+        work_order_id, part, quantity, unit_price, name)["message"]
+
+
 def complete_work_order(work_order_id: str, end_date: str | None = None) -> str:
     """حکم کار را ببند؛ ارزیابی سیستمی جدید ساخته می‌شود."""
     return workflow.complete_work_order_step(work_order_id, end_date)["message"]
@@ -1549,6 +1598,10 @@ def run_tool(name: str, arguments: str) -> str:
         return remove_mechanic_from_work_order(args.get("work_order_id", ""), args.get("personnel", ""))
     if name == "remove_part_from_work_order":
         return remove_part_from_work_order(args.get("work_order_id", ""), args.get("part_name", ""))
+    if name == "edit_mechanic_hours":
+        return edit_mechanic_hours(args.get("work_order_id", ""), args.get("personnel", ""), args.get("normal_hours"), args.get("overtime_hours"))
+    if name == "edit_part_in_work_order":
+        return edit_part_in_work_order(args.get("work_order_id", ""), args.get("part", ""), args.get("quantity"), args.get("unit_price"), args.get("name"))
     if name == "complete_work_order":
         return complete_work_order(args.get("work_order_id", ""), args.get("end_date"))
     if name == "register_unit":

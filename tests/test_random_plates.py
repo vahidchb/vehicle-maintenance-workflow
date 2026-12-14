@@ -167,7 +167,7 @@ class RandomPlatesTest(unittest.TestCase):
         _seed_mixed()
         self.assertIn("assign_random_official_plates",
                       tool_select.stage_tools("123"))
-        self.assertEqual(len(tools.TOOLS), 49)  # راوند ۶۱: حذف+ویرایش کنار هر ثبت
+        self.assertEqual(len(tools.TOOLS), 51)  # راوند ۶۴: ویرایش ردیف دستمزد/قطعه هم اضافه شد
 
     def test_06_update_dashless_stored_plate_really_changes(self):
         """پلاک بی‌خط ذخیره‌شده واقعاً خط‌دار می‌شود (نه گزارش دروغکی)."""

@@ -91,6 +91,7 @@ _STAGE_TOOLS = {
     "work_order": ["register_work_order", "register_garage",
                    "add_mechanic_to_work_order", "add_part_to_work_order",
                    "remove_mechanic_from_work_order", "remove_part_from_work_order",
+                   "edit_mechanic_hours", "edit_part_in_work_order",
                    "complete_work_order", "register_personnel",
                    "add_mechanic_to_garage", "cancel_work_order"],
 }
@@ -624,6 +625,17 @@ def select_tools(messages: list[dict], active_plate: str | None = None,
             word in hinted for word in ("ردیف", "دستمزد", "قطعه", "تعمیرکار")):
         names.update(("remove_mechanic_from_work_order",
                       "remove_part_from_work_order"))
+    # ویرایش ردیف حکم کار هم همین‌طور (راوند ۶۴؛ وحید ۲۰۲۶-۱۲-۱۴:
+    # «ردیف محسن نقلی رو ساعت اضافه کار تو حکم کار رو بزن 3 و ساعت
+    # عادی رو بزن 5» — نه شماره حکم داشت، نه فعل «ویرایش»؛ مدل گفت
+    # ابزارش در دسترس نیست). فعل ویرایش/بزن + ساعت/ردیف/قطعه/قیمت/
+    # تعداد، هر دو ابزار ویرایش ردیف را می‌آورد؛ شناسه PART-… هم.
+    if (any(verb in hinted for verb in _EDIT_VERBS + ("بزن",)) and any(
+            word in hinted for word in ("ساعت", "اضافهکار", "اضافه کار",
+                                        "دستمزد", "ردیف", "قطعه",
+                                        "قیمت", "تعداد"))) \
+            or "PART-" in user_text.upper():
+        names.update(("edit_mechanic_hours", "edit_part_in_work_order"))
     if ("قطعه" in hinted or "تعمیرکار" in hinted) and \
             any(verb in hinted for verb in _SETUP_VERBS):
         names.update(("add_part_to_work_order", "add_mechanic_to_work_order",
