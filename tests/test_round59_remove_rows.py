@@ -79,6 +79,11 @@ class Round59RemoveRowsTest(unittest.TestCase):
         self.assertIn(f"[PART-{parts[1]['id']}]", cost_message)
         self.assertIn(f"[{self.new['code']}]", cost_message)
 
+    def test_tracking_code_digits_are_not_plate_candidates(self):
+        from maintenance.tool_select import _plate_candidates, detect_plate
+        self.assertEqual(_plate_candidates("حکم کار WO-2083854 رو نشونم بده"), [])
+        self.assertIsNone(detect_plate("حکم کار WO-2083854 رو نشونم بده"))
+
     def test_wo_code_brings_remove_tools(self):
         names = tool_names(select_tools(
             [{"role": "user", "content": "ردیف دستمزد را از WO-001 حذف کن"}],

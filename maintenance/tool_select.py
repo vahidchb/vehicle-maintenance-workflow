@@ -148,6 +148,9 @@ def _plate_candidates(text: str) -> list[str]:
     کاندیداها بعد از یکدست‌سازی ارقام/حروف‌اند؛ شکل خامِ با فاصله هم
     نگه داشته می‌شود تا پلاکی که با فاصله ذخیره شده گم نشود.
     """
+    # شماره رهگیری پلاک نیست: رقم‌های WO-2083854 نباید کاندیدای پلاک
+    # شوند (وحید ۲۰۲۶-۱۲-۱۴: یک پیام ساده ۱۷۲ کوئری get_vehicle زد).
+    text = _TRACKING_RE.sub(" ", text or "")
     normalized = normalize_digits(text).replace("ي", "ی").replace("ك", "ک")
     found: set[str] = set()
     for pattern in (_OFFICIAL_CANDIDATE_RE, _DASHLESS_CANDIDATE_RE,

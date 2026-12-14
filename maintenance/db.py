@@ -315,6 +315,7 @@ CREATE INDEX IF NOT EXISTS idx_requests_fault ON repair_requests(fault_id);
 CREATE INDEX IF NOT EXISTS idx_requests_status ON repair_requests(status);
 CREATE INDEX IF NOT EXISTS idx_pending_equipment ON pending_confirmations(equipment_id);
 CREATE INDEX IF NOT EXISTS idx_orphans_plate ON legacy_plate_orphans(plate);
+CREATE INDEX IF NOT EXISTS idx_orphans_table_tracking ON legacy_plate_orphans(table_name, tracking);
 CREATE INDEX IF NOT EXISTS idx_work_orders_request ON work_orders(request_id);
 CREATE INDEX IF NOT EXISTS idx_work_orders_status ON work_orders(status);
 CREATE INDEX IF NOT EXISTS idx_work_orders_garage ON work_orders(garage_id);
