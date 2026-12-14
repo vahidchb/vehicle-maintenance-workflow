@@ -324,6 +324,9 @@ def _allowed_chain_steps(last_step: str | None,
         allowed = {_NEXT_STEP[last_step]}
         if last_step == "work_order":
             allowed.add("work_order")
+        if last_step == "fault":
+            # چند خرابی برای یک ارزیابی، حتی در چند دور جدا، یک قدم است.
+            allowed.add("fault")
         return allowed
     allowed = {"equipment"}
     if active_plate:
@@ -333,12 +336,16 @@ def _allowed_chain_steps(last_step: str | None,
             if store.evaluations_for_plate(active_plate):
                 allowed.add("fault")
         elif stage_key == "fault":
-            allowed.add("repair_request")
+            # خرابی بیشتر روی همان ارزیابی هم مجاز است (راوند ۴۹).
+            allowed.update({"fault", "repair_request"})
         elif stage_key == "repair_request":
             allowed.add("repair_request")
         elif stage_key == "approval":
             allowed.update({"work_order", "repair_request"})
         elif stage_key == "work_order":
+            allowed.add("work_order")
+        # حکم کار باز چرخه قبلی هم قابل بستن/لغو می‌ماند.
+        if workflow.has_open_work_order(active_plate):
             allowed.add("work_order")
     return allowed
 
@@ -522,7 +529,12 @@ def chat_one_turn(messages: list[dict], active_plate: str | None = None) -> dict
             all_calls.append((call, result, call.id in blocked))
             messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
             if call.id not in blocked:
-                found = tool_select.plate_from_tool_call(name, call.function.arguments, result)
+                # نتیجه جستجو فقط وقتی پلاک فعال نداریم موضوع را تعیین
+                # می‌کند؛ وگرنه عددهای داخل نتیجه (پژو 405، FB-404)
+                # پلاک خودروی بی‌ربط را می‌دزدند (راوند ۴۹).
+                found = tool_select.plate_from_tool_call(
+                    name, call.function.arguments, result,
+                    allow_result_scan=active_plate is None)
                 if found is not None:
                     active_plate = found
 

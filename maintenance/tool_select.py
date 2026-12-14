@@ -81,7 +81,9 @@ SETUP_TOOLS = [
 # تا رد درخواست ممکن شود.
 _STAGE_TOOLS = {
     "equipment": [],  # خودرو هنوز ثبت نشده؛ register_equipment در core هست
-    "fault": ["register_repair_request"],
+    # مرحله fault: خرابی بیشتر روی همان ارزیابی هم مجاز است، نه فقط
+    # درخواست تعمیراتی (راوند ۴۹؛ قبلاً خرابی دوم ثبت نمی‌شد).
+    "fault": ["register_fault", "register_repair_request"],
     "repair_request": ["approve_request", "reject_request"],
     "approval": ["register_work_order", "register_garage", "reject_request"],
     "work_order": ["add_mechanic_to_work_order", "add_part_to_work_order",
@@ -309,7 +311,8 @@ def detect_plate(text: str, plates: list[str] | None = None) -> str | None:
     return None
 
 
-def plate_from_tool_call(name: str, arguments: str, result: str = "") -> str | None:
+def plate_from_tool_call(name: str, arguments: str, result: str = "",
+                         allow_result_scan: bool = True) -> str | None:
     """پلاک خودروی یک فراخوانی ابزار را پیدا کن؛ اگر نبود None.
 
     ترتیب جستجو:
@@ -318,6 +321,13 @@ def plate_from_tool_call(name: str, arguments: str, result: str = "") -> str | N
     3. پلاک در متن query یا نتیجه ابزار (مثلا جستجو با نام خودرو،
        که پلاک در جوابش می‌آید) — با detect_plate ایندکس‌دار؛ قبلاً
        برای همین قدم همه پلاک‌ها خوانده می‌شدند (راوند ۲۹).
+
+    قدم ۳ فقط وقتی مجاز است که هنوز پلاک فعالی نداریم
+    (allow_result_scan)؛ وگرنه عددهای داخل نتیجه یک جستجو (مثلا
+    «پژو 405» و کدهای FB-404 در خروجی بانک خرابی) پلاک یک خودروی
+    بی‌ربط را پیدا می‌کنند و موضوع بحث را می‌دزدند — باگ راوند ۴۹:
+    بعد از جستجوی بانک خرابی، پلاک فعال عوض شد و register_fault
+    برای ارزیابی تازه رد شد.
     """
     try:
         args = json.loads(arguments or "{}")
@@ -342,6 +352,8 @@ def plate_from_tool_call(name: str, arguments: str, result: str = "") -> str | N
         if request is not None:
             return request["plate"]
 
+    if not allow_result_scan:
+        return None
     query = args.get("query") or ""
     found = detect_plate(query)
     if found is not None:
@@ -366,6 +378,12 @@ def stage_tools(plate: str) -> list[str]:
         tools = _evaluation_stage_tools(plate)
     else:
         tools = list(_STAGE_TOOLS.get(stage_key, []))
+    # حکم کار باز چرخه قبلی نباید قفل شود: اگر ارزیابی تازه چرخه
+    # تازه‌ای شروع کرده، بستن/لغو حکم کار قبلی هم در دسترس می‌ماند.
+    if stage_key != "work_order" and workflow.has_open_work_order(plate):
+        for extra in _STAGE_TOOLS["work_order"]:
+            if extra not in tools:
+                tools.append(extra)
     if store.get_vehicle(plate) is not None:
         for extra in ("set_equipment_unit", "update_equipment_plate",
                       "assign_random_official_plates"):

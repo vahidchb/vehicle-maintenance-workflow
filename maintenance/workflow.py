@@ -86,8 +86,12 @@ def current_stage(plate: str) -> dict:
         return {"stage_key": "fault", "stage_name": "ثبت خرابی",
                 "next_step": f"برای خرابی‌های {ids} یک درخواست تعمیراتی ثبت کن."}
 
+    # فقط درخواست‌های همین ارزیابی (چرخه فعلی) مرحله را تعیین می‌کنند؛
+    # ارزیابی تازه‌تر از آخرین درخواست یعنی چرخه تازه شروع شده و
+    # درخواست/حکم کار چرخه قبلی نباید ثبت خرابی را قفل کند (راوند ۴۹).
     plate_requests = [r for r in store.requests_for_plate(plate)
-                      if r.get("status") != "رد شده"]
+                      if r.get("status") != "رد شده"
+                      and r.get("evaluation_id") == latest_evaluation["tracking"]]
     if plate_requests:
         latest_request = plate_requests[-1]
         if latest_request["status"] != "تایید شده":
@@ -110,6 +114,19 @@ def current_stage(plate: str) -> dict:
     return {"stage_key": "evaluation", "stage_name": "ثبت ارزیابی",
             "next_step": "ارزیابی ثبت شده. اگر خرابی هست، ثبت خرابی کن؛ "
                          "وگرنه روال همین‌جا کامل است."}
+
+
+def has_open_work_order(plate: str) -> bool:
+    """آیا این پلاک حکم کار باز (نه بسته، نه لغوشده) دارد؟
+
+    برای اینکه با شروع چرخه تازه (ارزیابی جدید) بستن حکم کار قبلی
+    از دسترس خارج نشود؛ ابزارهای حکم کار کنار ابزار مرحله می‌آیند.
+    """
+    for request in store.requests_for_plate(plate.strip()):
+        for order in store.work_orders_for_request(request["tracking"]):
+            if order.get("status") not in ("بسته شده", "لغو شده"):
+                return True
+    return False
 
 
 def register_equipment_step(plate: str, name: str, kind: str = "",

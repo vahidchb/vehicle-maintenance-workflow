@@ -2070,11 +2070,13 @@ def find_fault_bank_entry(vehicle_name: str, subsystem: str, title: str) -> dict
 
 
 def search_fault_bank(query: str, vehicle_name: str = "",
-                      subsystem: str = "") -> list[dict]:
+                      subsystem: str = "", limit: int = 10) -> list[dict]:
     """در بانک خرابی جستجو کن: تطابق زیررشته روی عنوان/توضیح.
 
     اول ردیف‌های همان خودرو (و اگر داده شد، همان زیرمجموعه) برمی‌گردند؛
-    بعد بقیه. تطبیق بعد از نرمال‌سازی نام انجام می‌شود.
+    بعد بقیه. تطبیق بعد از نرمال‌سازی نام انجام می‌شود. خروجی سقف
+    دارد (پیش‌فرض ۱۰) تا کل بانک توی چت و کانتکست مدل نریزد
+    (راوند ۴۹: کوئری خالی ۴۰۴ ردیف برگردانده بود).
     """
     needle = _normalize_name(query)
     rows = list_fault_bank()
@@ -2090,7 +2092,7 @@ def search_fault_bank(query: str, vehicle_name: str = "",
             score += 1
         scored.append((score, row))
     scored.sort(key=lambda item: (-item[0], item[1]["tracking"]))
-    return [row for _, row in scored]
+    return [row for _, row in scored[:limit]]
 
 
 def get_fault_bank_entry(tracking: str) -> dict | None:

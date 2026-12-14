@@ -602,6 +602,12 @@ def register_fault(evaluation_id: str, description: str, subsystem: str = "",
 
 def search_fault_bank(query: str = "", vehicle_name: str = "", subsystem: str = "") -> str:
     """در بانک خرابی جستجو کن و لیستش را نشان بده."""
+    if not (query or "").strip() and not (vehicle_name or "").strip() \
+            and not (subsystem or "").strip():
+        total = len(store.list_fault_bank())
+        return (f"بانک خرابی {total} مورد دارد؛ برای جستجو کلمه کلیدی "
+                "خرابی یا نام خودرو یا زیرمجموعه را بگو تا بهترین "
+                "گزینه‌ها را نشان بدهم.")
     found = store.search_fault_bank(query, vehicle_name, subsystem)
     if not found:
         return "در بانک خرابی چیزی پیدا نشد."
