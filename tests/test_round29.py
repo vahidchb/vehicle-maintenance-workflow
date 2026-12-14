@@ -116,8 +116,10 @@ class DetectPlateTest(unittest.TestCase):
         """اگر چند پلاک در پیام باشد، بلندترین برنده است."""
         self.assertEqual(
             tool_select.detect_plate("پلاک 12ب345-11 است"), "12ب345-11")
-        # «123» زیررشته «1234» است و پیدا می‌شود (مثل قبل).
-        self.assertEqual(tool_select.detect_plate("پلاک 1234 است"), "123")
+        # راوند ۶۵: زیررشته دیگر پلاک نیست — «1234» توکن کامل است و
+        # پلاک «123» از دلش درنمی‌آید (همین زیررشته‌سازی «250 هزار»
+        # را پلاک «50» می‌کرد و موضوع بحث را می‌دزدید).
+        self.assertIsNone(tool_select.detect_plate("پلاک 1234 است"))
 
     def test_space_separated_plate(self):
         """پلاک با فاصله بین بخش‌ها هم پیدا می‌شود."""

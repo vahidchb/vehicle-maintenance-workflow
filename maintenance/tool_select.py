@@ -125,29 +125,43 @@ def normalize_digits(text: str) -> str:
 # بین بخش‌های پلاک را هم می‌خورند («12 ب 345 - 11»).
 _PLATE_LETTER = r"[\u0600-\u06FF]"
 _OFFICIAL_CANDIDATE_RE = re.compile(
-    r"\d{2,3}\s*" + _PLATE_LETTER + r"{1,4}\s*\d{3}\s*-\s*\d{2}")
+    r"(?<!\d)\d{2,3}\s*" + _PLATE_LETTER + r"{1,4}\s*\d{3}\s*-\s*\d{2}(?!\d)")
 _DASHLESS_CANDIDATE_RE = re.compile(
-    r"\d{2,3}\s*" + _PLATE_LETTER + r"{1,4}\s*\d{3}\s*\d{2}")
+    r"(?<!\d)\d{2,3}\s*" + _PLATE_LETTER + r"{1,4}\s*\d{3}\s*\d{2}(?!\d)")
 # شکل «ایران XX» (راوند ۴۶): «11ب123 - ایران 15» — عدد بعد از «ایران»
 # کد استان است؛ خط‌تیره قبل از «ایران» هم ممکن است بیاید یا نیاید.
 _IRAN_CANDIDATE_RE = re.compile(
-    r"\d{2,3}\s*" + _PLATE_LETTER + r"{1,4}\s*\d{3}\s*-?\s*ایران\s*\d{2}")
-_DIGIT_RUN_RE = re.compile(r"\d+")
-
-# سقف کاندیدا: توکن‌های بیمارگونه (مثلاً یک رشته خیلی طولانی با رقم)
-# نباید هزاران lookup بسازند؛ بلندترین‌ها اول چک می‌شوند.
+    r"(?<!\d)\d{2,3}\s*" + _PLATE_LETTER + r"{1,4}\s*\d{3}\s*-?\s*ایران\s*\d{2}(?!\d)")
+# سقف کاندیدا: توکن‌های بیمارگونه نباید هزاران lookup بسازند.
 _MAX_CANDIDATES = 300
-_MAX_TOKEN_SUBSTRINGS = 40
+
+# واحدهای مبلغ/تعداد/اندازه (راوند ۶۵): عدد کنار این‌ها مبلغ یا تعداد
+# است، نه پلاک — «250 هزار»، «1 عدد»، «4 لیتری»، «مبلغ 250».
+_AMOUNT_UNITS = {
+    "مبلغ", "هزار", "میلیون", "میلیارد", "تومان", "تومن", "ریال",
+    "عدد", "لیتر", "لیتری", "ساعت", "کیلو", "گرم", "متر", "درصد",
+    "دانه", "تا", "جفت", "دست", "بسته", "کارتن", "قلم", "مورد",
+    "نفر", "روز", "ماه", "سال", "کیلومتر", "قیمت", "هزینه", "جمع",
+    "تعداد", "وزن", "٪", "%",
+}
+_TOKEN_SPLIT_RE = re.compile(r"[^\s،,;:()«»؟?!\"']+")
+
+
+def _clean_token(token: str) -> str:
+    """توکن را برای مقایسه با واحدها یکدست کن (نیم‌فاصله و نقطه پایانی)."""
+    return token.replace("\u200c", "").strip(".-")
 
 
 def _plate_candidates(text: str) -> list[str]:
     """تکه‌های پلاک‌مانند پیام را برگردان — بلندترین اول.
 
-    - شکل رسمی و بی‌خط (با فاصله‌های احتمالی بین بخش‌ها).
-    - همه زیررشته‌های دنباله‌های رقم (پلاک‌های فقط‌عددی مثل «123»).
-    - توکن‌های دارای رقم و زیررشته‌هایشان (شکل‌های غیررسمی مثل «1الف23»).
-    کاندیداها بعد از یکدست‌سازی ارقام/حروف‌اند؛ شکل خامِ با فاصله هم
-    نگه داشته می‌شود تا پلاکی که با فاصله ذخیره شده گم نشود.
+    - شکل رسمی و بی‌خط و «ایران XX» (با فاصله‌های احتمالی بین بخش‌ها).
+    - توکن کاملِ دارای رقم (پلاک فقط‌عددی «123»، شکل غیررسمی «1الف23»).
+    راوند ۶۵: زیررشته ساخته نمی‌شود. قبلاً همه زیررشته‌های هر دنباله
+    رقم کاندیدا بودند و «250 هزار تومن» کاندیدای «50» می‌ساخت؛ پلاک
+    ۵۰ در دیتابیس وحید هست، پس وسط ثبت قطعه موضوع به سمند پلاک ۵۰
+    پرید و ثبت قطعه رد شد. حالا عدد فقط به‌صورت توکن کامل کاندیداست
+    و عدد کنار واحد مبلغ/تعداد (هزار/عدد/لیتری/…) اصلاً کاندیدا نیست.
     """
     # شماره رهگیری پلاک نیست: رقم‌های WO-2083854 نباید کاندیدای پلاک
     # شوند (وحید ۲۰۲۶-۱۲-۱۴: یک پیام ساده ۱۷۲ کوئری get_vehicle زد).
@@ -159,23 +173,34 @@ def _plate_candidates(text: str) -> list[str]:
         for match in pattern.finditer(normalized):
             found.add(match.group(0))
             found.add("".join(match.group(0).split()))
-    for run in _DIGIT_RUN_RE.finditer(normalized):
-        digits = run.group(0)
-        for i in range(len(digits)):
-            for j in range(i + 2, len(digits) + 1):
-                found.add(digits[i:j])
-    for token in normalized.split():
-        token = token.strip("،.,:;()\"'«»؟!-")
+    tokens = _TOKEN_SPLIT_RE.findall(normalized)
+    for index, token in enumerate(tokens):
+        token = token.strip(".-")
         if not token or not any(ch.isdigit() for ch in token):
             continue
-        found.add(token)
-        if len(token) <= _MAX_TOKEN_SUBSTRINGS:
-            for i in range(len(token)):
-                if not token[i].isdigit():
-                    continue
-                for j in range(len(token), i + 1, -1):
-                    if token[j - 1].isdigit():
-                        found.add(token[i:j])
+        # «پلاک123» چسبیده: بخش بعد از «پلاک» کاندیداست.
+        if token.startswith("پلاک") and len(token) > len("پلاک"):
+            found.add(token[len("پلاک"):].strip(".-"))
+            continue
+        if token.isdigit():
+            # پلاک فقط‌عددی: توکن کامل و دست‌کم دو رقم؛ کنار واحد
+            # مبلغ/تعداد یعنی مبلغ است، نه پلاک.
+            if len(token) < 2:
+                continue
+            neighbours = {
+                _clean_token(tokens[index - 1]) if index > 0 else "",
+                _clean_token(tokens[index + 1])
+                if index + 1 < len(tokens) else "",
+            }
+            if neighbours & _AMOUNT_UNITS:
+                continue
+            found.add(token)
+        elif re.fullmatch(r"[\d.,]+", token):
+            # عدد اعشاری/هزارگان («250,000») مبلغ است، کاندیدا نیست.
+            continue
+        else:
+            # توکن کامل رقم‌دار (شکل غیررسمی پلاک)؛ زیررشته‌اش نه.
+            found.add(token)
     candidates = sorted(found, key=lambda c: (-len(c), c))
     return candidates[:_MAX_CANDIDATES]
 
@@ -231,6 +256,14 @@ def _latest_user_text(messages: list[dict]) -> str:
     return ""
 
 
+def _explicit_numeric_plate(text: str, plate: str) -> bool:
+    """عددِ پلاک در پیام صریح گفته شده؟ («پلاک 50» یا پیام فقط‌عدد)"""
+    normalized = normalize_digits(text or "").replace("ي", "ی")
+    if normalized.strip(" .،:؛؟!") == plate:
+        return True
+    return "پلاک" in normalized
+
+
 def resolve_plate(messages: list[dict], active_plate: str | None = None,
                   cache: dict | None = None) -> str | None:
     """پلاکِ این دور را حل کن — چسبندگی پلاک (راوند ۴۸).
@@ -255,9 +288,19 @@ def resolve_plate(messages: list[dict], active_plate: str | None = None,
         if found is not None:
             return found
     # 2. پلاک در پیام آخر کاربر — موضوع عوض می‌شود.
-    plate = detect_plate(_latest_user_text(messages), cache=cache)
+    latest = _latest_user_text(messages)
+    plate = detect_plate(latest, cache=cache)
     if plate is not None:
-        return plate
+        # نگهبان چسبندگی (راوند ۶۵): پلاک فقط‌عددیِ ضعیف — عددی وسط
+        # جمله، بدون کلمه «پلاک» و بدون شماره رهگیری — موضوع فعال را
+        # نمی‌دزدد («چرا کانتکس خودرو زود حذف میشود؟» وحید). تعویض
+        # صریح می‌ماند: «پلاک 50» یا پیامِ فقط‌عدد، یا پلاک رسمی.
+        session_plate = (active_plate or "").strip()
+        if (session_plate and plate != session_plate and plate.isdigit()
+                and not _explicit_numeric_plate(latest, plate)):
+            pass  # به پلاک فعال سشن می‌افتیم (قدم ۳)
+        else:
+            return plate
     # 3. پلاک فعال سشن.
     session_plate = (active_plate or "").strip()
     if session_plate:
