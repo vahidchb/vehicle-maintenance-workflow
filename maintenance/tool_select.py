@@ -170,6 +170,115 @@ def _plate_candidates(text: str) -> list[str]:
     return candidates[:_MAX_CANDIDATES]
 
 
+def _plate_from_tracking(code: str) -> str | None:
+    """پلاکِ یک شماره رهگیری را از دیتابیس بگیر؛ اگر نبود None.
+
+    EQ → تجهیز، EV → ارزیابی، FLT → خرابی، REQ → درخواست،
+    WO → حکم کار (از راه درخواستش). FB/GRG/PER پلاک ندارند.
+    فقط پلاکِ ثبت‌شده برگردانده می‌شود (شکل کانونی ذخیره‌شده).
+    """
+    code = (code or "").strip().upper()
+    prefix = code.split("-", 1)[0]
+    record = None
+    if prefix == "EQ":
+        record = store.get_record("equipment", code)
+    elif prefix == "EV":
+        record = store.get_evaluation(code)
+    elif prefix == "FLT":
+        record = store.get_fault(code)
+    elif prefix == "REQ":
+        record = store.get_request(code)
+    elif prefix == "WO":
+        order = store.get_work_order(code)
+        if order is not None:
+            record = store.get_request(order.get("request_id") or "")
+    else:
+        return None
+    if record is None:
+        return None
+    plate = (record.get("plate") or "").strip()
+    if not plate:
+        return None
+    vehicle = store.get_vehicle(plate)
+    return vehicle["plate"] if vehicle is not None else None
+
+
+def _latest_user_text(messages: list[dict]) -> str:
+    """متن آخرین پیام کاربر؛ اگر نبود رشته خالی."""
+    for message in reversed(messages or []):
+        if message.get("role") == "user":
+            return message.get("content") or ""
+    return ""
+
+
+def resolve_plate(messages: list[dict], active_plate: str | None = None) -> str | None:
+    """پلاکِ این دور را حل کن — چسبندگی پلاک (راوند ۴۸).
+
+    وقتی بحث درباره یک پلاک است، موضوع همان پلاک می‌ماند حتی اگر در
+    پیام‌های بعدی پلاک گفته نشود؛ اگر در پیام آخر پلاک دیگری آمد، همان
+    پلاک تازه ملاک است. ترتیب حل:
+    1. پلاک در پیام آخر کاربر (تعویض موضوع).
+    2. پلاک فعال سشن.
+    3. شماره رهگیری (EQ/EV/FLT/REQ/WO) در پیام آخر یا پیام‌های قبلی —
+       پلاکش از دیتابیس گرفته می‌شود.
+    4. آخرین پلاکِ گفته‌شده در تاریخچه مکالمه.
+    فقط پلاکِ ثبت‌شده برگردانده می‌شود. پیام system اسکن نمی‌شود:
+    مثال‌های «EV-001» داخل پرامپت رهگیری واقعی نیستند.
+    """
+    messages = list(messages or [])
+    # 1. پلاک در پیام آخر کاربر — برنده است، موضوع عوض می‌شود.
+    plate = detect_plate(_latest_user_text(messages))
+    if plate is not None:
+        return plate
+    # 2. پلاک فعال سشن.
+    session_plate = (active_plate or "").strip()
+    if session_plate:
+        vehicle = store.get_vehicle(session_plate)
+        if vehicle is not None:
+            return vehicle["plate"]
+    # 3. شماره رهگیری در پیام آخر، بعد در پیام‌های قبلی (غیر از system).
+    # آرگومان‌های tool-call هم اسکن می‌شوند: پیام assistantای که ابزار
+    # را صدا زده، شماره ارزیابی/درخواست را در آرگومان دارد.
+    for message in reversed(messages):
+        if message.get("role") == "system":
+            continue
+        texts = [message.get("content") or ""]
+        for call in message.get("tool_calls") or []:
+            fn = (call or {}).get("function") or {}
+            texts.append(fn.get("arguments") or "")
+        for text in texts:
+            for match in _TRACKING_RE.finditer(text or ""):
+                found = _plate_from_tracking(match.group(0))
+                if found is not None:
+                    return found
+    # 4. آخرین پلاکِ گفته‌شده در تاریخچه (غیر از system).
+    for message in reversed(messages):
+        if message.get("role") == "system":
+            continue
+        content = message.get("content") or ""
+        if content:
+            found = detect_plate(content)
+            if found is not None:
+                return found
+    return None
+
+
+def resolve_plate_from_memory(memory: dict, user_text: str) -> str | None:
+    """حل پلاک از روی حافظه سشن + پیام جدید (برای api.py و run_chat).
+
+    ترکیب پیام‌ها همان ترکیب build_context است (خلاصه + پیام‌های آخر
+    + پیام جدید)؛ پرامپت سیستمی در آن نیست، پس resolve_plate آن را
+    اسکن نمی‌کند.
+    """
+    memory = memory or {}
+    history: list[dict] = []
+    if memory.get("summary"):
+        history.append({"role": "user", "content": memory["summary"]})
+    history.extend(memory.get("recent") or [])
+    history.append({"role": "user", "content": user_text})
+    return resolve_plate(history, memory.get("active_plate"))
+
+
 def detect_plate(text: str, plates: list[str] | None = None) -> str | None:
     """اگر پلاک ثبت‌شده‌ای در متن باشد، همان را برگردان؛ وگرنه None.
 
@@ -329,8 +438,8 @@ def select_tools(messages: list[dict], active_plate: str | None = None,
     if has_domain and any(verb in hinted for verb in _SETUP_VERBS):
         names.update(SETUP_TOOLS)
 
-    plate = detect_plate(user_text) or (active_plate or "").strip() or None
-    if plate is not None and store.get_vehicle(plate) is not None:
+    plate = resolve_plate(messages, active_plate)
+    if plate is not None:
         names.update(stage_tools(plate))
 
     # ترتیب نهایی همان ترتیب TOOLS است تا خروجی پایدار باشد.
