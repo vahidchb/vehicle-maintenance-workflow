@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, timeout } from 'rxjs';
 
 // وضعیت یک جاب گزارش پس‌زمینه (راوند ۳۶: PDF؛ راوند ۳۷: CSV؛ راوند ۴۲: Excel) — جواب
 // GET /api/reports/jobs/<id>
@@ -292,7 +292,7 @@ export class ApiService {
   getRecords(moduleKey: string, page = 1, pageSize = 10, q?: string): Observable<RecordsResponse> {
     let params = new HttpParams().set('page', page).set('page_size', pageSize);
     if (q) params = params.set('q', q);
-    return this.http.get<RecordsResponse>(`${this.base}/records/${moduleKey}`, { params });
+    return this.http.get<RecordsResponse>(`${this.base}/records/${moduleKey}`, { params }).pipe(timeout(20000));
   }
 
   // تاریخچه کامل یک پلاک، برای مودال گاراژ

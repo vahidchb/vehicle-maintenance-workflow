@@ -335,6 +335,8 @@ CREATE INDEX IF NOT EXISTS idx_wo_faults_fault ON work_order_faults(fault_id);
 CREATE INDEX IF NOT EXISTS idx_wo_mechanics_wo ON work_order_mechanics(work_order_id);
 CREATE INDEX IF NOT EXISTS idx_wo_parts_wo ON work_order_parts(work_order_id);
 CREATE INDEX IF NOT EXISTS idx_equipment_unit ON equipment(unit_code);
+CREATE INDEX IF NOT EXISTS idx_equipment_official ON equipment((plate GLOB '[0-9]*[0-9][0-9][0-9]-[0-9][0-9]'));
+CREATE INDEX IF NOT EXISTS idx_evaluations_latest ON evaluations(equipment_id, readiness, status);
 """
 
 # جدول‌هایی که ستون extra_data دارند (برای migrate).

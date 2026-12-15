@@ -886,33 +886,49 @@ def _stage_map_for_plates(conn, plates: list[str]) -> dict[str, str]:
     return out
 
 
+_OFFICIAL_PLATE_GLOB = "[0-9]*[0-9][0-9][0-9]-[0-9][0-9]"
+
+
 def _list_vehicles_page(page: int, page_size: int, q: str | None):
     """یک صفحه تجهیز + تعداد کل — با جوین یگان، آمادگی/وضعیت و مرحله.
 
-    آمادگی و وضعیت از آخرین ارزیابی همان پلاک می‌آیند (دو ساب‌کوئری
-    همبسته با ایندکس پلاک — فقط برای ردیف‌های همین صفحه حساب می‌شوند،
-    نه برای کل جدول). مرحله هم با _stage_map_for_plates دسته‌ای است.
+    راوند ۶۹ (وحید ۲۰۲۶-۱۲-۱۵): پلاک بدفرم حذف منطقی است — در لیست
+    گاراژ/گرید نشان داده نمی‌شود و در تعداد کل هم نیست؛ رکورد در
+    دیتابیس می‌ماند و با جستجوی دقیق همان پلاک پیدا می‌شود. قبلاً
+    بدفرم‌ها آخر لیست می‌آمدند و مرتب‌سازی GLOB روی ۵۰۰ هزار ردیف
+    هر صفحه را اسکن+سورت می‌کرد (گاراژ لود نمی‌شد). حالا فیلتر
+    رسمی با ایندکس عبارتی idx_equipment_official و ترتیب فقط rowid.
+    آمادگی/وضعیت از آخرین ارزیابی با یک جوین می‌آید (نه دو
+    ساب‌کوئری همبسته)؛ مرحله/شمارش باز دسته‌ای و ارزان‌اند.
     """
     where, params = _equipment_search_where(q)
+    official = f"e.plate GLOB '{_OFFICIAL_PLATE_GLOB}'"
+    if where:
+        # جستجوی دقیق پلاک بدفرم پیدایش می‌کند؛ جستجوی عمومی نه.
+        variants = _search_variants((q or "").strip())
+        exact = ",".join("?" for _ in variants)
+        where = where + f" AND ({official} OR e.plate IN ({exact}))"
+        params = params + variants
+    else:
+        where = f"WHERE {official}"
     with db.connect() as conn:
-        total = conn.execute(
-            "SELECT COUNT(*) FROM equipment e "
-            "LEFT JOIN units u ON u.code = e.unit_code " + where,
-            params).fetchone()[0]
+        if q:
+            total = conn.execute(
+                "SELECT COUNT(*) FROM equipment e "
+                "LEFT JOIN units u ON u.code = e.unit_code " + where,
+                params).fetchone()[0]
+        else:
+            total = conn.execute(
+                "SELECT COUNT(*) FROM equipment e " + where,
+                params).fetchone()[0]
         rows = conn.execute(
             "SELECT e.*, u.name AS unit_name, "
-            "(SELECT ev.readiness FROM evaluations ev"
-            "  WHERE ev.equipment_id = e.tracking"
-            "  ORDER BY ev.rowid DESC LIMIT 1) AS readiness, "
-            "(SELECT ev.status FROM evaluations ev"
-            "  WHERE ev.equipment_id = e.tracking"
-            "  ORDER BY ev.rowid DESC LIMIT 1) AS status "
+            "ev.readiness AS readiness, ev.status AS status "
             "FROM equipment e LEFT JOIN units u ON u.code = e.unit_code "
-            # راوند ۲۷: پلاک رسمی اول، بدفرم آخر — GLOB روی شکل ذخیره‌شده
-            # قضاوت می‌کند (ارقام فارسی یا بی‌خط = بدفرم)؛ در هر گروه
-            # ترتیب ثبت حفظ می‌شود. با q هم همین ترتیب می‌ماند.
-            + where + " ORDER BY (e.plate GLOB '[0-9]*[0-9][0-9][0-9]-[0-9][0-9]') DESC,"
-            " e.rowid LIMIT ? OFFSET ?",
+            "LEFT JOIN evaluations ev ON ev.rowid = ("
+            "  SELECT MAX(ev2.rowid) FROM evaluations ev2"
+            "  WHERE ev2.equipment_id = e.tracking) "
+            + where + " ORDER BY e.rowid LIMIT ? OFFSET ?",
             params + [page_size, (page - 1) * page_size]).fetchall()
         records = [_record(r) for r in rows]
         stage_map = _stage_map_for_plates(conn, [r["plate"] for r in records])
@@ -926,7 +942,6 @@ def _list_vehicles_page(page: int, page_size: int, q: str | None):
             record["open_requests"] = counts["open_requests"]
             record["open_work_orders"] = counts["open_work_orders"]
     return page, page_size, total, records
-
 
 def list_records_page(key: str, page: int = 1, page_size: int = 12,
                       q: str | None = None):

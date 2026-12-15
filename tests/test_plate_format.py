@@ -119,24 +119,28 @@ class PlateFormatTest(unittest.TestCase):
         self.assertIsNotNone(store.get_vehicle("12ب345-11"))
         self.assertIsNotNone(store.get_vehicle("۱۲ب۳۴۵-۱۱"))
 
-    def test_04_page_order_official_first(self):
-        """صفحه اول رسمی‌ها، صفحه آخر بدفرم‌ها — با q هم همین ترتیب."""
+    def test_04_malformed_hidden_from_listing(self):
+        """راوند ۶۹: بدفرم حذف منطقی — در لیست و تعداد کل نیست؛
+        جستجوی دقیق همان پلاک پیدایش می‌کند، جستجوی عمومی نه."""
         store.add_vehicle("12ب345-11", "سمند", "سواری")
         store.add_vehicle("33الف189-85", "پژو", "سواری")
         store.add_vehicle("123", "پراید", "سواری")
         store.add_vehicle("456", "دنا", "سواری")
         _, _, total, page1 = store.list_records_page(
-            "equipment", page=1, page_size=2)
-        _, _, _, page2 = store.list_records_page(
-            "equipment", page=2, page_size=2)
-        self.assertEqual(total, 4)
+            "equipment", page=1, page_size=10)
+        self.assertEqual(total, 2)
         self.assertEqual([r["plate"] for r in page1],
                          ["12ب345-11", "33الف189-85"])
-        self.assertEqual([r["plate"] for r in page2], ["123", "456"])
         _, _, _, searched = store.list_records_page(
             "equipment", page=1, page_size=10, q="5")
         self.assertEqual([r["plate"] for r in searched],
-                         ["12ب345-11", "33الف189-85", "456"])
+                         ["12ب345-11", "33الف189-85"])
+        _, _, exact_total, exact = store.list_records_page(
+            "equipment", page=1, page_size=10, q="456")
+        self.assertEqual(exact_total, 1)
+        self.assertEqual([r["plate"] for r in exact], ["456"])
+        # رکورد بدفرم در دیتابیس می‌ماند و مستقیم خوانده می‌شود.
+        self.assertIsNotNone(store.get_vehicle("123"))
 
     def test_05_default_page_size_12(self):
         """پیش‌فرض صفحه ۱۲ رکورد است (بک‌اند و API)."""
