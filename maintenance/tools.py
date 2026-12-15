@@ -458,6 +458,21 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "remove_mechanic_from_garage",
+            "description": "تعمیرکار را از تعمیرکاران تعمیرگاه بردار (فقط اتصال؛ پرونده پرسنل می‌ماند). روی حکم باز همان تعمیرگاه باشد برداشته نمی‌شود و شماره حکم‌ها برمی‌گردد.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "garage": {"type": "string", "description": "شماره رهگیری تعمیرگاه (GRG-001) یا نام آن"},
+                    "personnel": {"type": "string", "description": "کد پرسنلی (PER-001) یا نام پرسنل"},
+                },
+                "required": ["garage", "personnel"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "delete_equipment",
             "description": "یک تجهیز را با شماره رهگیری (EQ-…) یا پلاک حذف کن. فقط بی‌اتصال حذف می‌شود؛ وصل بود اتصال‌ها و دلیل برمی‌گردد.",
             "parameters": {
@@ -1159,6 +1174,11 @@ def add_mechanic_to_garage(garage: str, personnel: str) -> str:
     return workflow.assign_mechanic_to_garage_step(garage, personnel)["message"]
 
 
+def remove_mechanic_from_garage(garage: str, personnel: str) -> str:
+    """تعمیرکار را از تعمیرکاران یک تعمیرگاه بردار (راوند ۷۰)."""
+    return workflow.remove_mechanic_from_garage_step(garage, personnel)["message"]
+
+
 # --- حذف و ویرایش (راوند ۶۱): کنار هر ابزار ثبت، حذف و ویرایشش ---
 # حذف از deletion.py می‌آید (فقط رکورد بی‌اتصال؛ وصل یعنی لیست
 # اتصال‌ها و دلیل، مثل مودال فرم‌ها) و ویرایش از editing.py (فقط
@@ -1677,6 +1697,8 @@ def run_tool(name: str, arguments: str) -> str:
         return search_personnel(args.get("query", ""))
     if name == "add_mechanic_to_garage":
         return add_mechanic_to_garage(args.get("garage", ""), args.get("personnel", ""))
+    if name == "remove_mechanic_from_garage":
+        return remove_mechanic_from_garage(args.get("garage", ""), args.get("personnel", ""))
     if name in ("delete_equipment", "edit_equipment"):
         fields = {k: args[k] for k in ("name", "kind", "unit", "plate") if k in args}
         return (delete_equipment(args.get("equipment_id", ""))

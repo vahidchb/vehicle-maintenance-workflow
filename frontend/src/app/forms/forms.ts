@@ -1,7 +1,8 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
-  ApiService, DeleteBlocker, FormResult, PendingConfirmation, VehicleHistory,
+  ApiService, DeleteBlocker, FormResult, GarageMechanics,
+  PendingConfirmation, VehicleHistory,
 } from '../api.service';
 
 // تب «فرم‌ها» (راوند ۵۹) — جریان: اسم موضوع‌ها → گرید همان موضوع →
@@ -206,6 +207,13 @@ export class FormsComponent {
   deleteBusy = signal(false);
   deleteBlocked = signal<{ message: string; blockers: DeleteBlocker[] } | null>(null);
   toast = signal('');
+
+  // تعمیرکاران تعمیرگاه (راوند ۷۰): لیست + برداشتن با مودال تایید؛
+  // روی حکم باز همان تعمیرگاه باشد سرور رد می‌کند و پیامش می‌آید.
+  garageMechanics = signal<GarageMechanics | null>(null);
+  garageMechanicsError = signal('');
+  removeMechanicTarget = signal<{ code: string; name: string } | null>(null);
+  removeMechanicBusy = signal(false);
 
   showForm = signal(false);
   formBusy = signal(false);
@@ -779,6 +787,54 @@ export class FormsComponent {
   submitAssignMechanic(): void {
     this.submit('assign-mechanic-to-garage', {
       garage: this.garage.mechGarage, personnel: this.garage.mechPersonnel,
+    });
+  }
+
+  // لیست تعمیرکاران تعمیرگاهی که در فیلد «تعمیرگاه» نوشته شده (راوند ۷۰).
+  loadGarageMechanics(): void {
+    const garage = this.garage.mechGarage.trim();
+    this.garageMechanicsError.set('');
+    if (!garage) {
+      this.garageMechanicsError.set('اول تعمیرگاه را بنویس (نام یا GRG-…).');
+      return;
+    }
+    this.api.garageMechanics(garage).subscribe({
+      next: (res) => this.garageMechanics.set(res),
+      error: (err) => {
+        this.garageMechanics.set(null);
+        this.garageMechanicsError.set(
+          err?.error?.detail ?? 'خطا: اول API پایتون را اجرا کن.');
+      },
+    });
+  }
+
+  askRemoveMechanic(m: { code: string; name: string }): void {
+    this.removeMechanicTarget.set(m);
+  }
+
+  cancelRemoveMechanic(): void {
+    if (!this.removeMechanicBusy()) this.removeMechanicTarget.set(null);
+  }
+
+  confirmRemoveMechanic(): void {
+    const target = this.removeMechanicTarget();
+    const list = this.garageMechanics();
+    if (!target || !list || this.removeMechanicBusy()) return;
+    this.removeMechanicBusy.set(true);
+    this.api.submitForm('remove-mechanic-from-garage', {
+      garage: list.garage, personnel: target.code,
+    }).subscribe({
+      next: (res) => {
+        this.removeMechanicBusy.set(false);
+        this.removeMechanicTarget.set(null);
+        this.formResult.set(res);
+        if (res.ok) this.loadGarageMechanics();
+      },
+      error: () => {
+        this.removeMechanicBusy.set(false);
+        this.removeMechanicTarget.set(null);
+        this.formResult.set({ ok: false, tracking: null, message: 'خطا: اول API پایتون را اجرا کن.' });
+      },
     });
   }
 

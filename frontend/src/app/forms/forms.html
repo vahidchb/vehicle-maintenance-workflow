@@ -145,6 +145,20 @@
         </div>
       }
 
+      <!-- برداشتن تعمیرکار از تعمیرگاه (راوند ۷۰): تایید، بعد حذف اتصال -->
+      @if (removeMechanicTarget()) {
+        <div class="delete-overlay" (click)="cancelRemoveMechanic()">
+          <div class="delete-modal" dir="rtl" (click)="$event.stopPropagation()">
+            <h2>برداشتن تعمیرکار از تعمیرگاه</h2>
+            <p class="delete-modal-sub">مطمئنی؟ «{{ removeMechanicTarget()!.code }} — {{ removeMechanicTarget()!.name }}» از تعمیرکاران «{{ garageMechanics()?.name }}» برداشته شود؟ پرونده پرسنلش می‌ماند؛ اگر روی حکم کار باز این تعمیرگاه باشد، برداشته نمی‌شود و شماره حکم‌ها را می‌بینی.</p>
+            <div class="delete-modal-actions">
+              <button type="button" class="btn-ghost" (click)="cancelRemoveMechanic()" [disabled]="removeMechanicBusy()">انصراف</button>
+              <button type="button" class="btn-delete-confirm" (click)="confirmRemoveMechanic()" [disabled]="removeMechanicBusy()">{{ removeMechanicBusy() ? 'در حال برداشتن…' : 'بردار' }}</button>
+            </div>
+          </div>
+        </div>
+      }
+
       @if (deleteBlocked()) {
         <div class="delete-overlay" (click)="closeDeleteBlocked()">
           <div class="delete-modal" dir="rtl" (click)="$event.stopPropagation()">
@@ -477,6 +491,23 @@
               </label>
             </div>
             <button type="button" class="btn-ghost" (click)="submitAssignMechanic()" [disabled]="formBusy()">اضافه‌کردن تعمیرکار</button>
+            <button type="button" class="btn-ghost" (click)="loadGarageMechanics()" [disabled]="formBusy()">نمایش تعمیرکاران این تعمیرگاه</button>
+            @if (garageMechanicsError()) {
+              <p class="hint">{{ garageMechanicsError() }}</p>
+            }
+            @if (garageMechanics()) {
+              <div class="mechanic-list">
+                <h4>تعمیرکاران «{{ garageMechanics()!.name }}» ({{ garageMechanics()!.mechanics.length }})</h4>
+                @for (m of garageMechanics()!.mechanics; track m.code) {
+                  <div class="mechanic-row">
+                    <span>{{ m.code }} — {{ m.name }}@if (m.specialty) { | {{ m.specialty }} }</span>
+                    <button type="button" class="btn-mechanic-remove" (click)="askRemoveMechanic(m)" [disabled]="removeMechanicBusy()">برداشتن از تعمیرگاه</button>
+                  </div>
+                } @empty {
+                  <p class="hint">این تعمیرگاه تعمیرکاری ندارد.</p>
+                }
+              </div>
+            }
           </div>
         }
 

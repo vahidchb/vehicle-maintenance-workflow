@@ -130,6 +130,13 @@ export interface FormResult {
   summary?: Record<string, unknown> | null;
 }
 
+// تعمیرکاران یک تعمیرگاه (راوند ۷۰)
+export interface GarageMechanics {
+  garage: string;
+  name: string;
+  mechanics: { code: string; name: string; specialty: string }[];
+}
+
 // حذف رکورد از گرید فرم‌ها (راوند ۵۷): فقط رکورد بی‌اتصال حذف
 // می‌شود؛ اگر وصل بود، blockers لیست اتصال‌هاست (برچسب، تعداد،
 // نمونه شماره رهگیری، مسیر و دلیل) برای مودال «قابل حذف نیست».
@@ -324,5 +331,12 @@ export class ApiService {
   // ثبت از راه فرم: همان قدم workflow که چت صدا می‌زند.
   submitForm(endpoint: string, body: Record<string, unknown>): Observable<FormResult> {
     return this.http.post<FormResult>(`${this.base}/forms/${endpoint}`, body);
+  }
+
+  // تعمیرکاران یک تعمیرگاه (راوند ۷۰) — لیست فرم تعمیرگاه با دکمه برداشتن.
+  garageMechanics(garage: string): Observable<GarageMechanics> {
+    return this.http.get<GarageMechanics>(`${this.base}/forms/garage-mechanics`, {
+      params: { garage },
+    });
   }
 }

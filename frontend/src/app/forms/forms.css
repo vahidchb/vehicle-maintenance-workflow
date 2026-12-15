@@ -439,3 +439,22 @@ tbody tr.selected { background: rgba(37, 99, 235, 0.10); }
 @media (prefers-reduced-motion: reduce) {
   .delete-overlay, .delete-modal { animation: none !important; }
 }
+
+/* لیست تعمیرکاران تعمیرگاه + برداشتن (راوند ۷۰) */
+.mechanic-list { margin-top: 14px; }
+.mechanic-list h4 { margin: 0 0 8px; font-size: 14px; color: var(--text); }
+.mechanic-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 12px; margin-bottom: 6px; border-radius: 12px;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  backdrop-filter: blur(8px);
+}
+.btn-mechanic-remove {
+  border: 1px solid rgba(220, 38, 38, 0.45); border-radius: 10px;
+  background: rgba(220, 38, 38, 0.08); color: #b91c1c;
+  padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.btn-mechanic-remove:hover:not(:disabled) { background: rgba(220, 38, 38, 0.16); transform: translateY(-1px); }
+.btn-mechanic-remove:disabled { opacity: 0.45; cursor: default; }

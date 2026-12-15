@@ -203,7 +203,7 @@ class PlateFormatTest(unittest.TestCase):
             [{"role": "user", "content": "پلاک 123 را اصلاح کن"}],
             active_plate="12ب345-11"))
         self.assertIn("update_equipment_plate", names)
-        self.assertEqual(len(tools.TOOLS), 52)  # راوند ۶۸: build_chart هم اضافه شد
+        self.assertEqual(len(tools.TOOLS), 53)  # راوند ۷۰: remove_mechanic_from_garage هم اضافه شد
 
     def test_09_get_vehicle_finds_pre_r27_dashless_plate(self):
         """پلاک بی‌خطِ ذخیره‌شده قبل از راوند ۲۷ گم نشود.

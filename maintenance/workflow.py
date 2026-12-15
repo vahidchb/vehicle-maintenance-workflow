@@ -823,6 +823,61 @@ def assign_mechanic_to_garage_step(garage: str, personnel: str) -> dict:
                        f"به تعمیرکاران تعمیرگاه «{garage_record['name']}» اضافه شد."}
 
 
+def remove_mechanic_from_garage_step(garage: str, personnel: str) -> dict:
+    """تعمیرکار را از تعمیرکاران یک تعمیرگاه بردار (راوند ۷۰).
+
+    فقط اتصال به تعمیرگاه حذف می‌شود؛ پرونده پرسنل سر جایش می‌ماند.
+    اگر روی حکم باز همان تعمیرگاه ردیف دستمزد داشته باشد، حذف نمی‌شود
+    و شماره حکم‌ها گفته می‌شود (قانون رکورد وصل). نام تکراری بین
+    تعمیرکاران همان تعمیرگاه یعنی کد پرسنلی باید داده شود.
+    """
+    garage_record = _resolve_garage(garage)
+    if garage_record is None:
+        return {"ok": False, "tracking": None,
+                "message": f"تعمیرگاهی با نام «{garage}» پیدا نشد."}
+    mechanics = store.list_garage_mechanics(garage_record["tracking"])
+    text = (personnel or "").strip()
+    if text.upper().startswith("PER-"):
+        matches = [m for m in mechanics
+                   if m["code"].upper() == text.upper()]
+    else:
+        matches = [m for m in mechanics
+                   if text and text in f"{m['first_name']} {m['last_name']}"]
+    if not matches:
+        return {"ok": False, "tracking": None,
+                "message": f"«{personnel}» تعمیرکار تعمیرگاه "
+                           f"«{garage_record['name']}» نیست."}
+    if len(matches) > 1:
+        listing = "، ".join(
+            f"{m['code']} (نرخ عادی {m.get('hourly_rate') or 0:,.0f})"
+            for m in matches)
+        return {"ok": False, "tracking": None,
+                "message": f"چند تعمیرکار با این نام در تعمیرگاه هست: {listing}؛ "
+                           "کد پرسنلی کسی را که باید برداشته شود بگو."}
+    person = matches[0]
+    open_orders = store.open_work_orders_for_garage_mechanic(
+        garage_record["tracking"], person["code"])
+    if open_orders:
+        numbers = "، ".join(o["tracking"] for o in open_orders)
+        return {"ok": False, "tracking": None,
+                "message": f"«{person['first_name']} {person['last_name']}» "
+                           f"({person['code']}) روی حکم کار باز تعمیرگاه "
+                           f"«{garage_record['name']}» ردیف دستمزد دارد: {numbers}؛ "
+                           "اول آن حکم‌ها را ببند یا ردیفش را از حکم بردار، "
+                           "بعد از تعمیرگاه برداشته می‌شود."}
+    removed = store.remove_mechanic_from_garage(
+        garage_record["tracking"], person["code"])
+    if removed is None:
+        return {"ok": False, "tracking": None,
+                "message": f"«{personnel}» تعمیرکار تعمیرگاه "
+                           f"«{garage_record['name']}» نیست."}
+    return {"ok": True, "tracking": garage_record["tracking"],
+            "message": f"«{person['first_name']} {person['last_name']}» "
+                       f"({person['code']}) از تعمیرکاران تعمیرگاه "
+                       f"«{garage_record['name']}» برداشته شد؛ "
+                       "پرونده پرسنلش سر جایش ماند."}
+
+
 def add_mechanic_to_work_order_step(work_order_id: str, personnel: str,
                                     hours_normal: float = 0,
                                     hours_overtime: float = 0) -> dict:

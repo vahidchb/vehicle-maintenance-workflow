@@ -32,7 +32,8 @@ from maintenance.workflow import (
     create_grouped_work_orders_step,
     register_evaluation_step, register_equipment_step, register_fault_step,
     register_repair_request_step, register_work_order_step,
-    reject_request_step, work_order_cost_step,
+    reject_request_step, remove_mechanic_from_garage_step,
+    work_order_cost_step,
 )
 
 
@@ -852,4 +853,32 @@ def forms_personnel(req: PersonnelForm):
 @app.post("/api/forms/assign-mechanic-to-garage", response_model=FormResult)
 def forms_assign_mechanic_to_garage(req: AssignMechanicForm):
     return _form_result(assign_mechanic_to_garage_step(
+        req.garage, req.personnel))
+
+
+@app.get("/api/forms/garage-mechanics")
+def forms_garage_mechanics(garage: str = ""):
+    """تعمیرکاران یک تعمیرگاه برای لیست فرم (راوند ۷۰)."""
+    record = None
+    text = (garage or "").strip()
+    if text.upper().startswith("GRG-"):
+        record = store.get_garage(text)
+    elif text:
+        record = store.get_garage_by_name(text)
+    if record is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"تعمیرگاهی با نام «{garage}» پیدا نشد.")
+    mechanics = store.list_garage_mechanics(record["tracking"])
+    return {"garage": record["tracking"], "name": record["name"],
+            "mechanics": [
+                {"code": m["code"],
+                 "name": f"{m['first_name']} {m['last_name']}",
+                 "specialty": m.get("specialty") or ""}
+                for m in mechanics]}
+
+
+@app.post("/api/forms/remove-mechanic-from-garage", response_model=FormResult)
+def forms_remove_mechanic_from_garage(req: AssignMechanicForm):
+    return _form_result(remove_mechanic_from_garage_step(
         req.garage, req.personnel))

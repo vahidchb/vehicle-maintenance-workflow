@@ -666,6 +666,10 @@ def select_tools(messages: list[dict], active_plate: str | None = None,
             names.update(_STAGE_TOOLS["work_order"])
         elif prefix == "EV":
             names.update(_STAGE_TOOLS["fault"])
+        elif prefix == "GRG":
+            # شماره تعمیرگاه یعنی کار روی همان تعمیرگاه: برداشتن
+            # تعمیرکارش هم در دسترس باشد (راوند ۷۰).
+            names.add("remove_mechanic_from_garage")
     # حذف ردیف حکم کار بدون شماره رهگیری هم باید ابزار داشته باشد
     # (وحید ۲۰۲۶-۱۲-۱۴: «ردیف تکراری رو حذف کن» ابزار نداشت).
     if ("حذف" in hinted or "پاک" in hinted) and any(
@@ -696,6 +700,12 @@ def select_tools(messages: list[dict], active_plate: str | None = None,
     if "پلاک" in hinted and any(v in hinted for v in
                                  ("عوض", "اصلاح", "درست", "بدفرم", "تغییر")):
         names.add("update_equipment_plate")
+    # برداشتن تعمیرکار از تعمیرگاه بدون شماره هم ابزار داشته باشد
+    # (راوند ۷۰؛ وحید: «محسن رو از تعمیرگاه شهید همت بردار»).
+    if any(verb in hinted for verb in ("حذف", "پاک", "بردار", "برداشتن")) \
+            and "تعمیرگاه" in hinted \
+            and any(word in hinted for word in ("تعمیرکار", "مکانیک", "از")):
+        names.add("remove_mechanic_from_garage")
     # حذف/ویرایش رکوردها (راوند ۶۱): شماره رهگیری یا فعل+نام موجودیت.
     names.update(_delete_edit_tools(user_text, hinted, messages))
 

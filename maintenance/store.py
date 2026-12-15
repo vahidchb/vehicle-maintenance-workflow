@@ -3128,6 +3128,48 @@ def list_garage_mechanics(garage_id: str) -> list[dict]:
     return [_record(r) for r in rows]
 
 
+def remove_mechanic_from_garage(garage_id: str, personnel_code: str) -> dict | None:
+    """اتصال تعمیرکار به تعمیرگاه را بردار (راوند ۷۰).
+
+    فقط ردیف garage_mechanics حذف می‌شود؛ پرونده پرسنل دست نمی‌خورد.
+    ردیف حذف‌شده برگردانده می‌شود؛ اگر اتصالی نبود None.
+    """
+    garage_id = (garage_id or "").strip().upper()
+    personnel_code = (personnel_code or "").strip().upper()
+    with db.lock:
+        with db.connect() as conn:
+            row = conn.execute(
+                "SELECT garage_id, personnel_code FROM garage_mechanics"
+                " WHERE garage_id = ? AND personnel_code = ?",
+                (garage_id, personnel_code)).fetchone()
+            if row is None:
+                return None
+            conn.execute(
+                "DELETE FROM garage_mechanics"
+                " WHERE garage_id = ? AND personnel_code = ?",
+                (garage_id, personnel_code))
+            return _record(row)
+
+
+def open_work_orders_for_garage_mechanic(garage_id: str,
+                                        personnel_code: str) -> list[dict]:
+    """حکم‌های باز همان تعمیرگاه که این تعمیرکار ردیف دستمزد دارد.
+
+    حکم بسته/لغوشده اتصال حساب نمی‌شود (راوند ۷۰: نگهبان حذف مکانیک
+    از تعمیرگاه فقط با حکم باز جلویش را می‌گیرد).
+    """
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT w.tracking, w.status FROM work_orders w"
+            " JOIN work_order_mechanics m ON m.work_order_id = w.tracking"
+            " WHERE w.garage_id = ? AND m.personnel_code = ?"
+            " AND w.status NOT IN ('بسته شده', 'لغو شده')"
+            " ORDER BY w.rowid",
+            ((garage_id or "").strip().upper(),
+             (personnel_code or "").strip().upper())).fetchall()
+    return [_record(r) for r in rows]
+
+
 def is_garage_mechanic(garage_id: str, personnel_code: str) -> bool:
     """آیا این پرسنل تعمیرکار آن تعمیرگاه است؟"""
     with db.connect() as conn:
